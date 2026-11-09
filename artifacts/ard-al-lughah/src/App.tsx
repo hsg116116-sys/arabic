@@ -974,22 +974,34 @@ function readTextFile(file: File): Promise<string> {
   });
 }
 
-/** رفع ملف إلى التخزين السحابي (ImageKit) — النص فقط يبقى في Supabase.
- *  الصور تُضغط تلقائياً أولاً (حد Vercel للإنتاج 4.5MB — بدونه تفشل الصور الكبيرة على الموقع وتنجح محلياً). */
-async function uploadFileToCloud(file: File, folder: string): Promise<any> {
+/** الرفع عبر السيرفر (base64 داخل JSON) — للصور الصغيرة والملفات النصية فقط.
+ *  حد Vercel للإنتاج 4.5MB للطلب: فوق ~3MB يفشل المستند، لذا المستندات لا تمر هنا. */
+async function uploadViaServer(file: File, folder: string): Promise<any> {
   const isImage = file.type.startsWith('image/');
   const dataUrl = isImage ? await compressImageFile(file) : await fileToDataUrl(file);
   if (!dataUrl) throw new Error('تعذر قراءة الملف — حاول مجدداً');
   // حارس الحجم: لا ترسل طلباً سيفشل حتماً على الإنتاج — رسالة واضحة بدل خطأ مبهم
-  // حد الحجم: 3.2MB للصور، 10MB للمستندات الأخرى
-  const sizeLimit = file.type.startsWith('image/') ? 3_200_000 : 10_000_000;
+  // حد الحجم: 3.2MB للصور، 10MB للملفات النصية الأخرى
+  const sizeLimit = isImage ? 3_200_000 : 10_000_000;
   if (dataUrl.length > sizeLimit) {
-    throw new Error(file.type.startsWith('image/') ? 'الصورة كبيرة جداً حتى بعد الضغط — اختر صورة أصغر أو التقط بجودة أقل' : 'الملف كبير جداً (الحد الأقصى 10MB) — اختر ملفاً أصغر أو اضغطه أولاً');
+    throw new Error(isImage ? 'الصورة كبيرة جداً حتى بعد الضغط — اختر صورة أصغر أو التقط بجودة أقل' : 'الملف كبير جداً (الحد الأقصى 10MB) — اختر ملفاً أصغر أو اضغطه أولاً');
   }
   return jsonFetch('/api/teacher/upload', {
     method: 'POST',
     body: { file: dataUrl, fileName: file.name, folder },
   });
+}
+
+/** رفع ملف إلى التخزين السحابي (ImageKit) — النص فقط يبقى في Supabase.
+ *  الصور تُضغط ثم تُرفع عبر السيرفر. المستندات (PDF/بوربوينت/وورد) تُرفع مباشرة
+ *  من المتصفح إلى ImageKit بتوقيع مؤقت (نفس مسار حزم المواقع حتى 100MB) —
+ *  مرورها بالسيرفر كان يفشل على Vercel فوق ~3MB فلا تُضاف للوحدات أبداً. */
+async function uploadFileToCloud(file: File, folder: string): Promise<any> {
+  const ext = file.name.split('.').pop()?.toLowerCase() || '';
+  if (!file.type.startsWith('image/') && ['pdf', 'ppt', 'pptx', 'doc', 'docx'].includes(ext)) {
+    return uploadBundleDirect(file, folder, undefined, (f) => uploadViaServer(f, folder));
+  }
+  return uploadViaServer(file, folder);
 }
 
 function isCloudUrl(url?: string) {
@@ -14407,10 +14419,6 @@ function TeacherBooksPage() {
   };
   const uploadPdf = (f: File | undefined) => {
     if (!f || uploading) return;
-    if (f.size > 3_200_000) {
-      setMsg('ملف PDF كبير للرفع المباشر — ارفعه على استضافة خارجية والصق رابطه، أو صغّره أولاً');
-      return;
-    }
     setUploading('pdf');
     uploadFileToCloud(f, '/ard-al-lughah/books')
       .then((res) => { if (res?.url) setForm((x: any) => ({ ...x, pdfUrl: res.url })); })

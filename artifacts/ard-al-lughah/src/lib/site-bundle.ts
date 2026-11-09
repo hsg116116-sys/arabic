@@ -884,7 +884,7 @@ export function uploadBundleDirect(
   };
   return new Promise((resolve, reject) => {
     if (file.size > BUNDLE_LIMITS.maxDirectMB * 1024 * 1024) {
-      reject(new Error(`حجم الملف يتجاوز ${BUNDLE_LIMITS.maxDirectMB}MB — صغّر الصور والفيديو داخل الموقع ثم أعد الضغط`));
+      reject(new Error(`حجم الملف يتجاوز ${BUNDLE_LIMITS.maxDirectMB}MB — صغّر الملف وحاول مجدداً (للمواقع: قلّل الصور/الفيديو ثم أعد الضغط)`));
       return;
     }
     fetch(`/api/teacher/upload-auth?folder=${encodeURIComponent(folder)}`, { credentials: 'include' })
