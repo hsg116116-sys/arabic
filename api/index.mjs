@@ -30055,7 +30055,7 @@ async function tolerantWrite(table, method, query, full, baseKeys) {
   return { ...retry, warned: true };
 }
 function packAssessmentDescription(desc, meta) {
-  const cleanDesc = String(desc || "").replace(EXAM_META_RE, "").trimEnd();
+  const cleanDesc = String(desc || "").replace(EXAM_META_B64_RE, "").replace(EXAM_META_LEGACY_RE, "").trimEnd();
   const compact = {};
   if (meta.htmlContent) compact.htmlContent = meta.htmlContent;
   if (meta.htmlFileUrl) compact.htmlFileUrl = meta.htmlFileUrl;
@@ -30065,21 +30065,31 @@ function packAssessmentDescription(desc, meta) {
   if (meta.allowRetake) compact.allowRetake = true;
   if (meta.curriculum && meta.curriculum !== "\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u0641\u0644\u0633\u0637\u064A\u0646\u064A") compact.curriculum = meta.curriculum;
   if (!Object.keys(compact).length) return cleanDesc;
+  const b64 = Buffer.from(JSON.stringify(compact), "utf8").toString("base64");
   return `${cleanDesc}
-<!--ARD_EXAM_META:${JSON.stringify(compact)}-->`;
+<!--ARD_EXAM_META_B64:${b64}-->`;
 }
 function unpackAssessmentRow(a) {
   const rawDesc = String(a?.description || "");
   let meta = {};
-  const match = rawDesc.match(EXAM_META_RE);
-  if (match?.[1]) {
+  const b64Match = rawDesc.match(EXAM_META_B64_RE);
+  if (b64Match?.[1]) {
     try {
-      meta = JSON.parse(match[1]) || {};
+      meta = JSON.parse(Buffer.from(b64Match[1], "base64").toString("utf8")) || {};
     } catch {
       meta = {};
     }
+  } else {
+    const match = rawDesc.match(EXAM_META_LEGACY_RE);
+    if (match?.[1]) {
+      try {
+        meta = JSON.parse(match[1]) || {};
+      } catch {
+        meta = {};
+      }
+    }
   }
-  const description = rawDesc.replace(EXAM_META_RE, "").trim();
+  const description = rawDesc.replace(EXAM_META_B64_RE, "").replace(EXAM_META_LEGACY_RE, "").trim();
   const htmlContent = String(a?.html_content ?? meta.htmlContent ?? "");
   const htmlFileUrl = String(a?.html_file_url ?? meta.htmlFileUrl ?? "");
   const documentUrl = String(a?.document_url ?? meta.documentUrl ?? "");
@@ -30149,7 +30159,7 @@ function hwPhotosOf(s) {
   }
   return [];
 }
-var import_express2, router2, enc, CURR_TAG_RE, COURSE_BASE, LESSON_BASE, ASSESSMENT_BASE, EXAM_META_RE, curriculum_default;
+var import_express2, router2, enc, CURR_TAG_RE, COURSE_BASE, LESSON_BASE, ASSESSMENT_BASE, EXAM_META_B64_RE, EXAM_META_LEGACY_RE, curriculum_default;
 var init_curriculum = __esm({
   "src/routes/curriculum.ts"() {
     "use strict";
@@ -30637,7 +30647,8 @@ var init_curriculum = __esm({
         res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0630\u0641 \u0627\u0644\u062F\u0631\u0633" });
       }
     });
-    EXAM_META_RE = /\n?<!--ARD_EXAM_META:([\s\S]*?)-->\s*$/;
+    EXAM_META_B64_RE = /\n?<!--ARD_EXAM_META_B64:([A-Za-z0-9+/=]+)-->\s*$/;
+    EXAM_META_LEGACY_RE = /\n?<!--ARD_EXAM_META:([\s\S]*)-->\s*$/;
     router2.get("/curriculum/assessments", async (req, res) => {
       try {
         const { grade, term, student, student_id, curriculum } = req.query;

@@ -857,7 +857,8 @@ router.delete("/teacher/curriculum/lessons/:id", requireAdmin, async (req, res) 
   }
 });
 
-const EXAM_META_RE = /\n?<!--ARD_EXAM_META:([\s\S]*?)-->\s*$/;
+const EXAM_META_B64_RE = /\n?<!--ARD_EXAM_META_B64:([A-Za-z0-9+/=]+)-->\s*$/;
+const EXAM_META_LEGACY_RE = /\n?<!--ARD_EXAM_META:([\s\S]*)-->\s*$/;
 
 type RichExamMeta = {
   htmlContent?: string;
@@ -870,7 +871,10 @@ type RichExamMeta = {
 };
 
 function packAssessmentDescription(desc: string, meta: RichExamMeta): string {
-  const cleanDesc = String(desc || "").replace(EXAM_META_RE, "").trimEnd();
+  const cleanDesc = String(desc || "")
+    .replace(EXAM_META_B64_RE, "")
+    .replace(EXAM_META_LEGACY_RE, "")
+    .trimEnd();
   const compact: RichExamMeta = {};
   if (meta.htmlContent) compact.htmlContent = meta.htmlContent;
   if (meta.htmlFileUrl) compact.htmlFileUrl = meta.htmlFileUrl;
@@ -880,7 +884,8 @@ function packAssessmentDescription(desc: string, meta: RichExamMeta): string {
   if (meta.allowRetake) compact.allowRetake = true;
   if (meta.curriculum && meta.curriculum !== "المنهج الفلسطيني") compact.curriculum = meta.curriculum;
   if (!Object.keys(compact).length) return cleanDesc;
-  return `${cleanDesc}\n<!--ARD_EXAM_META:${JSON.stringify(compact)}-->`;
+  const b64 = Buffer.from(JSON.stringify(compact), "utf8").toString("base64");
+  return `${cleanDesc}\n<!--ARD_EXAM_META_B64:${b64}-->`;
 }
 
 export function unpackAssessmentRow(a: any): {
@@ -895,15 +900,27 @@ export function unpackAssessmentRow(a: any): {
 } {
   const rawDesc = String(a?.description || "");
   let meta: RichExamMeta = {};
-  const match = rawDesc.match(EXAM_META_RE);
-  if (match?.[1]) {
+  const b64Match = rawDesc.match(EXAM_META_B64_RE);
+  if (b64Match?.[1]) {
     try {
-      meta = JSON.parse(match[1]) || {};
+      meta = JSON.parse(Buffer.from(b64Match[1], "base64").toString("utf8")) || {};
     } catch {
       meta = {};
     }
+  } else {
+    const match = rawDesc.match(EXAM_META_LEGACY_RE);
+    if (match?.[1]) {
+      try {
+        meta = JSON.parse(match[1]) || {};
+      } catch {
+        meta = {};
+      }
+    }
   }
-  const description = rawDesc.replace(EXAM_META_RE, "").trim();
+  const description = rawDesc
+    .replace(EXAM_META_B64_RE, "")
+    .replace(EXAM_META_LEGACY_RE, "")
+    .trim();
   const htmlContent = String(a?.html_content ?? meta.htmlContent ?? "");
   const htmlFileUrl = String(a?.html_file_url ?? meta.htmlFileUrl ?? "");
   const documentUrl = String(a?.document_url ?? meta.documentUrl ?? "");

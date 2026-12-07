@@ -771,23 +771,30 @@ export function injectExamScoreBridge(
   function recordInteraction(target) {
     try {
       if (!target || !target.closest) return;
-      var optEl = target.closest('label, button, [role="radio"], [role="option"], .option, .choice, [data-option], [data-choice], input[type="radio"], input[type="checkbox"], select');
+      var optEl = target.closest(
+        'label, button, [role="radio"], [role="option"], [role="button"], .option, .opt, .choice, .answer, .quiz-option, .option-btn, .choice-btn, .answer-btn, .card-option, [data-option], [data-choice], [data-answer], [data-idx], [data-index], [onclick], input[type="radio"], input[type="checkbox"], input[type="text"], textarea, select, li'
+      );
       if (!optEl) return;
       var selText = '';
-      if (optEl.tagName === 'INPUT') {
+      if (optEl.tagName === 'INPUT' && (optEl.type === 'radio' || optEl.type === 'checkbox')) {
         var lbl = optEl.id ? document.querySelector('label[for="' + optEl.id + '"]') : optEl.closest('label');
         selText = lbl ? (lbl.innerText || lbl.textContent || '') : (optEl.value || '');
+      } else if (optEl.tagName === 'INPUT' || optEl.tagName === 'TEXTAREA') {
+        selText = optEl.value || '';
       } else if (optEl.tagName === 'SELECT') {
         selText = optEl.options && optEl.selectedIndex >= 0 ? optEl.options[optEl.selectedIndex].text : optEl.value;
       } else {
         selText = optEl.innerText || optEl.textContent || '';
       }
       selText = String(selText || '').replace(/\\s+/g, ' ').trim();
-      if (!selText || selText.length > 250) return;
-      if (/^(التالي|السابق|ابدأ|بدء|إنهاء|تسليم|إعادة|إغلاق|رجوع|next|prev|previous|start|submit|finish|retry|close)$/i.test(selText)) return;
+      if (!selText || selText.length > 260) return;
+      if (/^(التالي|السابق|ابدأ|بدء|إنهاء|تسليم|إعادة|إغلاق|رجوع|تحقق|تأكيد|عرض النتيجة|next|prev|previous|start|submit|finish|retry|close|check)$/i.test(selText)) return;
+      // تجاهل نقر الحاوية الكبيرة إذا كان بداخلها عدة خيارات
+      if (optEl.querySelectorAll && optEl.querySelectorAll('button, input, .option, .choice, li').length > 1) return;
 
       var ctx = findQuestionContext(optEl);
-      var matched = matchKnownQuestion(ctx.questionText, selText);
+      var cleanSel = selText.replace(/^(?:[أبجدهـ]|\\d{1,2})\\s*[).\\-:]\\s*/, '').trim() || selText;
+      var matched = matchKnownQuestion(ctx.questionText, cleanSel) || matchKnownQuestion(ctx.questionText, selText);
       var qKey = matched ? ('kq_' + matched.index) : (ctx.questionText ? ('dq_' + normAr(ctx.questionText).slice(0, 60)) : ('opt_' + Object.keys(recordedAnswers).length));
       var qIdx = matched ? matched.index : (recordedAnswers[qKey] ? recordedAnswers[qKey].questionIndex : Object.keys(recordedAnswers).length + 1);
       var qLabel = matched ? matched.question : (ctx.questionText || ('سؤال ' + qIdx));
