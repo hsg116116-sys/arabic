@@ -11,6 +11,7 @@ import organizationRouter from "./organization";
 import preparationRouter from "./preparation";
 import reportRouter from "./report";
 import cloudinaryRouter from "./cloudinary";
+import studentPortalRouter from "./student-portal";
 
 const router: IRouter = Router();
 
@@ -31,5 +32,6 @@ router.use(organizationRouter);
 router.use(preparationRouter);
 router.use(reportRouter);
 router.use(cloudinaryRouter);
+router.use(studentPortalRouter);
 
 export default router;

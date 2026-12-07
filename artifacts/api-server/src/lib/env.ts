@@ -64,19 +64,17 @@ function candidatePaths(): string[] {
 export function loadLocalEnvOnce(): void {
   if (loaded) return;
   loaded = true;
-  // المتغيرات المحقونة (Vercel / النظام) لها الأولوية — لا نتجاوزها أبداً
-  if (process.env.SUPABASE_URL && process.env.SUPABASE_SECRET_KEY) {
-    const hasAnyOptional =
-      process.env.IMAGEKIT_1_PRIVATE_KEY || process.env.GROQ_API_KEY_1 || process.env.GROQ_API_KEY;
-    if (hasAnyOptional) return;
-    // حتى مع وجود الأساسيات، نكمّل النواقص فقط من .env دون تجاوز الموجود
+  const isVercel = Boolean(process.env.VERCEL);
+  if (isVercel && process.env.SUPABASE_URL && process.env.SUPABASE_SECRET_KEY) {
+    return;
   }
   for (const p of candidatePaths()) {
     try {
       const parsed = parseDotEnv(readFileSync(p, "utf8"));
       let filled = 0;
       for (const [k, v] of Object.entries(parsed)) {
-        if (process.env[k] === undefined) {
+        // محلياً: ملف .env في المشروع له الأولوية لمنع قيم قديمة عالقة في بيئة النظام
+        if (!isVercel || process.env[k] === undefined) {
           process.env[k] = v;
           filled++;
         }

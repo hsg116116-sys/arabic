@@ -1,0 +1,25 @@
+{
+  "name": "أرض اللغة — منصة اللغة العربية | أ. أحمد يحيى الأسطل",
+  "short_name": "أرض اللغة",
+  "description": "منصة تعليم اللغة العربية والقرآن الكريم للمنهج الفلسطيني والخليجي بإشراف الأستاذ أحمد يحيى الأسطل في فلسطين ومصر والسعودية وعُمان والإمارات والكويت والبحرين وقطر.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "ar",
+  "theme_color": "#0d2926",
+  "background_color": "#f6fbfb",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}

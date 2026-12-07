@@ -301,7 +301,7 @@ router.get("/teacher/report/student/:id", requireAdmin, async (req, res) => {
     }
 
     const { data: profRows } = await supabaseQuery<any[]>(
-      `profiles?id=eq.${enc(studentId)}&select=id,email,full_name,role,grade,school,section,gender,phone,avatar_url,status,student_number,created_at&limit=1`,
+      `profiles?id=eq.${enc(studentId)}&select=id,email,full_name,role,grade,school,section,gender,branch,phone,avatar_url,status,student_number,created_at&limit=1`,
     );
     const profile = profRows?.[0];
     if (!profile || profile.role !== "student") {
@@ -325,6 +325,9 @@ router.get("/teacher/report/student/:id", requireAdmin, async (req, res) => {
       { data: fLessons },
       { data: fMembers },
       { data: fProgress },
+      { data: focusProfileRows },
+      { data: focusSessions },
+      { data: siteActivityDays },
       splitMap,
     ] = await Promise.all([
       supabaseQuery<any[]>("assessments?order=available_date.asc&limit=500"),
@@ -337,7 +340,19 @@ router.get("/teacher/report/student/:id", requireAdmin, async (req, res) => {
       supabaseQuery<any[]>("foundation_lessons?is_visible=eq.true&select=id,section_id,title&limit=3000"),
       supabaseQuery<any[]>(`foundation_members?user_id=eq.${enc(studentId)}&select=section_id&limit=200`),
       supabaseQuery<any[]>(`foundation_progress?user_id=eq.${enc(studentId)}&select=lesson_id&limit=2000`),
+      supabaseQuery<any[]>(`student_portal_profiles?student_id=eq.${enc(studentId)}&select=daily_goal_minutes,today_minutes,xp,streak,longest_streak,last_active_date,earned_badges,claimed_challenges,weekly_minutes&limit=1`).catch(() => ({ data: [] })),
+      supabaseQuery<any[]>(`student_focus_sessions?student_id=eq.${enc(studentId)}&select=id,status,planned_minutes,duration_minutes,active_seconds,segment_started_at,xp_earned,started_at,ended_at,completed_at&order=started_at.desc&limit=5000`).catch(() => ({ data: [] })),
+      supabaseQuery<any[]>(`student_focus_site_activity_days?student_id=eq.${enc(studentId)}&select=activity_date,active_seconds&order=activity_date.desc&limit=365`).catch(() => ({ data: [] })),
       getSplitMap(),
+    ]);
+    const [
+      { data: lessonProgressRows },
+      { data: allLessonsMeta },
+      { data: activityLogRows },
+    ] = await Promise.all([
+      supabaseQuery<any[]>(`lesson_progress?user_id=eq.${enc(studentId)}&select=lesson_id,progress,completed,completed_at&limit=2000`).catch(() => ({ data: [] })),
+      supabaseQuery<any[]>(`lessons?select=id,title,course_id&limit=3000`).catch(() => ({ data: [] })),
+      supabaseQuery<any[]>(`student_activity_log?student_id=eq.${enc(studentId)}&order=created_at.desc&limit=40`).catch(() => ({ data: [] })),
     ]);
 
     // ── 1) الاختبارات: أفضل محاولة لكل اختبار ──
@@ -459,6 +474,44 @@ router.get("/teacher/report/student/:id", requireAdmin, async (req, res) => {
       notebook: nbItems.filter((t: any) => t.status === "missing").map((t: any) => t.title),
     };
     const missingCount = missing.exams.length + missing.homework.length + missing.notebook.length;
+    const completedFocus = (focusSessions || []).filter((session: any) => session.status === 'completed');
+    const completedFocusSeconds = completedFocus.reduce((sum: number, session: any) => sum + num(session.active_seconds, num(session.duration_minutes) * 60), 0);
+    const trackedFocusSeconds = (focusSessions || []).reduce((sum: number, session: any) => {
+      const savedSeconds = num(session.active_seconds, session.status === 'completed' ? num(session.duration_minutes) * 60 : 0);
+      const segmentStarted = Date.parse(session.segment_started_at || '');
+      const liveSeconds = session.status === 'running' && Number.isFinite(segmentStarted) && segmentStarted > 0
+        ? Math.max(0, Math.floor((Date.now() - segmentStarted) / 1000)) : 0;
+      return sum + savedSeconds + liveSeconds;
+    }, 0);
+    const siteActivitySeconds = (siteActivityDays || []).reduce((sum: number, day: any) => sum + num(day.active_seconds), 0);
+    const focus = {
+      dailyGoalMinutes: num(focusProfileRows?.[0]?.daily_goal_minutes),
+      todayMinutes: num(focusProfileRows?.[0]?.today_minutes),
+      totalMinutes: Math.floor((trackedFocusSeconds + siteActivitySeconds) / 60),
+      totalSeconds: trackedFocusSeconds + siteActivitySeconds,
+      completedMinutes: Math.floor(completedFocusSeconds / 60),
+      siteMinutes: Math.floor(siteActivitySeconds / 60),
+      siteActivityDays: (siteActivityDays || []).map((day: any) => ({ date: day.activity_date, minutes: Math.floor(num(day.active_seconds) / 60) })),
+      completedSessions: completedFocus.length,
+      xpEarned: completedFocus.reduce((sum: number, session: any) => sum + num(session.xp_earned), 0),
+      sessions: (focusSessions || []).map((session: any) => {
+        const baseSeconds = num(session.active_seconds, num(session.duration_minutes) * 60);
+        const started = Date.parse(session.segment_started_at || '');
+        const liveSeconds = session.status === 'running' && Number.isFinite(started) && started > 0
+          ? Math.max(0, Math.floor((Date.now() - started) / 1000)) : 0;
+        const activeSeconds = session.status === 'completed' ? baseSeconds : baseSeconds + liveSeconds;
+        return {
+          id: session.id,
+          status: session.status || 'completed',
+          minutes: Math.floor(activeSeconds / 60),
+          plannedMinutes: num(session.planned_minutes, num(session.duration_minutes)),
+          activeSeconds,
+          xpEarned: num(session.xp_earned),
+          startedAt: session.started_at || null,
+          endedAt: session.ended_at || session.completed_at || null,
+        };
+      }),
+    };
     // ── 6) المقارنة: متوسط زملائه (نفس الصف والمدرسة) لكل قسم ──
     let compare: ReturnType<typeof cohortCompare> = { count: 0, exams: null, homework: null, notebook: null, foundation: null, overall: null };
     try {
@@ -471,6 +524,22 @@ router.get("/teacher/report/student/:id", requireAdmin, async (req, res) => {
     }
 
 
+    const lessonTitleById: Record<string, string> = {};
+    for (const l of allLessonsMeta || []) lessonTitleById[l.id] = l.title || "درس";
+    const lessonItems = (lessonProgressRows || []).map((lp: any) => ({
+      lessonId: lp.lesson_id,
+      title: lessonTitleById[lp.lesson_id] || "درس",
+      progress: num(lp.progress),
+      completed: Boolean(lp.completed),
+      completedAt: lp.completed_at || null,
+    }));
+    const attendanceDays = (siteActivityDays || []).map((d: any) => ({
+      date: d.activity_date,
+      seconds: num(d.active_seconds),
+      minutes: Math.floor(num(d.active_seconds) / 60),
+    }));
+    const totalSiteMinutes = attendanceDays.reduce((s: number, d: any) => s + d.minutes, 0);
+
     res.json({
       student: {
         id: profile.id,
@@ -481,16 +550,44 @@ router.get("/teacher/report/student/:id", requireAdmin, async (req, res) => {
         grade: profile.grade || '',
         section: profile.section || '',
         gender: profile.gender || '',
+        curriculum: String(profile.branch || '').includes('خليجي') ? 'المنهج الخليجي' : 'المنهج الفلسطيني',
         avatarUrl: profile.avatar_url || '',
         status: profile.status || "نشط",
         studentNumber: profile.student_number || '',
+        createdAt: profile.created_at || null,
       },
+      portal: {
+        xp: num(focusProfileRows?.[0]?.xp),
+        streak: num(focusProfileRows?.[0]?.streak),
+        longestStreak: num(focusProfileRows?.[0]?.longest_streak),
+        lastActiveDate: focusProfileRows?.[0]?.last_active_date || null,
+        todayMinutes: num(focusProfileRows?.[0]?.today_minutes),
+        dailyGoalMinutes: num(focusProfileRows?.[0]?.daily_goal_minutes),
+        earnedBadges: Array.isArray(focusProfileRows?.[0]?.earned_badges) ? focusProfileRows[0].earned_badges : [],
+        claimedChallenges: Array.isArray(focusProfileRows?.[0]?.claimed_challenges) ? focusProfileRows[0].claimed_challenges : [],
+        weeklyMinutes: Array.isArray(focusProfileRows?.[0]?.weekly_minutes) ? focusProfileRows[0].weekly_minutes : [],
+        totalSiteMinutes,
+        activeDaysCount: attendanceDays.length,
+      },
+      lessons: {
+        items: lessonItems,
+        completed: lessonItems.filter((l: any) => l.completed).length,
+        total: lessonItems.length,
+      },
+      attendanceDays,
+      activityLog: (activityLogRows || []).map((a: any) => ({
+        id: a.id,
+        title: a.title || a.action || "نشاط",
+        xp: num(a.xp_delta, num(a.xp_earned)),
+        createdAt: a.created_at || null,
+      })),
       exams: { items: examItems, taken: examTaken.length, total: examItems.length, avg: examAvg },
       homework: { items: hwItems, done: hwDone.length, total: hwItems.length, earned: hwEarned, possible: hwPossible, percent: hwPct },
       notebook: { items: nbItems, done: nbDone.length, total: nbItems.length, earned: nbEarned, possible: nbPossible, percent: nbPct },
       foundation: { inFoundation: inLevels.length > 0, levels, done: fDone, total: fTotal, percent: fPct },
       missing: { ...missing, count: missingCount },
       overall: { percent: overall, level: levelOf(overall) },
+      focus,
       compare,
     });
   } catch (err: any) {

@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { supabaseQuery } from "../lib/supabase";
 import { uploadFile } from "../lib/imagekit";
 import { getStudentProfile, getSplitMap, itemVisible, deadlineState } from "./curriculum";
-import { requireAuth, requireAdmin, resolveAuth, isStaffRole } from "../middlewares/auth";
+import { requireAuth, requireAdmin, resolveAuth, isStaffRole, type AuthedRequest } from "../middlewares/auth";
 import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
@@ -20,10 +20,14 @@ export async function resolveStudentIdFromRequest(
   res: any,
   requested?: string,
 ): Promise<string | undefined> {
-  const fromClient = String(requested || "").trim();
-  if (fromClient) return fromClient;
   const auth = await resolveAuth(req, res);
-  return auth?.userId || undefined;
+  if (!auth?.userId) return undefined;
+  const fromClient = String(requested || "").trim();
+  // فقط المعلم/الإدارة يمكنه تمرير معرّف طالب آخر؛ الطالب يرى ويعدّل حسابه فقط
+  if (fromClient && isStaffRole(auth.role)) {
+    return fromClient;
+  }
+  return auth.userId;
 }
 
 // ============================================================================
@@ -528,16 +532,14 @@ router.post("/notebooks/:id/submit", requireAuth, async (req, res) => {
   }
 });
 
-/** تسليم الطالب نفسه (صوره + بنوده + تقييمه) */
-router.get("/notebooks/:id/mine", async (req, res) => {
+/** تسليم الطالب نفسه (صوره + بنوده + تقييمه) — محمي بالجلسة */
+router.get("/notebooks/:id/mine", requireAuth, async (req, res) => {
   try {
-    const { user_id } = req.query as { user_id?: string };
-    if (!user_id) {
-      res.status(400).json({ error: "تعذر تحديد الطالب" });
-      return;
-    }
+    const auth = (req as AuthedRequest).auth!;
+    const requestedId = String((req.query as { user_id?: string }).user_id || "").trim();
+    const sid = requestedId && isStaffRole(auth.role) ? requestedId : auth.userId;
     const { data } = await supabaseQuery<any[]>(
-      `notebook_submissions?task_id=eq.${enc(req.params.id)}&user_id=eq.${enc(user_id)}&limit=1`,
+      `notebook_submissions?task_id=eq.${enc(req.params.id)}&user_id=eq.${enc(sid)}&limit=1`,
     );
     const s = data?.[0];
     if (!s) {

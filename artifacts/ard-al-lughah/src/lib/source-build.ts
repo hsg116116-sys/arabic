@@ -1212,7 +1212,7 @@ const ERROR_BRIDGE = `(function(){
 var H=window.innerHeight;
 function send(t,d){try{var m={__srcbundle:1,type:t};for(var k in d){m[k]=d[k]}parent.postMessage(m,"*")}catch(e){}}
 function measure(){try{var de=document.documentElement,b=document.body;var h=Math.max(de?de.scrollHeight:0,b?b.scrollHeight:0,de?de.offsetHeight:0);if(h>120&&Math.abs(h-H)>4){H=h;send("size",{height:h})}}catch(e){}}
-function progress(){try{var de=document.documentElement;var h=Math.max(de.scrollHeight,de.offsetHeight);var st=window.scrollY||de.scrollTop||0;var vh=window.innerHeight||1;var pct=h>vh?Math.min(1,st/(h-vh))*100:100;send("progress",{pct:Math.round(pct)})}catch(e){}}
+function progress(){try{var de=document.documentElement;var h=Math.max(de.scrollHeight,de.offsetHeight);var st=window.scrollY||de.scrollTop||0;var vh=window.innerHeight||1;if(h>vh+80){var pct=Math.min(1,st/(h-vh))*100;send("progress",{pct:Math.round(pct)})}}catch(e){}}
 window.addEventListener("error",function(e){var t=e&&e.target;if(t&&t!==window&&(t.src||t.href)){send("error",{message:"تعذر تحميل مورد: "+((t.src||t.href)||""),source:"resource"});return}send("error",{message:(e&&(e.message||(e.error&&e.error.message)))||"خطأ غير معروف",source:"runtime"})},true);
 window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;send("error",{message:(r&&(r.message||r))||"وعد مرفوض",source:"promise"})});
 window.addEventListener("scroll",function(){progress()},{passive:true});

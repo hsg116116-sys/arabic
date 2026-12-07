@@ -1,4 +1,7 @@
 User-agent: *
 Allow: /
+Disallow: /api/
+Disallow: /teacher
 
-Sitemap: https://arabicc.vercel.app/sitemap.xml
+Sitemap: https://www.dalilek.online/sitemap.xml
+Host: https://www.dalilek.online

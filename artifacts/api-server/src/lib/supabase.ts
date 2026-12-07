@@ -3,15 +3,17 @@ import { logger } from "./logger";
 const SUPABASE_URL = process.env.SUPABASE_URL || "https://zjxotgcsbsfwrfqtximw.supabase.co";
 const SERVICE_ROLE =
   process.env.service_role ||
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
   process.env.SUPABASE_SECRET_KEY ||
   process.env.SUPABASE_KEY ||
-  process.env.SUPABASE_PUBLISHABLE_KEY ||
-  "sb_publishable_kPG7zfG0FFZpRTkNnHhO1Q_oXoOq8fg";
+  "";
 
 const baseHeaders: Record<string, string> = {
   "Content-Type": "application/json",
   apikey: SERVICE_ROLE,
-  Authorization: `Bearer ${SERVICE_ROLE}`,
+  // Supabase's new sb_secret_* keys are API keys, not JWTs; only send them
+  // through apikey. Legacy service_role keys are JWTs and still need Bearer.
+  ...(SERVICE_ROLE.startsWith("sb_") ? {} : { Authorization: `Bearer ${SERVICE_ROLE}` }),
 };
 
 /** جلب المستخدم الحالي من Supabase Auth عبر رمز الوصول (auth/v1/user) */
@@ -72,6 +74,9 @@ export async function supabaseQuery<T = any>(
     headers?: Record<string, string>;
   } = {}
 ): Promise<{ data: T | null; error: any; count?: number | null }> {
+  if (!SERVICE_ROLE) {
+    return { data: null, error: "مفتاح قاعدة البيانات غير مضبوط. أضف SUPABASE_SECRET_KEY صالحاً في إعدادات الخادم." };
+  }
   try {
     const url = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/${endpoint.replace(/^\/+/, "")}`;
     const fetchHeaders = {

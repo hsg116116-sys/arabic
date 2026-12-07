@@ -2,6 +2,13 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
+import { NewHome } from '@/components/NewHome';
+import { GlobalSiteTimeTracker, StudentPortalShell, useStudentPortal } from '@/components/StudentPortalShell';
+import { buildLessonArtSvg, buildPalSceneSvg, buildSectionSceneSvg, detectStudentSectionKind, gradeNumberFromLabel, type SectionSceneKind, SpIcon } from '@/components/StudentPortalIcons';
+import { analyzeHtmlStructure, injectExamScoreBridge, injectHtmlProgressBridge } from '@/lib/htmlProgressBridge';
+import { NewStudentDashboard } from '@/components/NewStudentDashboard';
+import { NewStudentProfile } from '@/components/NewStudentProfile';
+import { TeacherMessagesPanel, TeacherChallengesPanel } from '@/components/TeacherPortalPanels';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import {
@@ -28,6 +35,7 @@ import {
   ArrowUp,
   ArrowUpLeft,
   Award,
+  BarChart3,
   Bell,
   BookMarked,
   BookOpen,
@@ -72,6 +80,7 @@ import {
   Minimize2,
   Medal,
   Menu,
+  MessageSquare,
   MessagesSquare,
   MinusCircle,
   MoreHorizontal,
@@ -89,6 +98,7 @@ import {
   Swords,
   Plus,
   Quote,
+  QrCode,
   RefreshCw,
   RotateCcw,
   Save,
@@ -99,6 +109,7 @@ import {
   Target,
   Trash2,
   TrendingUp,
+  Trophy,
   Upload,
   UserRound,
   UsersRound,
@@ -178,8 +189,12 @@ async function jsonFetch(path: string, options?: { method?: string; body?: unkno
   return data;
 }
 
-async function fetchAuthMe(): Promise<any> {
-  return jsonFetch('/api/auth/me');
+let authMeInFlight: Promise<any> | null = null;
+function fetchAuthMe(): Promise<any> {
+  if (!authMeInFlight) {
+    authMeInFlight = jsonFetch('/api/auth/me').finally(() => { authMeInFlight = null; });
+  }
+  return authMeInFlight;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -400,8 +415,8 @@ const APP_VERSION = 'v25.10-SRC';
 /* الشعار رمز بلا نص (أسد + مصحف + الأقصى + صورة الأستاذ + زهرة).
    الاسم يُعرض كنص حقيقي بجواره — فالنص المطبوخ داخل الصورة كان
    يظهر مصغّراً غير مقروء إلى جانب الاسم فيصير الازدحام والازدواج. */
-const platformLogoUrl = '/ard-al-lughah-emblem.png';
-const platformBannerUrl = '/ard-al-lughah-banner.png';
+const platformLogoUrl = '/site-logo.png';
+const platformBannerUrl = '/arad-allugha-banner.webp';
 
 /* =========================================================================
    هوية المنصة الحية — من قاعدة البيانات إلى كل الموقع فوراً
@@ -428,8 +443,9 @@ function usePlatformIdentity() {
   return { ...DEFAULT_IDENTITY, ...(q.data || {}) };
 }
 
-/* رابط المشاركة الثابت — يُلحق بصفحة الجذر في كل مرة نشر */
-const OG_IMAGE = `${(typeof window !== 'undefined' && window.location.origin) || 'https://arabicc.vercel.app'}/og-image.jpg?v=3`;
+/* النطاق الرئيسي الموحّد ورابط صورة المشاركة الثابت */
+const PRIMARY_ORIGIN = 'https://www.dalilek.online';
+const OG_IMAGE = `${PRIMARY_ORIGIN}/arad-allugha-og-1200x630.webp`;
 
 /** يضبط وسماً بالخصية والمحتوى (يحدث إن وُجد وإلا ينشئه) */
 function setMeta(attr: 'property' | 'name', key: string, content: string) {
@@ -442,34 +458,46 @@ function setMeta(attr: 'property' | 'name', key: string, content: string) {
   el.setAttribute('content', content);
 }
 
-/** مزامنة عنوان الصفحة ولون المتصفح وهوستها مع هوية المنصة */
+function setCanonical(url: string) {
+  let el = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  if (!el) {
+    el = document.createElement('link');
+    el.setAttribute('rel', 'canonical');
+    document.head.appendChild(el);
+  }
+  el.setAttribute('href', url);
+}
+
+/** مزامنة عنوان الصفحة ولون المتصفح ونطاقها الرئيسي مع هوية المنصة */
 function useIdentityHead() {
   const id = usePlatformIdentity();
   const [location] = useLocation();
   useEffect(() => {
     try {
-      // عنوان ووصف مخصّصان لكل قسم: نسخة الرابط في واتساب/ديسكورد تعرض الاسم الصحيح
       const isHome = location === '/';
       const seg = isHome
         ? ''
         : (modeOfPath(location) ? ` | ${modeOfPath(location)}` : '');
       const pageTitle = isHome
-        ? `${id.platformName} | منصة اللغة العربية والقرآن الكريم في فلسطين`
+        ? `${id.platformName} | منصة تعليم اللغة العربية للمنهج الفلسطيني والخليجي — ${id.teacherName}`
         : `${id.platformName}${seg}`;
       document.title = pageTitle;
 
       const desc = isHome
-        ? `${id.platformName} — مدرسة فلسطينية للغة العربية والقرآن الكريم مع ${id.teacherName}.`
-        : `${seg.replace(/^ \| /, '')} — ${id.platformName} مع ${id.teacherName}.`;
+        ? `${id.platformName} (Dalilek) — المنصة العربية لتعليم اللغة العربية والقرآن الكريم بإشراف ${id.teacherName}. دروس تفاعلية، كتب مدرسية، تأسيس، واجبات واختبارات للمنهج الفلسطيني والمنهج الخليجي في فلسطين ومصر والسعودية وعُمان والإمارات والكويت والبحرين وقطر.`
+        : `${seg.replace(/^ \| /, '')} — ${id.platformName} بإشراف ${id.teacherName} للمنهج الفلسطيني والمنهج الخليجي.`;
       setMeta('name', 'description', desc);
 
-      // صورة المشاركة: تُثبَّت على كل المسارات فيبقى البانر ظاهراً مهما كان الرابط
-      const url = `${window.location.origin}${location}`;
+      const canonicalPath = isHome ? '/' : location;
+      const canonicalUrl = `${PRIMARY_ORIGIN}${canonicalPath}`;
+      setCanonical(canonicalUrl);
+
       setMeta('property', 'og:title', pageTitle);
       setMeta('property', 'og:description', desc);
-      setMeta('property', 'og:url', url);
+      setMeta('property', 'og:url', canonicalUrl);
       setMeta('property', 'og:image', OG_IMAGE);
       setMeta('property', 'og:image:secure_url', OG_IMAGE);
+      setMeta('property', 'og:image:type', 'image/webp');
       setMeta('property', 'og:image:width', '1200');
       setMeta('property', 'og:image:height', '630');
       setMeta('name', 'twitter:image', OG_IMAGE);
@@ -522,6 +550,8 @@ const navTeacher = [
   { href: '/teacher/notebooks', label: 'مهام الدفتر', icon: NotebookPen },
   { href: '/teacher/report', label: 'كشف العلامات', icon: Award },
   { href: '/teacher/announcements', label: 'الإعلانات', icon: Bell },
+  { href: '/teacher/messages', label: 'رسائل الطلاب', icon: MessagesSquare },
+  { href: '/teacher/challenges', label: 'التحديات والنقاط', icon: Medal },
   { href: '/teacher/settings', label: 'هوية المنصة', icon: Settings },
 ];
 
@@ -1244,7 +1274,7 @@ function useStudentGradeTerm() {
 function GradeTermBadge({ grade, term, split, gender, school }: { grade: string; term: string; split?: boolean; gender?: string; school?: string }) {
   return (
     <div className="mb-5 flex flex-wrap items-center gap-2">
-      <span className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground shadow-sm">
+      <span className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold text-white shadow-sm" style={{ backgroundColor: '#164E63' }}>
         <GraduationCap size={16} /> {grade}
       </span>
       {school ? (
@@ -1362,14 +1392,59 @@ const SUMMARY_TYPES = ['ملخص', 'خريطة ذهنية', 'ورقة عمل', '
    لغة التصميم الجديدة — بطل الأقسام + بلاطات الوصول السريع
 ========================================================================= */
 
-function SectionHero({ eyebrow, title, body, action, tone = 'dark', stats }: {
+function SectionHero({ eyebrow, title, body, action, tone = 'dark', stats, sectionKind }: {
   eyebrow?: string;
   title: string;
   body?: string;
   action?: ReactNode;
   tone?: 'dark' | 'light';
   stats?: { value: string | number; label: string }[];
+  sectionKind?: SectionSceneKind;
 }) {
+  const inStudentPortal = Boolean(useStudentPortal());
+  const isFoundation = typeof window !== 'undefined' && window.location.pathname.startsWith('/student/foundation');
+  const { data: studentDash } = useGetStudentDashboard({ query: { enabled: inStudentPortal && !isFoundation } });
+  if (inStudentPortal && !isFoundation) {
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '/student/courses';
+    const kind = sectionKind ?? detectStudentSectionKind(pathname);
+    const gradeLabel = String(studentDash?.student?.grade ?? '');
+    const gradeNum = gradeNumberFromLabel(gradeLabel);
+    const curriculum: 'pal' | 'gulf' = String(studentDash?.student?.curriculum ?? '').includes('خليجي') ? 'gulf' : 'pal';
+    return (
+      <div style={{ marginBottom: '26px' }}>
+        <div className="hero">
+          <span className="gn">{gradeNum}</span>
+          <div className="pt">
+            {Array.from({ length: 16 }, (_, i) => (
+              <i key={i} style={{ left: `${i * 6 + 2}%`, '--s': `${6 + (i % 5) * 2}s`, '--dl': `-${i * 1.3}s` } as React.CSSProperties} />
+            ))}
+          </div>
+          <div
+            className="scn-wrap"
+            dangerouslySetInnerHTML={{ __html: buildSectionSceneSvg(kind, curriculum, gradeNum) }}
+          />
+          {eyebrow ? (
+            <span className="tag">
+              <SpIcon name="lg" /> {eyebrow}
+            </span>
+          ) : null}
+          <h1>{title}</h1>
+          {body ? <p>{body}</p> : null}
+          {action ? <div style={{ marginTop: '14px' }}>{action}</div> : null}
+        </div>
+        {stats?.length ? (
+          <div className="stats">
+            {stats.map((s, i) => (
+              <div key={i} className="st rv on">
+                <b>{s.value}</b>
+                <span>{s.label}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
   const dark = tone === 'dark';
   return (
     <section className={`relative mb-8 overflow-hidden rounded-[2rem] p-6 shadow-xl sm:p-9 ${dark ? 'bg-gradient-to-l from-[#0c2725] via-[#17413f] to-[#25655f] text-white' : 'border border-accent/35 bg-gradient-to-l from-accent/25 via-card to-card'}`}>
@@ -1505,6 +1580,7 @@ function Modal({
   onClose: () => void;
   maxWidth?: string;
 }) {
+  const inStudentPortal = Boolean(useStudentPortal());
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -1517,6 +1593,84 @@ function Modal({
       document.body.style.overflow = prev;
     };
   }, [onClose]);
+
+  if (inStudentPortal) {
+    return (
+      <div
+        className="fixed inset-0 z-[100] overflow-y-auto overscroll-contain p-2.5 sm:p-6"
+        style={{ background: 'rgba(4, 32, 42, 0.72)', backdropFilter: 'blur(8px)' }}
+        role="dialog"
+        aria-modal="true"
+      >
+        <button aria-label="إغلاق" onClick={onClose} data-testid="button-close-modal-overlay" className="fixed inset-0 cursor-default" />
+        <div
+          className={`relative z-10 mx-auto my-2 flex w-[calc(100vw_-_1.25rem)] ${maxWidth} flex-col overflow-hidden rounded-[26px] animate-modal-pop sm:my-6 sm:w-full sm:max-h-[calc(100dvh_-_3rem)]`}
+          style={{
+            background: 'var(--surface, #FFFFFF)',
+            color: 'var(--ink, #083344)',
+            border: '1px solid var(--line, #bfeaf0)',
+            boxShadow: '0 40px 80px -20px rgba(8, 51, 68, 0.55)',
+          }}
+        >
+          <div
+            className="flex shrink-0 items-center justify-between gap-3 px-4 py-3.5 text-white sm:gap-4 sm:px-6 sm:py-4"
+            style={{ background: 'linear-gradient(135deg, #164E63, #0E7490)' }}
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <span
+                style={{
+                  width: '42px',
+                  height: '42px',
+                  borderRadius: '14px',
+                  background: '#EAB308',
+                  color: '#1b1b1b',
+                  display: 'grid',
+                  placeItems: 'center',
+                  flexShrink: 0,
+                  boxShadow: '0 6px 16px -6px rgba(0,0,0,0.35)',
+                }}
+              >
+                <SpIcon name="ck" />
+              </span>
+              <div className="min-w-0">
+                {eyebrow && (
+                  <p className="mb-0.5 truncate text-[11px] font-bold sm:text-xs" style={{ color: '#fde68a' }}>
+                    {eyebrow}
+                  </p>
+                )}
+                <h2 className="truncate font-display text-base font-extrabold text-white sm:text-xl">{title}</h2>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="إغلاق"
+              data-testid="button-close-modal"
+              style={{
+                width: '38px',
+                height: '38px',
+                borderRadius: '14px',
+                background: 'rgba(255,255,255,0.18)',
+                border: '1px solid rgba(255,255,255,0.3)',
+                color: '#FFFFFF',
+                display: 'grid',
+                placeItems: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <X size={18} />
+            </button>
+          </div>
+          <div
+            className="min-h-0 flex-1 overflow-x-clip overflow-y-auto overscroll-contain p-4 sm:p-6"
+            style={{ background: 'var(--bg, #F0FDFF)' }}
+          >
+            {children}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-[80] overflow-y-auto overscroll-contain bg-[#081a19]/[0.96] p-2.5 sm:bg-[#081a19]/[0.93] sm:p-6 sm:backdrop-blur-lg" role="dialog" aria-modal="true">
@@ -1620,22 +1774,35 @@ function useRedirectIfAuthenticated() {
   }, [setLocation]);
 }
 
-function Home() {
+function Home({ initialView = 'gate' }: { initialView?: 'gate' | 'login' | 'register' }) {
+  const [, setLocation] = useLocation();
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('code') || params.get('error')) {
+      setLocation(`/auth/callback${window.location.search}`, { replace: true });
+    }
+  }, [setLocation]);
   useRedirectIfAuthenticated();
   const overview = useGetPlatformOverview();
   const platform = overview.data;
-  // الهوية الحية من الإعدادات أولاً (تتحدث فور حفظ الأستاذ)، ثم نظرة المنصة، ثم الثوابت
   const identity = usePlatformIdentity();
+  const cat = useCatalog();
+  const login = useLoginAccount();
+  const reset = useRequestPasswordReset();
+  const google = useGetGoogleAuthUrl({ query: { enabled: false, queryKey: getGetGoogleAuthUrlQueryKey() } });
+
   const tName = identity.teacherName !== DEFAULT_IDENTITY.teacherName || !platform?.teacherName ? identity.teacherName : (platform?.teacherName ?? identity.teacherName);
-  const tImg = identity.teacherImageUrl !== DEFAULT_IDENTITY.teacherImageUrl || !platform?.settings?.teacherImageUrl ? identity.teacherImageUrl : (platform?.settings?.teacherImageUrl ?? identity.teacherImageUrl);
   const pName = identity.platformName;
-  const stats = platform?.stats;
   const semester = platform?.semester ?? 'الفصل الأول';
   const allBooks = platform?.books ?? [];
   const norm = (s: string) => s.replace(/[\u0622\u0623\u0625]/g, '\u0627').replace(/\s+/g, ' ').trim();
   const currentTermBooks = allBooks.filter((b) => norm(b.term) === norm(semester));
-  /* كتب الفصل الحالي لكل الصفوف الستة — من القاعدة، وإن تعذّر فمن نسخة الموقع الاحتياطية */
-  const shelfBooks = ['الصف السابع', 'الصف الثامن', 'الصف التاسع', 'الصف العاشر', 'الصف الحادي عشر الأدبي', 'الصف الحادي عشر العلمي']
+
+  const gradeList = cat.gradeNames.length
+    ? cat.gradeNames
+    : ['الصف السابع', 'الصف الثامن', 'الصف التاسع', 'الصف العاشر', 'الصف الحادي عشر الأدبي', 'الصف الحادي عشر العلمي'];
+
+  const shelfBooks = gradeList
     .map((g) => {
       const live = currentTermBooks.find((b) => b.grade === g && b.pdfUrl);
       if (live) return live;
@@ -1644,563 +1811,93 @@ function Home() {
         ? { id: `static-${g}-${semester}`, grade: g, term: semester, title: `كتاب اللغة العربية - ${g}`, coverUrl: fallback.coverUrl, pdfUrl: fallback.pdfUrl }
         : null;
     })
-    .filter(Boolean);
-  const [resourceTab, setResourceTab] = useState<'quizzes' | 'downloads' | 'grammar'>('quizzes');
-  const [activeBlog, setActiveBlog] = useState(-1);
+    .filter(Boolean) as Array<{ id: string; grade: string; term: string; title: string; coverUrl: string; pdfUrl: string }>;
 
-  const assessmentsQuery = useListAssessments();
-  const coursesQuery = useListCourses();
-  const announcementsQuery = useListAnnouncements();
-  const studentsQuery = useListStudents();
-  const assignmentsQuery = useListAssignments();
-
-  const realAssessments = (assessmentsQuery.data ?? []).slice(0, 3);
-  const realCourses = (coursesQuery.data ?? []).slice(0, 3);
-  const realBooks = currentTermBooks.slice(0, 3);
-  const realAnnouncements = (announcementsQuery.data ?? []).slice(0, 3);
-  const realHonor = [...(studentsQuery.data ?? [])].sort((a, b) => b.progress - a.progress).slice(0, 3);
-  const realAssignments = [...(assignmentsQuery.data ?? [])].sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()).slice(0, 3);
-
-  const resourceItems = resourceTab === 'quizzes'
-    ? realAssessments.map((a) => ({ id: a.id, title: a.title, body: `${a.questions} سؤالاً · المدة ${a.duration}`, meta: a.status ?? a.date, icon: Target }))
-    : resourceTab === 'downloads'
-      ? realBooks.map((b) => ({ id: b.id, title: b.title, body: `الكتاب المعتمد لـ ${b.grade} · ${b.term}`, meta: 'ملف رقمي PDF', icon: BookOpen }))
-      : realCourses.map((c) => ({ id: c.id, title: c.title, body: c.description, meta: `${c.lessons} دروس · ${c.duration}`, icon: BookMarked }));
-
-  const communityCards = realAnnouncements.map((a) => ({ key: a.id, quote: a.body, name: a.title, detail: a.date }));
-  const liveCards = realAssignments.map((a) => {
-    const dueDate = new Date(a.dueDate + 'T00:00:00');
-    return {
-      key: a.id,
-      title: a.title,
-      meta: `${a.points} نقطة ${a.unit ? '· ' + a.unit : ''}`,
-      status: a.status,
-      day: dueDate.toLocaleDateString('ar-EG', { weekday: 'long' }),
-      dayNum: dueDate.toLocaleDateString('ar-EG', { day: 'numeric' }),
-      month: dueDate.toLocaleDateString('ar-EG', { month: 'long' }),
-    };
-  });
-  const blogCards = realCourses.map((c, index) => ({ key: c.id, category: `وحدة تعليمية · ٠${index + 1}`, title: c.title, body: c.description }));
-
-  return (
-    <div className="min-h-[100dvh] overflow-hidden bg-background">
-      <PublicHeader />
-      <main>
-        {/* Hero */}
-        <section className="surface-grid relative mx-auto max-w-7xl px-5 pb-20 pt-10 lg:px-8 lg:pb-28 lg:pt-16">
-          <div className="pointer-events-none absolute -left-48 top-10 h-[34rem] w-[34rem] rounded-full bg-accent/20 blur-3xl" />
-          <div className="relative grid items-center gap-10 lg:grid-cols-[1.03fr_.97fr]">
-            <div className="order-2 animate-rise lg:order-1">
-              <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-accent/45 bg-card/75 px-3.5 py-2 text-xs font-bold text-primary shadow-sm">
-                <Sparkles size={14} className="text-accent-foreground" /> منصة عربية للتعلّم من قلب فلسطين
-              </div>
-              <h1 className="max-w-2xl text-balance font-display text-[2.75rem] font-bold leading-[1.45] text-primary sm:text-5xl lg:text-[4.35rem]">
-                {pName}
-                <br />
-                <span className="text-accent-foreground">تقرّبك من العربية.</span>
-              </h1>
-              <p className="mt-6 max-w-xl text-base leading-8 text-muted-foreground sm:text-lg">
-                {platform?.tagline ?? 'منهاج فلسطيني معتمد للغة العربية والقرآن الكريم، بخطوات واضحة ومتابعة إنسانية من الأستاذ أحمد يحيى الأسطل.'}
-              </p>
-              <div className="mt-8 flex flex-wrap gap-3">
-                <Link href="/register" className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3.5 font-semibold text-primary-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md" data-testid="link-hero-register">
-                  ابدأ رحلتك <ArrowLeft size={18} />
-                </Link>
-                <a href="#books" className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-5 py-3.5 font-semibold text-primary transition-colors hover:bg-secondary" data-testid="link-hero-books">
-                  تصفح الكتب <BookOpen size={18} />
-                </a>
-              </div>
-              <div className="mt-10 flex flex-wrap items-center gap-5 text-sm text-muted-foreground">
-                <div className="flex -space-x-2 space-x-reverse">
-                  {['س', 'م', 'ر'].map((letter) => (
-                    <Avatar key={letter} name={letter} size="sm" />
-                  ))}
-                </div>
-                <span>محتوى مرتب للصفوف من السابع إلى الحادي عشر</span>
-                <span className="hidden h-1 w-1 rounded-full bg-accent sm:block" />
-                <span className="flex items-center gap-1.5 font-semibold text-primary">
-                  <CheckCircle2 size={16} className="text-accent-foreground" /> تعلّم بثقة
-                </span>
-              </div>
-            </div>
-            <div className="relative order-1 animate-rise [animation-delay:120ms] lg:order-2">
-              {/* الصورة PNG شفافة — بلا إطار ولا خلفية ولا قصّ.
-                  (البانر السابق JPEG بنسبة 2.34 وكان يحتاج حاوية؛
-                   هذا 1.34 شفافة فلا يحتاج شيئاً سوى ظل خفيف.) */}
-              <img
-                src={platformBannerUrl}
-                width={1452}
-                height={1083}
-                alt="أرض اللغة — منصة عربية للتعلم من قلب فلسطين مع الأستاذ أحمد يحيى الأسطل"
-                className="mx-auto block w-full max-w-xl select-none object-contain drop-shadow-[0_20px_45px_rgba(23,65,63,.22)]"
-                data-testid="img-platform-banner"
-              />
-              <span className="mx-auto mt-3 flex w-fit items-center gap-1.5 rounded-full bg-primary/95 px-3.5 py-1.5 text-xs font-bold text-primary-foreground shadow-sm backdrop-blur-sm" data-testid="badge-hero-semester">
-                <BookOpen size={13} className="text-accent" /> كتب {semester}
-              </span>
-            </div>
-          </div>
-        </section>
-
-        {/* Books */}
-        <section id="books" className="border-y border-border bg-card/60 py-16 lg:py-24">
-          <div className="mx-auto grid max-w-7xl gap-12 px-5 lg:grid-cols-[.72fr_1.28fr] lg:items-start lg:px-8">
-            <div className="lg:pt-6">
-              <p className="text-sm font-bold text-accent-foreground">كتب ترافقك في كل خطوة</p>
-              <h2 className="mt-3 font-display text-3xl font-bold leading-[1.55] text-primary sm:text-4xl">
-                كتب واضحة،
-                <br />
-                تستحق أن تُفتح كل يوم.
-              </h2>
-              <p className="mt-5 max-w-md text-base leading-8 text-muted-foreground">
-                سلسلة اللغة العربية للصفوف من السابع إلى الحادي عشر (أدبي وعلمي) في {semester}، مرتبة لتقرأ وتفهم وتطبّق بثقة — ويمكنك تحميل كل كتاب بنسخته الرقمية.
-              </p>
-              <div className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-accent/45 bg-card px-3 py-1 text-xs font-bold text-primary shadow-sm" data-testid="badge-books-semester">
-                <BookOpen size={13} className="text-accent-foreground" /> كتب {semester} المعتمدة
-              </div>
-              <Link href="/register" className="mt-7 inline-flex items-center gap-2 font-semibold text-primary hover:text-accent-foreground" data-testid="link-books-register">
-                ابدأ مع كتبك <ArrowLeft size={17} />
-              </Link>
-              <div className="mt-8 grid max-w-sm grid-cols-3 gap-3">
-                {[
-                  { value: arNum(shelfBooks.length), label: 'كتب معتمدة', icon: BookOpen },
-                  { value: arNum(2), label: 'فصلان دراسيان', icon: Layers },
-                  { value: 'PDF', label: 'نسخة رقمية', icon: Download },
-                ].map((stat) => (
-                  <div key={stat.label} className="rounded-2xl border border-primary/10 bg-card/70 px-3 py-3 text-center shadow-sm">
-                    <stat.icon size={16} className="mx-auto text-accent-foreground" />
-                    <p className="mt-1.5 font-display text-lg font-extrabold text-primary">{stat.value}</p>
-                    <p className="text-[11px] font-bold text-muted-foreground">{stat.label}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-            {/* رفّ الكتب — يعرض كتب الفصل الحالي لكل الصفوف الستة */}
-            {shelfBooks.length ? <BookShelf items={shelfBooks} /> : null}
-          </div>
-        </section>
-
-        {/* Resources */}
-        <section id="resources" className="bg-secondary/25 py-16 lg:py-24">
-          <div className="mx-auto max-w-7xl px-5 lg:px-8">
-            <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-              <div className="max-w-2xl">
-                <p className="text-sm font-bold text-accent-foreground">تعلم أكثر، بطريقة أقرب لك</p>
-                <h2 className="mt-3 font-display text-3xl font-bold leading-[1.5] text-primary sm:text-4xl">كل ما تحتاجه للمراجعة في مكان واحد.</h2>
-                <p className="mt-4 leading-8 text-muted-foreground">تقييمات حقيقية، كتب معتمدة، ووحدات المنهاج الكاملة — نضع لك كل شيء في مساحتك التعليمية.</p>
-              </div>
-              <Link href="/register" className="inline-flex w-fit items-center gap-2 rounded-xl bg-primary px-5 py-3 font-semibold text-primary-foreground shadow-sm transition hover:-translate-y-0.5 hover:shadow-md" data-testid="link-resources-register">
-                افتح مساحتك التعليمية <ArrowLeft size={17} />
-              </Link>
-            </div>
-            <div className="mt-10 flex gap-2 overflow-x-auto border-b border-border pb-2 scrollbar-thin">
-              {resourceTabs.map((tab) => {
-                const Icon = tab.icon;
-                const active = resourceTab === tab.id;
-                return (
-                  <button key={tab.id} type="button" onClick={() => setResourceTab(tab.id)} className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-colors ${active ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-card hover:text-primary'}`} aria-pressed={active} data-testid={`button-resource-${tab.id}`}>
-                    <Icon size={17} />{tab.label}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-6 grid gap-4 md:grid-cols-3">
-              {resourceItems.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <div key={item.id} className="group rounded-3xl border border-border bg-card p-5 transition-all hover:-translate-y-1 hover:shadow-md">
-                    <div className="flex items-start justify-between gap-4">
-                      <span className="grid h-12 w-12 place-items-center rounded-2xl bg-secondary text-primary transition-colors group-hover:bg-accent"><Icon size={21} /></span>
-                      <span className="rounded-full bg-secondary px-3 py-1.5 text-[11px] font-bold text-muted-foreground">{item.meta}</span>
-                    </div>
-                    <h3 className="mt-6 text-lg font-bold text-primary">{item.title}</h3>
-                    <p className="mt-2 min-h-14 text-sm leading-7 text-muted-foreground">{item.body}</p>
-                    <Link href="/register" className="mt-5 inline-flex items-center gap-2 text-sm font-bold text-primary hover:text-accent-foreground" data-testid={`link-resource-${item.id}`}>
-                      {resourceTab === 'quizzes' ? 'ابدأ التدريب' : resourceTab === 'downloads' ? 'تحميل الكتاب' : 'افتح الوحدة'} <ArrowLeft size={15} />
-                    </Link>
-                  </div>
-                );
-              })}
-            </div>
-            <p className="mt-6 flex items-center gap-2 text-xs text-muted-foreground"><CheckCircle2 size={15} className="text-accent-foreground" /> المحتوى يتوسع باستمرار مع كل وحدة ودرس جديد.</p>
-          </div>
-        </section>
-
-        {/* Journey */}
-        <section id="journey" className="mx-auto max-w-7xl px-5 py-16 lg:px-8 lg:py-24">
-          <div className="max-w-xl">
-            <p className="text-sm font-bold text-accent-foreground">طريق واضح، أثر دائم</p>
-            <h2 className="mt-3 font-display text-4xl font-bold text-primary">كل درس يقرّبك من صوتك العربي</h2>
-          </div>
-          <div className="mt-12 grid gap-4 md:grid-cols-3">
-            <FeatureCard number="01" icon={Library} title="تعلم على مهل" body="وحدات قصيرة ومركزة، مصممة لتناسب يومك وتحافظ على فضولك." />
-            <FeatureCard number="02" icon={Target} title="اعرف تقدمك" body="ترى ما أنجزته وما ينتظرك، فتتحول الخطوات الصغيرة إلى إنجاز ملموس." />
-            <FeatureCard number="03" icon={Award} title="احتفل بالنمو" body="تقييمات هادئة وشهادات تعكس رحلة حقيقية، لا مجرد أرقام عابرة." />
-          </div>
-        </section>
-
-        {/* Community */}
-        <section id="community" className="border-y border-border bg-card/60 py-16 lg:py-24">
-          <div className="mx-auto max-w-7xl px-5 lg:px-8">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <p className="text-sm font-bold text-accent-foreground">رحلة يشاركك فيها الآخرون</p>
-                <h2 className="mt-3 font-display text-3xl font-bold text-primary sm:text-4xl">مستجدات حقيقية من مساحة التعلم.</h2>
-              </div>
-              <span className="inline-flex w-fit items-center gap-2 rounded-full bg-secondary px-4 py-2 text-xs font-bold text-primary"><MessagesSquare size={15} /> مجتمع يتعلم معًا</span>
-            </div>
-            <div className="mt-10 grid gap-4 lg:grid-cols-[1.25fr_.75fr]">
-              <div className="grid gap-4 md:grid-cols-3">
-                  {communityCards.map((item) => (
-                    <div key={item.key} className="rounded-3xl border border-border bg-background p-5">
-                      <Quote size={23} className="text-accent-foreground" />
-                      <p className="mt-5 min-h-24 text-sm leading-7 text-muted-foreground">“{item.quote}”</p>
-                      <div className="mt-5 border-t border-border pt-4">
-                        <p className="font-bold text-primary">{item.name}</p>
-                        <p className="mt-1 text-xs text-muted-foreground">{item.detail}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              <div className="rounded-3xl bg-primary p-6 text-primary-foreground shadow-md">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm text-primary-foreground/65">لوحة الشرف</p>
-                    <h3 className="mt-1 font-display text-2xl font-bold">أبطال أرض اللغة</h3>
-                  </div>
-                  <Medal className="text-accent" size={30} />
-                </div>
-                <div className="mt-6 space-y-3">
-                  {realHonor.map((student, index) => (
-                    <div key={student.id} className="flex items-center gap-3 rounded-2xl bg-primary-foreground/10 px-3 py-3">
-                      <span className="grid h-8 w-8 place-items-center rounded-xl bg-accent font-bold text-accent-foreground">{index + 1}</span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-bold">{student.name}</p>
-                        <p className="mt-0.5 text-[11px] text-primary-foreground/55">{student.grade}{student.school ? ' · ' + student.school : ''}</p>
-                      </div>
-                      <span className="font-display text-lg font-bold text-accent">{student.progress}%</span>
-                    </div>
-                  ))}
-                </div>
-                <Link href="/register" className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-accent hover:text-primary-foreground" data-testid="link-honor-register">
-                  ابدأ طريقك إلى لوحة الشرف <ArrowLeft size={16} />
-                </Link>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Teacher */}
-        <section id="teacher" className="mx-auto grid max-w-7xl gap-10 px-5 py-16 lg:grid-cols-[.8fr_1.2fr] lg:items-center lg:px-8 lg:py-24">
-<div className="relative mx-auto w-full max-w-sm">
-            <div className="absolute -inset-4 rotate-3 rounded-[2rem] bg-accent/25" />
-            <div className="relative aspect-[4/5] overflow-hidden rounded-[2rem] bg-primary text-primary-foreground shadow-lg">
-              <img src={tImg} alt={tName} className="h-full w-full object-cover object-[center_18%]" data-testid="img-teacher-public" />
-              <div className="absolute inset-0 bg-gradient-to-t from-primary via-primary/25 to-transparent" />
-              <div className="absolute bottom-7 right-7 left-7">
-                <p className="text-sm text-primary-foreground/70">معلم لغة عربية مدرّس</p>
-                <h2 className="mt-1 font-display text-3xl font-bold">{tName}</h2>
-              </div>
-              <div className="absolute left-7 top-7 h-3 w-3 rounded-full bg-accent shadow-[0_0_0_6px_hsl(var(--accent)/.18)]" />
-            </div>
-          </div>
-          <div>
-            <p className="text-sm font-bold text-accent-foreground">تعلم إنساني</p>
-            <h2 className="mt-3 max-w-xl font-display text-4xl font-bold leading-tight text-primary">منهج يعرف أن لكل طالب إيقاعه.</h2>
-            <p className="mt-5 max-w-xl text-lg leading-8 text-muted-foreground">
-              {platform?.description ?? 'بيئة تعليمية تفاعلية شاملة تجمع بين المنهاج الفلسطيني المعتمد، الشروحات النحوية والأدبية المعمقة، التكليفات التطبيقية، والاختبارات التفاعلية المباشرة.'}
-            </p>
-              <div className="mt-8 flex items-center gap-5">
-                <div className="h-px w-16 bg-accent" />
-                <span className="font-display text-xl text-primary">{tName}</span>
-              </div>
-          </div>
-        </section>
-
-        {/* Live */}
-        <section id="live" className="bg-secondary/25 py-16 lg:py-24">
-          <div className="mx-auto max-w-7xl px-5 lg:px-8">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <p className="text-sm font-bold text-accent-foreground">لا تتعلم وحدك</p>
-                <h2 className="mt-3 font-display text-3xl font-bold text-primary sm:text-4xl">مواعيد واجباتك القادمة.</h2>
-                <p className="mt-4 max-w-2xl leading-8 text-muted-foreground">واجبات حقيقية على المنصة بتواريخ استحقاق واضحة، لتبقى متابعة لصفوفك من السابع إلى الحادي عشر بلا أوراق ضائعة.</p>
-              </div>
-              <span className="inline-flex w-fit items-center gap-2 rounded-full border border-accent/40 bg-card px-4 py-2 text-xs font-bold text-primary"><ClipboardCheck size={15} className="text-accent-foreground" /> جدول حي من المنصة</span>
-            </div>
-            <div className="mt-10 grid gap-4 lg:grid-cols-3">
-              {liveCards.map((session) => (
-                <div key={session.key} className="rounded-3xl border border-border bg-card p-5 transition-all hover:-translate-y-1 hover:shadow-md">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="grid h-14 w-14 place-items-center rounded-2xl bg-primary text-center text-primary-foreground">
-                      <span className="text-[10px] text-primary-foreground/65">{session.day}</span>
-                      <span className="font-bold">{session.dayNum}</span>
-                    </div>
-                    <span className="rounded-full bg-secondary px-3 py-1.5 text-[11px] font-bold text-primary">{session.status}</span>
-                  </div>
-                  <h3 className="mt-6 text-lg font-bold text-primary">{session.title}</h3>
-                  <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"><Clock3 size={16} className="text-accent-foreground" /> {session.meta} · {session.month}</p>
-                  <Link href="/register" className="mt-5 inline-flex items-center gap-2 text-sm font-bold text-primary" data-testid={`link-live-${session.key}`}>سجّل وتابع واجبك <ArrowLeft size={16} /></Link>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Blog */}
-        <section id="blog" className="mx-auto max-w-7xl px-5 py-16 lg:px-8 lg:py-24">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <p className="text-sm font-bold text-accent-foreground">المسارات التعليمية</p>
-              <h2 className="mt-3 font-display text-3xl font-bold text-primary sm:text-4xl">وحدات متسلسلة لبناء لغتك خطوة بخطوة.</h2>
-            </div>
-            <span className="flex items-center gap-2 text-sm font-semibold text-muted-foreground"><Lightbulb size={17} className="text-accent-foreground" /> وحدات المنهاج بترتيبها الرسمي</span>
-          </div>
-          <div className="mt-10 grid gap-5 lg:grid-cols-3">
-            {blogCards.map((post, index) => (
-              <article key={post.key} className={`rounded-3xl border p-6 transition-all ${activeBlog === index ? 'border-primary/20 bg-primary text-primary-foreground shadow-md' : 'border-border bg-card'}`}>
-                <div className="flex items-center justify-between">
-                  <span className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${activeBlog === index ? 'bg-primary-foreground/15 text-accent' : 'bg-secondary text-primary'}`}>{post.category}</span>
-                  <span className={`text-xs ${activeBlog === index ? 'text-primary-foreground/55' : 'text-muted-foreground'}`}>الوحدة ٠{index + 1}</span>
-                </div>
-                <h3 className="mt-7 text-xl font-bold">{post.title}</h3>
-                {activeBlog === index && <p className="mt-4 text-sm leading-7 text-primary-foreground/75">{post.body}</p>}
-                <button type="button" onClick={() => setActiveBlog(activeBlog === index ? -1 : index)} className={`mt-6 inline-flex items-center gap-2 text-sm font-bold ${activeBlog === index ? 'text-accent' : 'text-primary'}`} data-testid={`button-blog-${index}`}>
-                  {activeBlog === index ? 'إخفاء الوحدة' : 'افتح الوحدة'} <ArrowLeft size={15} />
-                </button>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        {/* Numbers */}
-        <section id="numbers" className="bg-primary py-14 text-primary-foreground">
-          <div className="mx-auto grid max-w-7xl grid-cols-2 gap-y-8 px-5 lg:grid-cols-5 lg:px-8">
-            {[
-              ['students', 'طالباً'],
-              ['units', 'وحدة تعليمية'],
-              ['assessments', 'تقييماً'],
-              ['assignments', 'واجباً'],
-              ['certificates', 'شهادة'],
-            ].map(([key, label]) => (
-              <div key={key} className="text-center lg:border-l lg:border-primary-foreground/15 last:lg:border-0">
-                <p className="font-display text-4xl font-bold text-accent">{stats?.[key as keyof typeof stats] ?? '—'}</p>
-                <p className="mt-2 text-sm text-primary-foreground/65">{label}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-      </main>
-
-      <footer className="mx-auto flex max-w-7xl flex-col gap-3 px-5 py-8 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between lg:px-8">
-        <Logo />
-        <p>لغة تنمو بك، وبك تنمو.</p>
-      </footer>
-    </div>
+  const genderSplitGrades = useMemo(
+    () => cat.grades.filter((g) => g.genderSplit).map((g) => g.name),
+    [cat.grades]
   );
-}
 
-function FeatureCard({ number, icon: Icon, title, body }: { number: string; icon: typeof BookOpen; title: string; body: string }) {
-  return (
-    <div className="group rounded-3xl border border-border bg-background p-6 transition-all duration-300 hover:-translate-y-1 hover:shadow-lg">
-      <div className="flex items-center justify-between">
-        <span className="font-mono text-xs font-bold text-muted-foreground">{number}</span>
-        <span className="grid h-12 w-12 place-items-center rounded-2xl bg-secondary text-primary transition-colors group-hover:bg-accent group-hover:text-accent-foreground">
-          <Icon size={22} />
-        </span>
-      </div>
-      <h3 className="mt-7 text-xl font-bold text-primary">{title}</h3>
-      <p className="mt-3 leading-7 text-muted-foreground text-sm">{body}</p>
-    </div>
-  );
-}
-
-/* رفّ الكتب — عرض دوّار (Coverflow) يحافظ على روح «المروحة» القديمة:
-   الكتاب المختار في المركز مرفوعاً، وبقية الكتب مائلة خلفه على الجانبين
-   بمنظور ثلاثي الأبعاد، مع أسهم ودوتات ولوحة مفاتيح — يستوعب أي عدد من الكتب. */
-function BookShelf({ items }: { items: any[] }) {
-  const [sel, setSel] = useState(0);
-  const count = items.length;
-  const current = items[Math.min(sel, count - 1)];
-  /* دوران لا نهائي: الكتاب الأخير يعود للأول، فيبقى التوزيع متوازناً على الجانبين */
-  const go = useCallback((dir: number) => {
-    setSel((s) => (s + dir + count) % count);
-  }, [count]);
-
-  if (!current) return null;
-
-  return (
-    <div className="relative">
-      {/* هالة ناعمة خلف الأغلفة */}
-      <div className="pointer-events-none absolute inset-x-6 top-8 h-56 rounded-[50%] bg-accent/25 blur-3xl" aria-hidden />
-
-      {/* مسرح العرض — يُدار بالأسهم أو الدوتات أو لوحة المفاتيح */}
-      <div
-        className="relative h-[290px] overflow-hidden rounded-3xl outline-none focus-visible:ring-2 focus-visible:ring-accent/50 sm:h-[340px] lg:h-[365px]"
-        style={{
-          perspective: '1400px',
-          maskImage: 'linear-gradient(to right, transparent, black 7%, black 93%, transparent)',
-          WebkitMaskImage: 'linear-gradient(to right, transparent, black 7%, black 93%, transparent)',
-        }}
-        tabIndex={0}
-        role="group"
-        aria-roledescription="عرض الكتب"
-        aria-label="كتب اللغة العربية المعتمدة"
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowLeft') { e.preventDefault(); go(1); }
-          if (e.key === 'ArrowRight') { e.preventDefault(); go(-1); }
-        }}
-        data-testid="shelf-stage"
-      >
-        {items.map((book, i) => {
-          /* إزاحة ملتفّة حول الحلقة: تظهر الكتب على الجانبين دائماً */
-          let offset = i - sel;
-          if (offset > count / 2) offset -= count;
-          if (offset < -count / 2) offset += count;
-          const abs = Math.abs(offset);
-          const isSel = offset === 0;
-          const hidden = abs > 2;
-          /* إزاحة أفقية بنسبة من عرض الغلاف نفسه: يبقى التباعد متناسباً مع كل الشاشات */
-          const tx = -50 - offset * 80;
-          return (
-            <button
-              key={book.id || book.grade}
-              type="button"
-              onClick={() => setSel(i)}
-              aria-current={isSel ? 'true' : undefined}
-              title={book.title}
-              tabIndex={hidden ? -1 : 0}
-              className={`group absolute left-1/2 top-1/2 w-[56%] cursor-pointer overflow-hidden rounded-2xl border-2 bg-card text-right shadow-xl transition-all duration-500 ease-out will-change-transform sm:w-[40%] lg:w-[34%] ${
-                isSel ? 'border-accent shadow-2xl ring-4 ring-accent/30' : 'border-white/70 hover:border-accent/70'
-              } ${hidden ? 'pointer-events-none' : ''}`}
-              style={{
-                transform: `translate(${tx}%, calc(-50% + ${abs * 9}px)) rotate(${offset * -6}deg) scale(${1 - abs * 0.07}) translateZ(${-abs * 50}px)`,
-                zIndex: 40 - abs,
-                opacity: hidden ? 0 : 1 - abs * 0.2,
-              }}
-              data-testid={`shelf-book-${book.grade}`}
-            >
-              <div className="relative aspect-[3/4] overflow-hidden bg-muted">
-                <img
-                  src={book.coverUrl}
-                  alt={book.title}
-                  loading="lazy"
-                  className={`h-full w-full object-cover transition-transform duration-700 ${isSel ? 'scale-105' : 'group-hover:scale-105'}`}
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
-                <span className="absolute right-2.5 top-2.5 rounded-full border border-white/30 bg-black/40 px-2.5 py-1 text-[10px] font-extrabold text-white backdrop-blur-md">
-                  {book.grade}
-                </span>
-                {isSel ? (
-                  <span className="absolute left-2.5 top-2.5 grid h-6 w-6 place-items-center rounded-full bg-accent text-[#3a2c07] shadow-md">
-                    <Check size={14} />
-                  </span>
-                ) : null}
-                <div className="absolute inset-x-0 bottom-0 p-3">
-                  <p className="text-[10px] font-bold text-white/75">{book.term}</p>
-                  <p className="mt-0.5 line-clamp-2 text-xs font-extrabold leading-5 text-white">
-                    {String(book.title).replace(/^كتاب اللغة العربية\s*-?\s*/, '')}
-                  </p>
-                </div>
-              </div>
-            </button>
-          );
-        })}
-        {/* خط الرفّ الخفيف تحت الأغلفة */}
-        <div className="pointer-events-none absolute inset-x-8 bottom-2.5 h-px bg-gradient-to-l from-transparent via-primary/25 to-transparent" aria-hidden />
-        <div className="pointer-events-none absolute inset-x-14 bottom-1 h-4 rounded-[50%] bg-primary/10 blur-md" aria-hidden />
-      </div>
-
-      {/* أدوات التنقّل */}
-      <div className="mt-3 flex items-center justify-center gap-3" dir="rtl">
-        <button
-          type="button"
-          onClick={() => go(-1)}
-          aria-label="الكتاب السابق"
-          className="grid h-9 w-9 place-items-center rounded-full border border-primary/20 bg-card text-primary shadow-sm transition-all hover:border-primary/50 hover:bg-secondary active:scale-95"
-          data-testid="shelf-prev"
-        >
-          <ChevronRight size={18} />
-        </button>
-        <div className="flex items-center gap-1.5">
-          {items.map((book, i) => (
-            <button
-              key={book.id || book.grade}
-              type="button"
-              onClick={() => setSel(i)}
-              aria-label={`اختيار ${book.grade}`}
-              aria-current={i === sel ? 'true' : undefined}
-              className={`h-2 rounded-full transition-all duration-300 ${i === sel ? 'w-7 bg-primary' : 'w-2 bg-primary/25 hover:bg-primary/45'}`}
-            />
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={() => go(1)}
-          aria-label="الكتاب التالي"
-          className="grid h-9 w-9 place-items-center rounded-full border border-primary/20 bg-card text-primary shadow-sm transition-all hover:border-primary/50 hover:bg-secondary active:scale-95"
-          data-testid="shelf-next"
-        >
-          <ChevronLeft size={18} />
-        </button>
-      </div>
-
-      {/* بطاقة تفاصيل الكتاب المختار */}
-      <div key={current.id || current.grade} aria-live="polite" className="animate-fade-up mt-4 overflow-hidden rounded-3xl border border-accent/35 bg-gradient-to-l from-accent/20 via-card to-card p-5 shadow-lg sm:p-6">
-        <div className="flex flex-wrap items-center gap-2 text-[11px] font-extrabold">
-          <span className="rounded-lg bg-primary px-3 py-1.5 text-primary-foreground">{current.grade}</span>
-          <span className="rounded-lg bg-secondary px-3 py-1.5 text-primary">{current.term}</span>
-          <span className="ms-auto rounded-lg border border-primary/15 bg-card px-2.5 py-1.5 text-primary/70">
-            {arNum(sel + 1)} من {arNum(count)}
-          </span>
-        </div>
-        <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <p className="font-display text-xl font-extrabold leading-snug text-primary">{current.title}</p>
-            <p className="mt-1 text-xs font-semibold text-muted-foreground">المقرر الرسمي المعتمد · مفتوح للقراءة والتحميل</p>
-          </div>
-          <div className="flex flex-wrap gap-2.5 sm:shrink-0 sm:flex-col">
-            <a href={current.pdfUrl} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-6 py-3 text-sm font-extrabold text-[#3a2c07] shadow-md transition-all hover:-translate-y-0.5 hover:shadow-xl" data-testid={`link-open-book-${current.grade}`}>
-              <BookOpen size={17} /> إظهار الكتاب وقراءته
-            </a>
-            <a href={current.pdfUrl} download={`${current.title}.pdf`} className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-primary/20 bg-card px-6 py-3 text-sm font-extrabold text-primary transition-all hover:-translate-y-0.5 hover:border-primary/50" data-testid={`link-dl-book-${current.grade}`}>
-              <Download size={17} /> تنزيل الكتاب PDF
-            </a>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function HomeBookCard({ book, tone }: { book: any; tone: 'purple' | 'rose' | 'gold' }) {
-  const tones = {
-    purple: 'from-[#2d2040]/80 via-transparent',
-    rose: 'from-[#3d263f]/80 via-transparent',
-    gold: 'from-[#382b13]/85 via-transparent',
+  const handleGoogleAuth = async () => {
+    const res = await fetch('/api/auth/google', { credentials: 'include' });
+    const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+    if (res.ok && data?.url) {
+      window.location.assign(data.url);
+      return;
+    }
+    throw new Error(data?.error || 'تسجيل الدخول باستخدام Google غير مفعّل حالياً.');
   };
+
+  const handleLogin = async (email: string, password: string) => {
+    await new Promise<void>((resolve, reject) => {
+      login.mutate(
+        { data: { email, password } },
+        {
+          onSuccess: () => resolve(),
+          onError: (err) => reject(new Error(err?.message || 'تعذر تسجيل الدخول. راجع البيانات وحاول مرة أخرى.')),
+        }
+      );
+    });
+  };
+
+  const handleForgotPassword = async (email: string) => {
+    return new Promise<string>((resolve, reject) => {
+      reset.mutate(
+        { data: { email } },
+        {
+          onSuccess: (res) => resolve(res.message),
+          onError: () => reject(new Error('تعذر إرسال رسالة الاستعادة الآن.')),
+        }
+      );
+    });
+  };
+
+  const handleRegister = async (payload: {
+    fullName: string;
+    email: string;
+    password: string;
+    school: string;
+    grade: string;
+    gender: string;
+    curriculum?: 'المنهج الفلسطيني' | 'المنهج الخليجي';
+  }) => {
+    await jsonFetch('/api/auth/register', {
+      method: 'POST',
+      body: {
+        fullName: payload.fullName,
+        email: payload.email,
+        password: payload.password,
+        studentNumber: '',
+        school: payload.school,
+        branch: payload.curriculum || 'المنهج الفلسطيني',
+        grade: payload.grade,
+        section: 'أ',
+        gender: payload.gender,
+        phone: '',
+      },
+    });
+  };
+
   return (
-    <div className="group relative overflow-hidden rounded-[1.8rem] border border-primary/15 bg-primary p-3 shadow-md transition-all duration-300 hover:-translate-y-2 hover:shadow-2xl" data-testid={`card-book-${book.grade}`}>
-      <div className="relative aspect-[3/4] overflow-hidden rounded-[1.3rem] bg-muted">
-        <img src={book.coverUrl} alt={book.title} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
-        <div className={`absolute inset-0 bg-gradient-to-t ${tones[tone]} to-transparent`} />
-        <div className="absolute right-4 top-4 rounded-full border border-white/30 bg-black/30 px-3 py-1 text-xs font-bold text-white backdrop-blur-md">
-          {book.grade} · {book.term}
-        </div>
-        <div className="absolute inset-x-4 bottom-4 text-white">
-          <p className="text-lg font-bold leading-tight">{book.title}</p>
-          <p className="mt-1 text-xs text-white/80">المقرر الرسمي المعتمد · مفتوح للقراءة والتحميل</p>
-        </div>
-      </div>
-      <div className="flex items-center justify-between gap-2 px-3 pb-1 pt-4">
-        <a href={book.pdfUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-accent-foreground shadow-sm transition-all hover:brightness-105" data-testid={`link-open-book-${book.grade}`}>
-          <BookOpen size={16} /> اقرأ الكتاب
-        </a>
-        <a href={book.pdfUrl} download={book.title.endsWith('.pdf') ? book.title : `${book.title}.pdf`} title="تحميل نسخة PDF" className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-foreground/80 transition-colors hover:text-accent-foreground">
-          <Download size={15} /> PDF
-        </a>
-      </div>
-    </div>
+    <NewHome
+      initialView={initialView}
+      platformName={pName}
+      teacherName={tName}
+      tagline={platform?.tagline}
+      semester={semester}
+      stats={platform?.stats}
+      shelfBooks={shelfBooks}
+      schoolNames={cat.schoolNames.length ? cat.schoolNames : FALLBACK_SCHOOLS}
+      genderSplitGrades={genderSplitGrades.length ? genderSplitGrades : ['الصف التاسع', 'الصف الحادي عشر الأدبي', 'الصف الحادي عشر العلمي']}
+      onGoogleAuth={handleGoogleAuth}
+      onLogin={handleLogin}
+      onForgotPassword={handleForgotPassword}
+      onRegister={handleRegister}
+      onAuthSuccess={() => {
+        resetAuthGate();
+        redirectAfterAuth(setLocation);
+      }}
+    />
   );
 }
 
@@ -2242,228 +1939,11 @@ function AuthLayout({ children, title, eyebrow }: { children: ReactNode; title: 
 }
 
 function Login() {
-  const [, setLocation] = useLocation();
-  useRedirectIfAuthenticated();
-  const login = useLoginAccount();
-  const reset = useRequestPasswordReset();
-  const google = useGetGoogleAuthUrl({ query: { enabled: false, queryKey: getGetGoogleAuthUrlQueryKey() } });
-  const [message, setMessage] = useState('');
-  const [showForgot, setShowForgot] = useState(false);
-
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    setMessage('');
-    login.mutate(
-      { data: { email: String(data.get('email') ?? ''), password: String(data.get('password') ?? '') } },
-      {
-        onSuccess: () => { resetAuthGate(); redirectAfterAuth(setLocation); },
-        onError: (error) => setMessage(error?.message || 'تعذر تسجيل الدخول. راجع البيانات وحاول مرة أخرى.'),
-      }
-    );
-  };
-
-  const requestReset = () => {
-    if (!showForgot) {
-      setShowForgot(true);
-      return;
-    }
-    const email = document.querySelector<HTMLInputElement>('[data-testid="input-email"]')?.value;
-    if (!email) {
-      setMessage('اكتب بريدك الإلكتروني أولاً.');
-      return;
-    }
-    reset.mutate(
-      { data: { email } },
-      {
-        onSuccess: (result) => setMessage(result.message),
-        onError: () => setMessage('تعذر إرسال رسالة الاستعادة الآن.'),
-      }
-    );
-  };
-
-  const continueWithGoogle = async () => {
-    const result = await google.refetch();
-    if (result.data?.url) window.location.assign(result.data.url);
-    else setMessage('تسجيل الدخول باستخدام Google غير مفعّل حالياً.');
-  };
-
-  return (
-    <AuthLayout title="مرحباً بعودتك" eyebrow="تسجيل الدخول">
-      <form onSubmit={submit} className="mt-8 space-y-5">
-        <Field name="email" label="البريد الإلكتروني" type="email" placeholder="name@example.com" testId="input-email" />
-        <Field name="password" label="كلمة المرور" type="password" placeholder="••••••••" testId="input-password" />
-        <div className="flex items-center justify-between text-sm">
-          <label className="flex items-center gap-2 text-muted-foreground">
-            <input type="checkbox" className="accent-primary" /> تذكرني
-          </label>
-          <button type="button" onClick={requestReset} className="font-semibold text-primary hover:underline" data-testid="button-forgot">
-            نسيت كلمة المرور؟
-          </button>
-        </div>
-        {showForgot && <p className="rounded-xl bg-secondary px-4 py-3 text-xs leading-6 text-muted-foreground">سيتم إرسال رابط الاستعادة إلى بريدك الإلكتروني المسجل.</p>}
-        {message && <p className="rounded-xl bg-accent/20 px-4 py-3 text-sm leading-6 text-accent-foreground font-semibold">{message}</p>}
-        <Button type="submit" disabled={login.isPending} className="mt-2 w-full py-3.5" data-testid="button-login">
-          {login.isPending ? 'جارٍ الدخول...' : 'دخول إلى مساحتي'} <ArrowLeft size={17} />
-        </Button>
-      </form>
-      <button
-        type="button"
-        onClick={continueWithGoogle}
-        className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold text-primary transition-colors hover:bg-secondary"
-        data-testid="button-google-login"
-      >
-        <span className="grid h-5 w-5 place-items-center rounded-full bg-primary text-[10px] text-primary-foreground font-bold">G</span> المتابعة باستخدام Google
-      </button>
-      <p className="mt-8 text-center text-sm text-muted-foreground">
-        ليس لديك حساب؟{' '}
-        <Link href="/register" className="font-bold text-primary hover:underline" data-testid="link-register-auth">
-          أنشئ حساباً جديداً
-        </Link>
-      </p>
-    </AuthLayout>
-  );
-}
-
-/* =========================================================================
-   إنشاء الحساب — تسجيل مباشر بلا كود تأكيد
-   — المزوّدون المسموحون (السيرفر هو المرجع، وهذا فحص مبكر لتجربة أسرع)
-   — الطلب يذهب إلى /auth/register فينشأ الحساب وتدخل الجلسة في خطوة واحدة.
-   ========================================================================= */
-const ALLOWED_EMAIL_DOMAINS = ['gmail.com', 'googlemail.com', 'hotmail.com', 'outlook.com', 'live.com', 'msn.com'];
-const ALLOWED_EMAIL_FAMILIES = ['hotmail.', 'outlook.', 'live.', 'msn.'];
-
-function emailDomainProblem(raw: string): string {
-  const email = String(raw ?? '').trim().toLowerCase();
-  if (!email) return 'اكتب بريدك الإلكتروني أولاً.';
-  if (!/^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/.test(email)) return 'صيغة البريد غير صحيحة. مثال صحيح: name@gmail.com';
-  const domain = email.slice(email.lastIndexOf('@') + 1);
-  const allowed = ALLOWED_EMAIL_DOMAINS.includes(domain) || ALLOWED_EMAIL_FAMILIES.some((prefix) => domain.startsWith(prefix));
-  if (!allowed) return 'التسجيل مسموح ببريد Gmail أو Hotmail أو Outlook فقط.';
-  return '';
+  return <Home initialView="login" />;
 }
 
 function Register() {
-  // الصفوف والمدارس تأتي من قاعدة البيانات — يشترك هنا ليعيد الرسم فور تغيّرها
-  useCatalog();
-  const [, setLocation] = useLocation();
-  useRedirectIfAuthenticated();
-  const google = useGetGoogleAuthUrl({ query: { enabled: false, queryKey: getGetGoogleAuthUrlQueryKey() } });
-  const [message, setMessage] = useState('');
-  const [sending, setSending] = useState(false);
-
-  const continueWithGoogle = async () => {
-    const result = await google.refetch();
-    if (result.data?.url) window.location.assign(result.data.url);
-    else setMessage('تسجيل الدخول باستخدام Google غير مفعّل حالياً.');
-  };
-
-  // الطلب يذهب مباشرةً للسيرفر: حساب + جلسة في خطوة واحدة، بلا صفحة كود.
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    const fullName = String(data.get('fullName') ?? '').trim();
-    const email = String(data.get('email') ?? '').trim();
-    setMessage('');
-    if (fullName.length < 3) {
-      setMessage('اسم المستخدم إلزامي — اكتب اسمك الثلاثي أو الرباعي (3 أحرف على الأقل).');
-      return;
-    }
-    const emailProblem = emailDomainProblem(email);
-    if (emailProblem) {
-      setMessage(emailProblem);
-      return;
-    }
-
-    setSending(true);
-    jsonFetch('/api/auth/register', {
-      method: 'POST',
-      body: {
-        fullName,
-        email,
-        password: String(data.get('password') ?? ''),
-        studentNumber: '',
-        school: String(data.get('school') ?? ''),
-        branch: 'المسار الأكاديمي',
-        grade: String(data.get('grade') ?? ''),
-        section: 'أ',
-        gender: String(data.get('gender') ?? ''),
-        phone: String(data.get('phone') ?? ''),
-      },
-    })
-      .then(() => {
-        resetAuthGate();
-        redirectAfterAuth(setLocation);
-      })
-      .catch((err: Error) => {
-        setSending(false);
-        setMessage(err?.message || 'تعذّر إنشاء الحساب. حاول بعد قليل.');
-      });
-  };
-
-  return (
-    <AuthLayout title="انضم لأرض اللغة" eyebrow="حساب طالب جديد">
-      <form onSubmit={submit} className="mt-8 space-y-4">
-        <Field name="fullName" label="الاسم الكامل (اسم المستخدم)" placeholder="اكتب الاسم الثلاثي أو الرباعي — إلزامي" testId="input-name" />
-        <div>
-          <Field name="email" label="البريد الإلكتروني" type="email" placeholder="name@gmail.com" testId="input-register-email" />
-          <p className="mt-2 flex items-center gap-2 px-1 text-xs font-semibold leading-5 text-muted-foreground" data-testid="hint-verify-email">
-            <Mail size={13} className="shrink-0 text-primary" /> بريد Gmail أو Hotmail أو Outlook فقط — هذا هو بريد دخولك.
-          </p>
-        </div>
-        <Field name="password" label="كلمة المرور (6 خانات على الأقل)" type="password" placeholder="••••••••" testId="input-register-password" />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <LiveSelectField name="school" label="المدرسة" kind="school" testId="select-school" />
-          <LiveSelectField name="grade" label="الصف الدراسي" kind="grade" testId="select-grade" />
-          <SelectField name="gender" label="الجنس" options={['طالب', 'طالبة']} testId="select-gender" />
-          <Field name="phone" label="رقم الهاتف (اختياري)" placeholder="059xxxxxxx" testId="input-phone" />
-        </div>
-        <label className="flex items-start gap-2 pt-1 text-xs leading-5 text-muted-foreground">
-          <input type="checkbox" required className="mt-1 accent-primary" /> أوافق على الالتزام بمتابعة الدروس والتكليفات وفق توجيهات الأستاذ أحمد الأسطل.
-        </label>
-        <div className="flex items-start gap-2 rounded-2xl border border-border bg-secondary/50 px-4 py-3 text-xs font-semibold leading-6 text-muted-foreground">
-          <ShieldCheck size={15} className="mt-0.5 shrink-0 text-primary" />
-          حسابك يُفتح فور ضغط زر الإنشاء — تدخل مساحتك مباشرة بكلمة المرور التي تكتبها.
-        </div>
-        {message && (
-          <div className="rounded-xl bg-accent/20 px-4 py-3 text-sm leading-6 text-accent-foreground font-semibold">
-            <p>{message}</p>
-            {message.includes('مسجّل') && (
-              <Link href="/login" className="mt-2 inline-flex items-center gap-1.5 font-extrabold text-primary hover:underline" data-testid="link-login-duplicate">
-                سجّل دخولك بهذا البريد <ArrowLeft size={14} />
-              </Link>
-            )}
-          </div>
-        )}
-        <Button type="submit" disabled={sending} className="mt-2 w-full py-3.5" data-testid="button-register">
-          {sending ? (
-            <><RefreshCw size={17} className="animate-spin" /> جارٍ إنشاء حسابك...</>
-          ) : (
-            <>إنشاء الحساب والدخول <ArrowLeft size={17} /></>
-          )}
-        </Button>
-      </form>
-      <div className="mt-5 flex items-center gap-3 text-xs text-muted-foreground">
-        <span className="h-px flex-1 bg-border" />
-        أو
-        <span className="h-px flex-1 bg-border" />
-      </div>
-      <button
-        type="button"
-        onClick={continueWithGoogle}
-        className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold text-primary transition-colors hover:bg-secondary"
-        data-testid="button-google-register"
-      >
-        <span className="grid h-5 w-5 place-items-center rounded-full bg-primary text-[10px] text-primary-foreground font-bold">G</span> إنشاء حساب عبر Google
-      </button>
-      <p className="mt-7 text-center text-sm text-muted-foreground">
-        لديك حساب بالفعل؟{' '}
-        <Link href="/login" className="font-bold text-primary hover:underline" data-testid="link-login-auth">
-          سجل دخولك
-        </Link>
-      </p>
-    </AuthLayout>
-  );
+  return <Home initialView="register" />;
 }
 
 /** رابط قديم من صفحة التأكيد — التسجيل صار مباشراً فنعيد الطالب لصفحة التسجيل. */
@@ -2778,6 +2258,21 @@ function useReadOnlyDom(active: boolean) {
 // ذاكرة الإشعارات لجلسة التصفح — جلب واحد بدل جلب مع كل صفحة
 let notifCache: { at: number; items: any[] } | null = null;
 
+function StudentEntryLoading({ platformName }: { platformName: string }) {
+  return (
+    <main className="student-entry-loading" dir="rtl" aria-live="polite" aria-busy="true">
+      <section className="student-entry-loading__card">
+        <span className="student-entry-loading__mark"><GraduationCap size={27} /></span>
+        <span className="student-entry-loading__spinner" aria-hidden="true" />
+        <p className="student-entry-loading__eyebrow">{platformName}</p>
+        <h1>نجهّز بوابة الطالب</h1>
+        <p className="student-entry-loading__message">نتحقق من حسابك ونحمّل صفحتك الدراسية</p>
+        <div className="student-entry-loading__track" aria-hidden="true"><span /></div>
+      </section>
+    </main>
+  );
+}
+
 function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: ReactNode }) {
   const [location, setLocation] = useLocation();
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -2814,15 +2309,16 @@ function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: Reac
     return () => window.removeEventListener('keydown', onKey);
   }, [mobileMenu, closeDrawer]);
   const logout = useLogoutAccount();
-  const studentDash = useGetStudentDashboard();
+  const [authReady, setAuthReady] = useState(() =>
+    Boolean(authGateCache && authGateCache.mode === mode && Date.now() - authGateCache.at < AUTH_GATE_TTL),
+  );
+  const studentDash = useGetStudentDashboard({ query: { enabled: mode === 'student' && authReady } });
   // هوية من سجّل الدخول: صورته واسمه من ملفه
   const meIdentity = useStaffIdentity();
   const meAvatar = String(meIdentity?.user?.avatarUrl || '');
   const dashAvatar = studentDash.data?.student?.avatarUrl || '';
   const identity = usePlatformIdentity();
 
-  // بوابة الدخول: تحقق واحد يُحفظ 5 دقائق — لا شاشة تحقق مع كل تنقل
-  const [authReady, setAuthReady] = useState(false);
   // حساب الرقابة: يمرّ من نفس البوابة بلا صلاحية كتابة واحدة
   const [roMode, setRoMode] = useState(false);
 
@@ -2856,7 +2352,12 @@ function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: Reac
       fetchAuthMe()
         .then((me) => {
           if (cancelled) return;
-          if (decide(me)) authGateCache = { mode, at: Date.now() };
+          if (decide(me)) {
+            authGateCache = { mode, at: Date.now() };
+          } else if (!me?.authenticated) {
+            authGateCache = null;
+            goLogin(setLocation);
+          }
         })
         .catch(() => undefined);
     } else {
@@ -2958,6 +2459,14 @@ function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: Reac
     });
   };
 
+  if (mode === 'student' && !authReady) {
+    return <StudentEntryLoading platformName={identity.platformName} />;
+  }
+
+  if (mode === 'student' && authReady) {
+    return <StudentPortalShell platformName={identity.platformName}>{children}</StudentPortalShell>;
+  }
+
   return (
     <div className={`min-h-[100dvh] bg-background ${roMode ? 'ro-mode' : ''}`} data-ro-root={roMode ? '1' : undefined}>
       {roMode && (
@@ -2967,69 +2476,49 @@ function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: Reac
         </div>
       )}
       <aside
-        className={`drawer-surface fixed inset-y-0 right-0 z-50 flex w-[min(18.5rem,86vw)] flex-col overflow-hidden overflow-y-auto px-3.5 py-4 text-primary shadow-[0_0_60px_-10px_rgba(23,65,63,.35)] no-scrollbar lg:w-72 lg:px-4 lg:py-6 lg:translate-x-0 ${
+        className={`fixed inset-y-0 right-0 z-50 flex w-[min(18.5rem,86vw)] flex-col overflow-hidden overflow-y-auto border-l border-white/10 bg-gradient-to-b from-[#071e1c] via-[#0b2a27] to-[#081d1b] px-3.5 py-4 text-white shadow-[0_0_60px_-10px_rgba(7,30,28,.6)] no-scrollbar lg:w-72 lg:px-4 lg:py-5 lg:translate-x-0 ${
           mobileMenu
             ? drawerClosing ? 'drawer-panel is-closing' : 'drawer-panel'
             : 'translate-x-full lg:translate-x-0'
         }`}
         data-testid="sidebar-drawer"
       >
-        {/* كل ابن هنا shrink-0: بلاه ينتجه المتصفح عند امتلاء الارتفاع
-            فتُقصّ بطاقة الرأس والنص الختامي — وهو ما كان يحدث على آيفون. */}
         <div className="relative flex shrink-0 items-center justify-between gap-2">
-          {/* الشعار داخل كبسولة بيضاء ليبدو مقصوداً لا عارضاً */}
-          <span className="flex min-w-0 items-center gap-2 rounded-2xl bg-white px-2 py-1.5 shadow-sm ring-1 ring-black/5">
-            <img src={platformLogoUrl} alt="شعار أرض اللغة" className="h-10 w-10 shrink-0 rounded-xl object-contain" />
-            <span className="truncate font-display text-[17px] font-extrabold tracking-tight text-primary">{identity.platformName}</span>
+          <span className="flex min-w-0 items-center gap-2.5 rounded-2xl bg-white/10 px-2.5 py-1.5 ring-1 ring-white/15 backdrop-blur-sm">
+            <img src={platformLogoUrl} alt="شعار أرض اللغة" className="h-9 w-9 shrink-0 rounded-xl bg-white object-contain p-0.5" />
+            <span className="truncate font-display text-[16px] font-extrabold tracking-tight text-white">{identity.platformName}</span>
           </span>
-          <button onClick={closeDrawer} data-ro="keep" className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-white text-primary/70 shadow-sm ring-1 ring-border transition-all hover:bg-secondary hover:text-primary active:scale-90 lg:hidden" data-testid="button-close-menu" aria-label="إغلاق القائمة">
-            <X size={19} />
+          <button onClick={closeDrawer} data-ro="keep" className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/10 text-white/80 ring-1 ring-white/15 transition-all hover:bg-white/20 active:scale-90 lg:hidden" data-testid="button-close-menu" aria-label="إغلاق القائمة">
+            <X size={18} />
           </button>
         </div>
-{/* ── بطاقة الرأس: أخضر غني على سطح فاتح = تباين واضح ── */}
-        <div className="drawer-hero relative mt-4 shrink-0 overflow-hidden rounded-[24px] p-3.5">
+        <div className="relative mt-3.5 shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-white/5 p-3 backdrop-blur-sm">
           <div className="relative flex items-center gap-3">
             <span className="relative shrink-0">
-              <span className="absolute -inset-1 rounded-2xl bg-gradient-to-br from-accent to-[#f3d68a] opacity-85 blur-[7px]" />
-              <span className="relative block rounded-2xl ring-[3px] ring-accent/90">
+              <span className="relative block rounded-2xl ring-2 ring-accent">
                 <Avatar name={mode === 'student' ? studentName : (staffName || 'أ')} src={avatarSrc} />
               </span>
-              <span className="absolute -bottom-0.5 -left-0.5 grid h-[22px] w-[22px] place-items-center rounded-full border-[3px] border-[#17413f] bg-green-500 text-white shadow">
-                <Check size={12} strokeWidth={3.5} />
+              <span className="absolute -bottom-0.5 -left-0.5 grid h-5 w-5 place-items-center rounded-full border-2 border-[#071e1c] bg-green-500 text-white shadow">
+                <Check size={11} strokeWidth={3.5} />
               </span>
             </span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[16px] font-extrabold text-white drop-shadow-sm">{mode === 'student' ? studentName : staffName}</p>
-              <p className="mt-1 flex items-center gap-1 truncate text-[11px] font-bold text-accent">
+              <p className="truncate text-[15px] font-extrabold text-white">{mode === 'student' ? studentName : staffName}</p>
+              <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] font-bold text-accent">
                 <GraduationCap size={12} />
                 {mode === 'student' ? (studentSubtitle || 'بوابة الطالب') : staffCaption}
               </p>
             </div>
           </div>
-          {mode === 'student' && (
-            <div className="relative mt-4 rounded-2xl bg-black/25 p-2.5 ring-1 ring-white/10">
-              <div className="mb-2 flex items-center justify-between text-[10px] font-extrabold text-white/75">
-                <span>تقدمك في المنصة</span>
-                <span className="tabular-nums text-[13px] text-accent">{Math.round(Number(studentDash.data?.progress ?? 0))}%</span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-black/30">
-                <div
-                  className="h-full rounded-full bg-gradient-to-l from-[#f3d68a] via-accent to-[#f3d68a] shadow-[0_0_10px_rgba(215,182,94,.6)] transition-[width] duration-700"
-                  style={{ width: `${Math.max(6, Math.min(100, Number(studentDash.data?.progress ?? 0)))}%` }}
-                />
-              </div>
-            </div>
-          )}
         </div>
 
-        {/* ── عنوان الأقسام + عدّاد ── */}
-        <div className="relative mb-2.5 mt-6 flex shrink-0 items-center gap-2.5 px-1.5">
-          <span className="h-5 w-1.5 shrink-0 rounded-full bg-gradient-to-b from-accent to-[#e8c876]" />
-          <h2 className="text-[12px] font-extrabold tracking-wide text-primary/70">أقسام المنصة</h2>
-          <span className="mr-auto grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-primary px-2 text-[11px] font-extrabold tabular-nums text-white shadow-sm">{links.length}</span>
+        <div className="relative mb-2 mt-4 flex shrink-0 items-center gap-2 px-1.5">
+          <span className="h-4 w-1 shrink-0 rounded-full bg-accent" />
+          <h2 className="text-[11px] font-extrabold tracking-wide text-white/60">مركز الإدارة والأقسام</h2>
+          <span className="mr-auto grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-accent px-1.5 text-[10px] font-extrabold tabular-nums text-[#1b1b1b]">{links.length}</span>
         </div>
 
-        <nav className="relative shrink-0 space-y-2">
+        <nav className="relative shrink-0 space-y-1">
           {links.map((item, i) => {
             const Icon = item.icon;
             const isActive = location === item.href;
@@ -3039,29 +2528,27 @@ function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: Reac
                 href={item.href}
                 onClick={() => setMobileMenu(false)}
                 style={{ ['--i' as any]: i }}
-                className={`drawer-item group relative block shrink-0 overflow-hidden rounded-[20px] border transition-all duration-300 ${
+                className={`group relative flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 transition-all duration-200 ${
                   isActive
-                    ? 'drawer-link-active px-4 py-3.5'
-                    : 'drawer-link px-3.5 py-3 hover:-translate-y-0.5'
+                    ? 'bg-gradient-to-l from-accent to-[#f4c323] text-[#1b1b1b] shadow-md shadow-accent/20'
+                    : 'text-white/80 hover:bg-white/10 hover:text-white'
                 }`}
                 data-testid={`link-nav-${item.href.replaceAll('/', '-').replace(/^-/, '')}`}
               >
-                <span className="relative flex items-center gap-3">
-                  <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl transition-all duration-300 ${
-                    isActive
-                      ? 'drawer-active-icon bg-white/18 text-accent ring-1 ring-white/25'
-                      : 'bg-primary/8 text-primary group-hover:scale-110 group-hover:bg-accent/20 group-hover:text-primary'
-                  }`}>
-                    <Icon size={19} strokeWidth={isActive ? 2.5 : 2} />
-                  </span>
-                  <span className={`min-w-0 flex-1 truncate text-[15px] font-extrabold transition-colors ${isActive ? 'text-white' : 'text-primary group-hover:text-primary'}`}>
-                    {item.label}
-                  </span>
-                  <ChevronLeft
-                    size={17}
-                    className={`shrink-0 transition-all duration-300 ${isActive ? 'text-accent' : '-translate-x-1 text-primary/25 opacity-0 group-hover:translate-x-0 group-hover:opacity-100'}`}
-                  />
+                <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors ${
+                  isActive
+                    ? 'bg-black/15 text-[#1b1b1b]'
+                    : 'bg-white/8 text-accent group-hover:bg-white/15'
+                }`}>
+                  <Icon size={17} strokeWidth={isActive ? 2.5 : 2} />
                 </span>
+                <span className="min-w-0 flex-1 truncate text-[13.5px] font-extrabold">
+                  {item.label}
+                </span>
+                <ChevronLeft
+                  size={15}
+                  className={`shrink-0 transition-all ${isActive ? 'text-[#1b1b1b]' : 'text-white/30 opacity-0 group-hover:opacity-100'}`}
+                />
               </Link>
             );
           })}
@@ -3203,7 +2690,39 @@ function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: Reac
   );
 }
 
-function PageHeading({ eyebrow, title, body, action }: { eyebrow?: string; title: string; body?: string; action?: ReactNode }) {
+function PageHeading({ eyebrow, title, body, action, sectionKind }: { eyebrow?: string; title: string; body?: string; action?: ReactNode; sectionKind?: SectionSceneKind }) {
+  const inStudentPortal = Boolean(useStudentPortal());
+  const isFoundation = typeof window !== 'undefined' && window.location.pathname.startsWith('/student/foundation');
+  const { data: studentDash } = useGetStudentDashboard({ query: { enabled: inStudentPortal && !isFoundation } });
+  if (inStudentPortal && !isFoundation) {
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '/student/courses';
+    const kind = sectionKind ?? detectStudentSectionKind(pathname);
+    const gradeLabel = String(studentDash?.student?.grade ?? '');
+    const gradeNum = gradeNumberFromLabel(gradeLabel);
+    const curriculum: 'pal' | 'gulf' = String(studentDash?.student?.curriculum ?? '').includes('خليجي') ? 'gulf' : 'pal';
+    return (
+      <div className="hero" style={{ marginBottom: '26px' }}>
+        <span className="gn">{gradeNum}</span>
+        <div className="pt">
+          {Array.from({ length: 16 }, (_, i) => (
+            <i key={i} style={{ left: `${i * 6 + 2}%`, '--s': `${6 + (i % 5) * 2}s`, '--dl': `-${i * 1.3}s` } as React.CSSProperties} />
+          ))}
+        </div>
+        <div
+          className="scn-wrap"
+          dangerouslySetInnerHTML={{ __html: buildSectionSceneSvg(kind, curriculum, gradeNum) }}
+        />
+        {eyebrow ? (
+          <span className="tag">
+            <SpIcon name="lg" /> {eyebrow}
+          </span>
+        ) : null}
+        <h1>{title}</h1>
+        {body ? <p>{body}</p> : null}
+        {action ? <div style={{ marginTop: '14px' }}>{action}</div> : null}
+      </div>
+    );
+  }
   return (
     <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
@@ -3660,6 +3179,7 @@ function AssignmentsPage() {
   const query = useListAssignments();
   const [filter, setFilter] = useState<'all' | 'pending' | 'submitted'>('all');
   const [selectedAssignment, setSelectedAssignment] = useState<any | null>(null);
+  const [previewImg, setPreviewImg] = useState<string | null>(null);
   const [studentAnswer, setStudentAnswer] = useState('');
   const [answerPhotos, setAnswerPhotos] = useState<string[]>([]);
   const [uploadingAnswer, setUploadingAnswer] = useState(0);
@@ -3787,16 +3307,31 @@ function AssignmentsPage() {
   return (
     <Shell mode="student">
       <PageHeading eyebrow="تطبيق وإتقان" title="الواجبات والتكليفات" body="الممارسة الدائمة ترسخ القواعد النحوية والبلاغية. راجع واجباتك المحددة وقم بتسليمها." />
-      <div className="mb-6 flex gap-2">
-        <Button onClick={() => setFilter('all')} variant={filter === 'all' ? 'primary' : 'outline'} className="text-xs py-2 px-4" data-testid="button-filter-all">
+      <div className="chips" style={{ marginTop: 0 }}>
+        <button
+          type="button"
+          onClick={() => setFilter('all')}
+          className={`btn sm ${filter === 'all' ? '' : 'gh'}`}
+          data-testid="button-filter-all"
+        >
           الكل ({query.data?.length ?? 0})
-        </Button>
-        <Button onClick={() => setFilter('pending')} variant={filter === 'pending' ? 'primary' : 'outline'} className="text-xs py-2 px-4" data-testid="button-filter-pending">
+        </button>
+        <button
+          type="button"
+          onClick={() => setFilter('pending')}
+          className={`btn sm ${filter === 'pending' ? '' : 'gh'}`}
+          data-testid="button-filter-pending"
+        >
           قيد الإنجاز
-        </Button>
-        <Button onClick={() => setFilter('submitted')} variant={filter === 'submitted' ? 'primary' : 'outline'} className="text-xs py-2 px-4" data-testid="button-filter-done">
+        </button>
+        <button
+          type="button"
+          onClick={() => setFilter('submitted')}
+          className={`btn sm ${filter === 'submitted' ? '' : 'gh'}`}
+          data-testid="button-filter-done"
+        >
           تم التسليم
-        </Button>
+        </button>
       </div>
       {query.isLoading ? (
         <StateNotice type="loading" />
@@ -3805,8 +3340,8 @@ function AssignmentsPage() {
       ) : !assignments.length ? (
         <StateNotice type="empty" />
       ) : (
-        <div className="overflow-hidden rounded-3xl border border-border bg-card shadow-sm">
-          <div className="hidden grid-cols-[1.5fr_1.1fr_.7fr_.6fr_.6fr] gap-4 border-b border-border bg-secondary/40 px-6 py-4 text-xs font-bold text-muted-foreground sm:grid">
+        <div className="tbl assign-tbl">
+          <div className="tr h assign-head">
             <span>عنوان الواجب</span>
             <span>الوحدة التعليمية</span>
             <span>آخر موعد</span>
@@ -3816,32 +3351,64 @@ function AssignmentsPage() {
           {assignments.map((a) => {
             const due = dueInfo(a.dueDate);
             const imgCount = Array.isArray(a.images) ? a.images.length : 0;
+            const isSubmitted = a.status.includes('تم');
             return (
-            <div key={a.id} className="grid gap-3 border-b border-border px-5 py-5 last:border-0 sm:grid-cols-[1.5fr_1.1fr_.7fr_.6fr_.6fr] sm:items-center sm:gap-4 sm:px-6" data-testid={`row-assignment-${a.id}`}>
-              <div>
-                <p className="font-bold text-primary text-base">{a.title}</p>
-                <p className="mt-1 text-xs text-muted-foreground line-clamp-1">{a.description}</p>
-                {imgCount ? <span className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-secondary px-2 py-0.5 text-[11px] font-bold text-primary"><ImagePlus size={12} /> {imgCount} صور توضيحية</span> : null}
+              <div key={a.id} className="tr assign-row" data-testid={`row-assignment-${a.id}`}>
+                <div className="assign-title-col">
+                  <b style={{ display: 'block', fontSize: '1rem', color: 'var(--primary-dark)' }}>{a.title}</b>
+                  {a.description ? (
+                    <small style={{ display: 'block', color: 'var(--muted)', marginTop: '2px', lineHeight: 1.5 }}>{a.description}</small>
+                  ) : null}
+                  {imgCount ? (
+                    <span className="bg" style={{ marginTop: '6px' }}>
+                      {imgCount} صور توضيحية
+                    </span>
+                  ) : null}
+                </div>
+                <div className="assign-unit-col">
+                  <span style={{ fontSize: '.88rem', color: 'var(--ink)', fontWeight: 600 }}>{a.unit}</span>
+                  {a.section && a.section !== 'الجميع' ? (
+                    <span className="bg y" style={{ marginInlineStart: '6px' }}>
+                      {a.section === 'طالب' ? 'الطلاب فقط' : 'الطالبات فقط'}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="assign-due-col" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '.82rem', color: 'var(--muted)', fontWeight: 600 }}>
+                    <Clock3 size={14} /> {a.dueDate}
+                  </span>
+                  {due ? (
+                    <span className={`bg ${due.passed ? 'rd' : 'y'}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      {due.passed ? <Lock size={11} /> : <Clock3 size={11} />} {due.label}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="assign-status-col" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
+                  <span className={`bg ${isSubmitted ? 'ok' : 'y'}`}>{a.status}</span>
+                  {a.score != null ? (
+                    <span className="bg ok" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#16a34a', color: '#fff' }}>
+                      <Award size={12} /> علامتك: {a.score}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="assign-action-col">
+                  <button
+                    type="button"
+                    onClick={() => openAssignment(a)}
+                    className={`btn sm assign-btn ${isSubmitted ? 'tl' : ''}`}
+                  >
+                    {isSubmitted ? (
+                      <>
+                        <Eye size={14} /> عرض التسليم
+                      </>
+                    ) : (
+                      <>
+                        <Upload size={14} /> تقديم الحل
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
-              <p className="text-sm font-medium text-muted-foreground">{a.unit}{a.section && a.section !== 'الجميع' ? <span className="mr-2 rounded-full bg-[#6a1b9a]/15 px-2 py-0.5 text-[10px] font-bold text-[#6a1b9a]">{a.section === 'طالب' ? 'الطلاب فقط' : 'الطالبات فقط'}</span> : null}</p>
-              <div className="flex flex-col items-start gap-1.5">
-                <p className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium">
-                  <Clock3 size={15} /> {a.dueDate}
-                </p>
-                {due ? <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${due.tone}`}>{due.passed ? <Lock size={11} /> : <Clock3 size={11} />} {due.label}</span> : null}
-              </div>
-              <div className="flex flex-col items-start gap-1.5">
-                <span className={`w-fit rounded-full px-3 py-1 text-xs font-bold ${a.status.includes('تم') ? 'bg-green-100 text-green-800' : 'bg-accent/30 text-accent-foreground'}`}>
-                  {a.status}
-                </span>
-                {a.score != null ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-green-600 px-3 py-1 text-xs font-extrabold text-white shadow-sm"><Award size={12} /> علامتك: {a.score}</span>
-                ) : null}
-              </div>
-              <Button onClick={() => openAssignment(a)} variant="soft" className="text-xs py-2">
-                {a.status.includes('تم') ? 'عرض التسليم' : 'تقديم الحل'}
-              </Button>
-            </div>
             );
           })}
         </div>
@@ -3857,86 +3424,337 @@ function AssignmentsPage() {
             // المهلة انتهت؟ يغلق التسليم نهائياً ونُخبر الطالب بوضوح
             const dl = deadlineInfo(selectedAssignment.dueDate);
             const deadlinePassed = !!dl?.passed;
+            const isLocked = lockedForReview || deadlinePassed;
             return (
           <form onSubmit={handleSubmit} className="space-y-4">
-            {dl && (
-              <p className={`flex items-center gap-2 rounded-2xl border px-4 py-3 text-sm font-extrabold ${dl.tone}`} data-testid="hw-deadline-banner">
-                <Clock3 size={16} /> {dl.label}
-              </p>
-            )}
-            <div className="rounded-2xl bg-secondary/40 p-4 text-xs leading-6 text-muted-foreground">
-              <p className="font-bold text-primary mb-1">تعليمات الواجب:</p>
-              <p>{selectedAssignment.description}</p>
-              <p className="mt-2 font-semibold text-primary">الدرجة المخصصة: {selectedAssignment.points} نقطة · تاريخ التسليم: {selectedAssignment.dueDate}</p>
+            {/* شريط المعلومات والحالة */}
+            <div className="flex flex-wrap items-center gap-2">
+              {dl ? (
+                <span
+                  data-testid="hw-deadline-banner"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '6px 12px',
+                    borderRadius: '99px',
+                    fontSize: '.8rem',
+                    fontWeight: 800,
+                    background: dl.passed ? '#fee2e2' : '#fef3c7',
+                    color: dl.passed ? '#991b1b' : '#854d0e',
+                    border: `1px solid ${dl.passed ? '#fca5a5' : '#fde68a'}`,
+                  }}
+                >
+                  {dl.passed ? <Lock size={13} /> : <Clock3 size={13} />} {dl.label}
+                </span>
+              ) : null}
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 12px',
+                  borderRadius: '99px',
+                  fontSize: '.8rem',
+                  fontWeight: 800,
+                  background: '#EAB308',
+                  color: '#1b1b1b',
+                }}
+              >
+                <Award size={13} /> {selectedAssignment.points} نقطة
+              </span>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 12px',
+                  borderRadius: '99px',
+                  fontSize: '.8rem',
+                  fontWeight: 700,
+                  background: '#CFFAFE',
+                  color: '#164E63',
+                }}
+              >
+                <Clock3 size={13} /> {selectedAssignment.dueDate}
+              </span>
             </div>
 
-            {lockedForReview ? (
-              <p className="flex items-center gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3.5 text-sm font-extrabold text-amber-800">
-                <Lock size={16} /> تسليمك قيد مراجعة الأستاذ — لا يمكن التعديل أو إعادة الرفع حتى يقيّمه.
+            {/* واجهة مخصصة عند انتهاء وقت الواجب */}
+            {deadlinePassed ? (
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, #7f1d1d, #991b1b)',
+                  color: '#FFFFFF',
+                  borderRadius: '18px',
+                  padding: '16px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '12px',
+                  boxShadow: '0 12px 26px -12px rgba(153,27,27,.45)',
+                }}
+              >
+                <span
+                  style={{
+                    width: '42px',
+                    height: '42px',
+                    borderRadius: '14px',
+                    background: 'rgba(255,255,255,0.16)',
+                    display: 'grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Lock size={20} />
+                </span>
+                <div>
+                  <p style={{ fontWeight: 900, fontSize: '.95rem', margin: 0 }}>انتهت مهلة تسليم هذا الواجب</p>
+                  <p style={{ fontSize: '.82rem', color: '#fee2e2', marginTop: '3px', lineHeight: 1.5 }}>
+                    التسليم مغلق نهائياً — يمكنك فقط استعراض التعليمات وتسليمك السابق وتقييم الأستاذ دون تعديل أو رفع صور.
+                  </p>
+                </div>
+              </div>
+            ) : null}
+
+            {/* بطاقة تعليمات الواجب */}
+            <div
+              style={{
+                background: 'var(--surface, #FFFFFF)',
+                border: '1px solid var(--line, #bfeaf0)',
+                borderRadius: '18px',
+                padding: '16px',
+                boxShadow: '0 8px 24px -14px rgba(8,51,68,.2)',
+              }}
+            >
+              <p style={{ fontWeight: 800, color: '#0E7490', fontSize: '.9rem', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <BookOpen size={15} /> تعليمات الواجب
               </p>
+              <p style={{ color: 'var(--ink, #083344)', fontSize: '.92rem', lineHeight: 1.75 }}>
+                {selectedAssignment.description || 'اتبع تعليمات الأستاذ وأرفق حلك بوضوح.'}
+              </p>
+            </div>
+
+            {!deadlinePassed && lockedForReview ? (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  padding: '12px 16px',
+                  borderRadius: '16px',
+                  background: '#fef3c7',
+                  border: '1px solid #fde68a',
+                  color: '#854d0e',
+                  fontWeight: 800,
+                  fontSize: '.86rem',
+                }}
+              >
+                <Lock size={16} /> تسليمك قيد مراجعة الأستاذ — لا يمكن التعديل أو إعادة الرفع حتى يقيّمه.
+              </div>
             ) : null}
 
             {Array.isArray(selectedAssignment.images) && selectedAssignment.images.length ? (
-              <div className="rounded-2xl border border-border p-4">
-                <p className="mb-3 flex items-center gap-2 text-sm font-bold text-primary"><ImagePlus size={16} /> صور الواجب التوضيحية ({selectedAssignment.images.length})</p>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <div
+                style={{
+                  background: 'var(--surface, #FFFFFF)',
+                  border: '1px solid var(--line, #bfeaf0)',
+                  borderRadius: '18px',
+                  padding: '14px',
+                }}
+              >
+                <p style={{ marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '.88rem', fontWeight: 800, color: '#164E63' }}>
+                  <ImagePlus size={16} /> صور الواجب التوضيحية ({selectedAssignment.images.length}) — اضغط للتكبير
+                </p>
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                   {selectedAssignment.images.map((src: string, i: number) => (
-                    <a key={i} href={src} target="_blank" rel="noreferrer" className="group overflow-hidden rounded-xl border border-border">
-                      <img src={src} alt={`صورة الواجب ${i + 1}`} loading="lazy" className="max-h-44 w-full object-cover transition-transform duration-300 group-hover:scale-105" />
-                    </a>
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => setPreviewImg(src)}
+                      className="group overflow-hidden rounded-xl border border-[#bfeaf0] p-0 text-right"
+                    >
+                      <img src={src} alt={`صورة الواجب ${i + 1}`} loading="lazy" className="h-32 w-full object-cover transition-transform duration-300 group-hover:scale-105 sm:h-40" />
+                    </button>
                   ))}
                 </div>
               </div>
             ) : null}
 
             {loadingMine ? (
-              <p className="flex items-center gap-2 rounded-xl bg-secondary/50 px-4 py-3 text-xs font-bold text-primary"><RefreshCw size={14} className="animate-spin" /> جارٍ تحميل تسليمك السابق...</p>
+              <p style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '12px 16px', borderRadius: '14px', background: '#CFFAFE', color: '#164E63', fontWeight: 700, fontSize: '.84rem' }}>
+                <RefreshCw size={14} className="animate-spin" /> جارٍ تحميل تسليمك السابق...
+              </p>
             ) : mySub && (mySub.score != null || mySub.feedback || mySub.status === 'تم التقييم') ? (
-              <div className="rounded-2xl border-2 border-green-500/40 bg-green-500/10 p-4 shadow-sm">
-                <p className="flex items-center gap-2 text-sm font-extrabold text-green-800"><Award size={17} /> تمت مراجعتك ✓ {mySub.score != null ? `· علامتك: ${mySub.score}` : ''}</p>
-                {mySub.feedback ? <p className="mt-1.5 text-sm leading-7 text-green-900"><b>ملاحظة الأستاذ:</b> {mySub.feedback}</p> : <p className="mt-1 text-xs font-bold text-green-800">راجع الأستاذ حلّك — أحسنت على التسليم!</p>}
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, #164E63, #0E7490)',
+                  color: '#FFFFFF',
+                  borderRadius: '18px',
+                  padding: '16px',
+                  boxShadow: '0 14px 28px -12px rgba(14,116,144,.45)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 800, fontSize: '.95rem' }}>
+                    <CheckCircle2 size={18} color="#fde68a" /> تمت مراجعتك ✓
+                  </span>
+                  {mySub.score != null ? (
+                    <span style={{ background: '#EAB308', color: '#1b1b1b', padding: '4px 12px', borderRadius: '99px', fontWeight: 900, fontSize: '.85rem' }}>
+                      علامتك: {mySub.score} / {selectedAssignment.points}
+                    </span>
+                  ) : null}
+                </div>
+                <p style={{ marginTop: '8px', fontSize: '.88rem', color: '#CFFAFE', lineHeight: 1.7 }}>
+                  {mySub.feedback ? <><b>ملاحظة الأستاذ:</b> {mySub.feedback}</> : 'راجع الأستاذ حلّك — أحسنت على التسليم!'}
+                </p>
               </div>
             ) : null}
 
-            <label className="block text-sm font-semibold">
-              <span className="mb-2 block">إجابتك / حل الواجب:</span>
-              <textarea
-                value={studentAnswer}
-                onChange={(e) => setStudentAnswer(e.target.value)}
-                disabled={lockedForReview}
-                rows={6}
-                placeholder="اكتب هنا إجابتك النموذجية، الإعراب، أو الفقرة التعبيرية المطلوبة بالتفصيل..."
-                className="w-full resize-none rounded-2xl border border-input bg-background p-4 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-accent/20 disabled:opacity-60"
-              />
-            </label>
+            {/* إجابة الطالب: عرض للقراءة فقط عند الإغلاق، أو محرر عند الإتاحة */}
+            {isLocked ? (
+              <div
+                style={{
+                  background: 'var(--surface, #FFFFFF)',
+                  border: '1px solid var(--line, #bfeaf0)',
+                  borderRadius: '18px',
+                  padding: '14px',
+                }}
+              >
+                <p style={{ fontWeight: 800, fontSize: '.9rem', color: '#164E63', marginBottom: '8px' }}>
+                  إجابتك المسلَّمة
+                </p>
+                <div
+                  style={{
+                    background: 'var(--bg, #F0FDFF)',
+                    border: '1px solid var(--line, #bfeaf0)',
+                    borderRadius: '14px',
+                    padding: '12px 14px',
+                    color: studentAnswer ? 'var(--ink, #083344)' : 'var(--muted, #4b7a88)',
+                    fontSize: '.92rem',
+                    lineHeight: 1.7,
+                    whiteSpace: 'pre-wrap',
+                  }}
+                >
+                  {studentAnswer || 'لم يتم كتابة نص إجابة.'}
+                </div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  background: 'var(--surface, #FFFFFF)',
+                  border: '1px solid var(--line, #bfeaf0)',
+                  borderRadius: '18px',
+                  padding: '14px',
+                }}
+              >
+                <label className="block">
+                  <span style={{ display: 'block', marginBottom: '8px', fontWeight: 800, fontSize: '.9rem', color: '#164E63' }}>
+                    إجابتك / حل الواجب
+                  </span>
+                  <textarea
+                    value={studentAnswer}
+                    onChange={(e) => setStudentAnswer(e.target.value)}
+                    disabled={isLocked}
+                    rows={4}
+                    placeholder="اكتب هنا إجابتك النموذجية، الإعراب، أو الفقرة التعبيرية المطلوبة بالتفصيل..."
+                    className="fld"
+                    style={{
+                      width: '100%',
+                      resize: 'vertical',
+                      background: 'var(--bg, #F0FDFF)',
+                      border: '1.5px solid var(--line, #bfeaf0)',
+                      borderRadius: '14px',
+                      padding: '12px 14px',
+                      color: 'var(--ink, #083344)',
+                      fontSize: '.92rem',
+                    }}
+                  />
+                </label>
+              </div>
+            )}
 
-            <div className="rounded-2xl border border-dashed border-border p-4">
-              <p className="mb-3 text-sm font-bold text-primary">صور حلّك ({answerPhotos.length}) — صوّر دفترك أو أرفق صوراً</p>
+            {/* مرفقات صور الحل */}
+            <div
+              style={{
+                background: 'var(--surface, #FFFFFF)',
+                border: isLocked ? '1px solid var(--line, #bfeaf0)' : '2px dashed #0E7490',
+                borderRadius: '18px',
+                padding: '14px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                <p style={{ fontWeight: 800, fontSize: '.88rem', color: '#164E63', margin: 0 }}>
+                  صور حلّك ({answerPhotos.length}) {answerPhotos.length ? '— اضغط على الصورة للتكبير' : ''}
+                </p>
+                {!isLocked ? (
+                  <label
+                    className="btn sm tl"
+                    style={{ cursor: 'pointer', margin: 0, opacity: uploadingAnswer ? 0.65 : 1 }}
+                  >
+                    {uploadingAnswer ? <RefreshCw size={14} className="animate-spin" /> : <Camera size={14} />}
+                    {uploadingAnswer ? `جارٍ الرفع (${uploadingAnswer})...` : 'التقط / اختر صور الحل'}
+                    <input type="file" accept="image/*,.heic,.heif" multiple className="hidden" onChange={(e) => {
+                      const files = Array.from(e.target.files || []);
+                      e.target.value = '';
+                      pickAnswerPhotos(files);
+                    }} />
+                  </label>
+                ) : null}
+              </div>
               {answerPhotos.length ? (
-                <div className="mb-3 grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                   {answerPhotos.map((src, i) => (
-                    <div key={i} className="group relative overflow-hidden rounded-xl border border-border">
-                      <img src={src} alt={`صورة الحل ${i + 1}`} className="h-24 w-full object-cover" />
-                        {!lockedForReview ? (
-                          <button type="button" onClick={() => setAnswerPhotos((p) => p.filter((_, x) => x !== i))} className="absolute left-1 top-1 rounded-lg bg-black/60 p-1 text-white"><X size={13} /></button>
-                        ) : null}
+                    <div key={i} className="group relative overflow-hidden rounded-xl border border-[#bfeaf0] bg-[#F0FDFF]">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewImg(src)}
+                        style={{ width: '100%', display: 'block', padding: 0 }}
+                      >
+                        <img src={src} alt={`صورة الحل ${i + 1}`} className="h-28 w-full object-cover transition-transform duration-300 group-hover:scale-105 sm:h-32" />
+                      </button>
+                      {!isLocked ? (
+                        <button
+                          type="button"
+                          onClick={() => setAnswerPhotos((p) => p.filter((_, x) => x !== i))}
+                          style={{
+                            position: 'absolute',
+                            top: '6px',
+                            left: '6px',
+                            width: '26px',
+                            height: '26px',
+                            borderRadius: '8px',
+                            background: 'rgba(8,51,68,.8)',
+                            color: '#fff',
+                            display: 'grid',
+                            placeItems: 'center',
+                          }}
+                        >
+                          <X size={13} />
+                        </button>
+                      ) : null}
                     </div>
                   ))}
                 </div>
-              ) : null}
-              <label className={`inline-flex cursor-pointer items-center gap-2 rounded-xl bg-secondary px-4 py-2.5 text-sm font-bold text-primary hover:bg-accent/40 ${uploadingAnswer ? 'opacity-60' : ''} ${lockedForReview ? 'pointer-events-none opacity-50' : ''}`}>
-                {uploadingAnswer ? <RefreshCw size={15} className="animate-spin" /> : <Camera size={15} />} {uploadingAnswer ? `جارٍ الرفع (${uploadingAnswer})...` : 'التقط / اختر صور الحل'}
-                <input type="file" accept="image/*,.heic,.heif" multiple className="hidden" onChange={(e) => {
-                  const files = Array.from(e.target.files || []);
-                  e.target.value = '';
-                  pickAnswerPhotos(files);
-                }} />
-              </label>
-              {answerErr ? <p className="mt-2 text-xs font-bold text-destructive">{answerErr}</p> : null}
+              ) : (
+                <p style={{ textAlign: 'center', color: 'var(--muted, #4b7a88)', fontSize: '.82rem', padding: '10px 0' }}>
+                  لم تُرفق صور
+                </p>
+              )}
+              {answerErr ? <p style={{ marginTop: '8px', fontSize: '.8rem', fontWeight: 700, color: '#dc2626' }}>{answerErr}</p> : null}
             </div>
 
             {submitFeedback && (
-              <div className={`rounded-2xl p-3 text-sm font-bold text-center ${submitOk ? 'bg-accent/20 text-accent-foreground' : 'bg-destructive/10 text-destructive'}`}>
+              <div
+                style={{
+                  borderRadius: '14px',
+                  padding: '12px',
+                  fontSize: '.88rem',
+                  fontWeight: 800,
+                  textAlign: 'center',
+                  background: submitOk ? '#dcfce7' : '#fee2e2',
+                  color: submitOk ? '#166534' : '#991b1b',
+                }}
+              >
                 {submitFeedback}
               </div>
             )}
@@ -3944,18 +3762,73 @@ function AssignmentsPage() {
               <LoginGate compact title="انتهت جلستك أثناء الكتابة" />
             ) : null}
 
-            <div className="flex items-center justify-end gap-3 pt-3">
-              <Button onClick={() => setSelectedAssignment(null)} variant="ghost">
-                إلغاء
-              </Button>
-              <Button type="submit" disabled={submitting || lockedForReview || deadlinePassed} variant="primary" className="py-2.5 px-6">
-                {submitting ? 'جارٍ الإرسال...' : deadlinePassed ? (<><Lock size={15} /> انتهت المهلة — مغلق</>) : lockedForReview ? (<><Lock size={15} /> قيد المراجعة — بانتظار الأستاذ</>) : mySub ? 'إعادة الإرسال بعد التعديل' : 'إرسال للأستاذ أحمد الأسطل'} <ArrowLeft size={16} />
-              </Button>
+            <div className="flex flex-col-reverse gap-2.5 pt-2 sm:flex-row sm:items-center sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setSelectedAssignment(null)}
+                className="btn sm gh w-full justify-center sm:w-auto"
+              >
+                إغلاق
+              </button>
+              {!deadlinePassed ? (
+                <button
+                  type="submit"
+                  disabled={submitting || isLocked}
+                  className="btn sm w-full justify-center sm:w-auto"
+                  style={{ padding: '10px 22px' }}
+                >
+                  {submitting ? 'جارٍ الإرسال...' : lockedForReview ? (<><Lock size={14} /> قيد المراجعة</>) : mySub ? 'إعادة الإرسال بعد التعديل' : 'إرسال الحل للأستاذ'} <ArrowLeft size={15} />
+                </button>
+              ) : null}
             </div>
           </form>
             );
           })()}
         </Modal>
+      )}
+      {previewImg && (
+        <div
+          className="fixed inset-0 z-[130] flex items-center justify-center p-4"
+          style={{ background: 'rgba(4, 32, 42, 0.88)', backdropFilter: 'blur(8px)' }}
+          onClick={() => setPreviewImg(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setPreviewImg(null)}
+            aria-label="إغلاق الصورة"
+            style={{
+              position: 'fixed',
+              top: '18px',
+              left: '18px',
+              width: '44px',
+              height: '44px',
+              borderRadius: '14px',
+              background: '#EAB308',
+              color: '#1b1b1b',
+              display: 'grid',
+              placeItems: 'center',
+              fontWeight: 900,
+              boxShadow: '0 10px 24px rgba(0,0,0,0.4)',
+              zIndex: 140,
+            }}
+          >
+            <X size={20} />
+          </button>
+          <img
+            src={previewImg}
+            alt="معاينة كاملة"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: '94vw',
+              maxHeight: '88vh',
+              objectFit: 'contain',
+              borderRadius: '18px',
+              border: '2px solid #bfeaf0',
+              boxShadow: '0 30px 70px rgba(0,0,0,0.65)',
+              background: '#fff',
+            }}
+          />
+        </div>
       )}
     </Shell>
   );
@@ -4278,6 +4151,140 @@ function QuizRunner({ assessment, onClose, onFinished }: { assessment: any; onCl
   );
 }
 
+function StudentRichExamViewer({
+  exam,
+  attemptId,
+  studentId,
+  onClose,
+  onSubmitted,
+}: {
+  exam: any;
+  attemptId?: string | null;
+  studentId?: string;
+  onClose: () => void;
+  onSubmitted: () => void;
+}) {
+  const [detected, setDetected] = useState<{ score: number; rawScore?: number | null; maxScore?: number | null; matchedText?: string; source?: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [savedScore, setSavedScore] = useState<number | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [readingTheme, setReadingTheme] = useState<'light' | 'sepia' | 'dark'>('light');
+  const viewerRef = useRef<HTMLDivElement>(null);
+  const lastSavedRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const iframe = viewerRef.current?.querySelector('iframe');
+    try { iframe?.contentWindow?.postMessage({ type: 'ARD_SET_ZOOM', zoom }, '*'); } catch { /* ignore */ }
+  }, [zoom]);
+
+  useEffect(() => {
+    const iframe = viewerRef.current?.querySelector('iframe');
+    try { iframe?.contentWindow?.postMessage({ type: 'ARD_SET_THEME', theme: readingTheme }, '*'); } catch { /* ignore */ }
+  }, [readingTheme]);
+
+  const submitScoreToServer = useCallback(async (payload: { score: number; rawScore?: number | null; maxScore?: number | null; matchedText?: string; source?: string }, finish = false) => {
+    if (!exam?.id) return;
+    if (!finish && lastSavedRef.current === payload.score) return;
+    lastSavedRef.current = payload.score;
+    setSaving(true);
+    try {
+      await jsonFetch(`/api/curriculum/assessments/${exam.id}/submit-rich`, {
+        method: 'POST',
+        body: {
+          studentId,
+          attemptId,
+          score: payload.score,
+          rawScore: payload.rawScore ?? null,
+          maxScore: payload.maxScore ?? null,
+          matchedText: payload.matchedText || '',
+          source: payload.source || 'smart-bridge',
+          status: 'مكتمل',
+        },
+      });
+      setSavedScore(payload.score);
+      onSubmitted();
+      if (finish) onClose();
+    } catch {
+      /* ignore transient network error */
+    } finally {
+      setSaving(false);
+    }
+  }, [exam?.id, studentId, attemptId, onSubmitted, onClose]);
+
+  const handleScoreDetected = useCallback((payload: { score: number; rawScore?: number | null; maxScore?: number | null; matchedText?: string; source?: string }) => {
+    setDetected(payload);
+    void submitScoreToServer(payload, false);
+  }, [submitScoreToServer]);
+
+  const finishExam = () => {
+    const finalPayload = detected || { score: savedScore ?? 100, source: exam?.examKind === 'document' ? 'document-completed' : 'manual-finish' };
+    void submitScoreToServer(finalPayload, true);
+  };
+
+  return (
+    <div ref={viewerRef} className="fixed inset-0 z-50 flex flex-col bg-[#f0fdff]" dir="rtl">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#bfeaf0] bg-gradient-to-l from-[#164E63] via-[#0E7490] to-[#164E63] px-3 py-2 text-white shadow-lg sm:flex-nowrap sm:px-5 sm:py-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl bg-white/15 px-2.5 text-[11px] font-extrabold text-white ring-1 ring-white/25 transition-all hover:bg-white/25 sm:h-9 sm:px-3.5 sm:text-xs"
+          >
+            <ChevronRight size={15} /> <span>رجوع</span>
+          </button>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-xs font-extrabold sm:text-base">{exam.title}</h1>
+            <div className="flex flex-wrap items-center gap-2 text-[10px] text-white/85 sm:text-[11px]">
+              {exam.unitTitle ? <span>{exam.unitTitle}</span> : null}
+              {exam.lessonTitle ? <span>· {exam.lessonTitle}</span> : null}
+              <span className={`rounded-full px-2 py-0.5 font-extrabold ${savedScore !== null ? 'bg-[#16a34a] text-white' : 'bg-white/15 text-[#fde68a]'}`}>
+                {savedScore !== null
+                  ? `🎯 العلامة المسجلة: ${savedScore}%${detected?.rawScore != null && detected?.maxScore != null ? ` (${detected.rawScore}/${detected.maxScore})` : ''}`
+                  : exam.examKind === 'document'
+                    ? '📄 مستند اختبار'
+                    : '⏳ يتتبع علامتك تلقائياً...'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div className="hidden items-center gap-0.5 rounded-xl bg-white/15 p-0.5 ring-1 ring-white/20 sm:flex">
+            <button type="button" onClick={() => setZoom((z) => Math.max(0.7, +(z - 0.1).toFixed(2)))} className="grid h-7 w-7 place-items-center rounded-lg text-xs font-extrabold hover:bg-white/20">أ-</button>
+            <button type="button" onClick={() => setZoom(1)} className="min-w-9 rounded-lg px-1 text-[11px] font-extrabold tabular-nums hover:bg-white/20">{Math.round(zoom * 100)}%</button>
+            <button type="button" onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.1).toFixed(2)))} className="grid h-7 w-7 place-items-center rounded-lg text-xs font-extrabold hover:bg-white/20">أ+</button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReadingTheme((t) => (t === 'light' ? 'sepia' : t === 'sepia' ? 'dark' : 'light'))}
+            className="inline-flex h-8 items-center gap-1 rounded-xl bg-white/15 px-2 text-[11px] font-bold ring-1 ring-white/20 hover:bg-white/25 sm:h-9 sm:px-2.5 sm:text-xs"
+          >
+            <span>{readingTheme === 'dark' ? '🌙' : readingTheme === 'sepia' ? '📜' : '☀️'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={finishExam}
+            className="inline-flex h-8 items-center gap-1 rounded-xl bg-[#EAB308] px-3 text-[11px] font-extrabold text-[#1b1b1b] shadow transition-all hover:brightness-105 disabled:opacity-60 sm:h-9 sm:px-4 sm:text-xs"
+          >
+            {saving ? <RefreshCw size={13} className="animate-spin" /> : <Check size={14} />}
+            <span>{savedScore !== null ? 'اعتماد وإغلاق' : 'إنهاء وتسليم'}</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 bg-white">
+        <LessonInteractiveContent
+          lesson={{ ...exam, htmlFileUrl: exam.htmlFileUrl || exam.documentUrl }}
+          isStandalone
+          examMode={{ examId: exam.id, onScoreDetected: handleScoreDetected }}
+        />
+      </div>
+      <StandaloneFocusDock />
+    </div>
+  );
+}
+
 function AssessmentsPage() {
   const query = useListAssessments();
   const studentDashForExams = useGetStudentDashboard();
@@ -4289,7 +4296,7 @@ function AssessmentsPage() {
   const examsTerm = (platformOverview.data as any)?.semester || 'الفصل الأول';
   const examsSplitMap = useSplitMap();
   const examsSplit = examsSplitMap[studentGrade || ''] === true;
-  useEffect(() => {
+  const loadGradeExams = useCallback(() => {
     if (!studentGrade) return;
     const params = new URLSearchParams({ grade: studentGrade, student: '1' });
     if (examsStudentId) params.set('student_id', examsStudentId);
@@ -4299,19 +4306,77 @@ function AssessmentsPage() {
       .then((d) => { if (Array.isArray(d)) setGradeExams(d); })
       .catch(() => setGradeExams([]));
   }, [studentGrade, examsStudentId]);
-  // gradeExams أولاً دائماً (ولو فارغة) — والقائمة العامة احتياط التحميل فقط.
-  const examList = gradeExams ?? query.data;
+
+  useEffect(() => {
+    loadGradeExams();
+  }, [loadGradeExams]);
+
+  // gradeExams أولاً دائماً (ولو فارغة) — ولا نعرض query.data الناقصة إذا كان صف الطالب معروفاً
+  const examList = gradeExams ?? (studentGrade ? [] : query.data);
   const [activeQuiz, setActiveQuiz] = useState<any | null>(null);
+  const [activeRichExam, setActiveRichExam] = useState<{ exam: any; attemptId?: string | null } | null>(null);
+  const [openingId, setOpeningId] = useState<string>('');
+  const [lockNotice, setLockNotice] = useState<string>('');
   const { assessmentId = '' } = useParams();
   const quizOpened = useRef(false);
+
+  const openAssessment = useCallback(async (assessment: any) => {
+    if (!assessment) return;
+    if (deadlineInfo(assessment.date)?.passed) return;
+    if (assessment.lockedByAttempt) {
+      setLockNotice(`تم أداء اختبار «${assessment.title}» مسبقاً (${assessment.myScore ?? 0}%) — لا يمكن فتحه مرة أخرى إلا بإذن الأستاذ.`);
+      return;
+    }
+    const isRich = Boolean(assessment.htmlFileUrl || assessment.htmlContent || assessment.documentUrl);
+    if (!isRich) {
+      setActiveQuiz(assessment);
+      return;
+    }
+    setLockNotice('');
+    setOpeningId(assessment.id);
+    try {
+      const res: any = await jsonFetch(`/api/curriculum/assessments/${assessment.id}/open`, {
+        method: 'POST',
+        body: { studentId: examsStudentId },
+      });
+      setActiveRichExam({ exam: assessment, attemptId: res?.attemptId || null });
+      loadGradeExams();
+    } catch (err: any) {
+      setLockNotice(err?.message || 'لا يمكن فتح هذا الاختبار مرة أخرى.');
+      loadGradeExams();
+    } finally {
+      setOpeningId('');
+    }
+  }, [examsStudentId, loadGradeExams]);
 
   // رابط مباشر: /student/assessments/:id يفتح الاختبار بوجه الطالب فوراً
   useEffect(() => {
     if (!assessmentId || quizOpened.current || !examList?.length) return;
     const hit = examList.find((a: any) => String(a.id) === assessmentId);
-    if (hit) { quizOpened.current = true; setActiveQuiz(hit); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assessmentId, examList]);
+    if (hit) {
+      quizOpened.current = true;
+      void openAssessment(hit);
+    }
+  }, [assessmentId, examList, openAssessment]);
+
+  if (activeRichExam) {
+    return (
+      <StudentRichExamViewer
+        exam={activeRichExam.exam}
+        attemptId={activeRichExam.attemptId}
+        studentId={examsStudentId}
+        onClose={() => {
+          setActiveRichExam(null);
+          loadGradeExams();
+          void query.refetch();
+        }}
+        onSubmitted={() => {
+          loadGradeExams();
+          void query.refetch();
+        }}
+      />
+    );
+  }
 
   return (
     <Shell mode="student">
@@ -4323,6 +4388,12 @@ function AssessmentsPage() {
         stats={[{ value: examList?.length ?? 0, label: 'اختبارات متاحة' }]}
       />
       <GradeTermBadge grade={studentGrade || 'الصف العاشر'} term={examsTerm} split={examsSplit} gender={examsGender} />
+      {lockNotice ? (
+        <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/15 px-4 py-3 text-xs font-extrabold text-amber-900">
+          <span>🔒 {lockNotice}</span>
+          <button type="button" onClick={() => setLockNotice('')} className="rounded-lg px-2 py-1 hover:bg-amber-500/20">✕</button>
+        </div>
+      ) : null}
       {query.isLoading ? (
         <StateNotice type="loading" />
       ) : query.isError ? (
@@ -4332,22 +4403,32 @@ function AssessmentsPage() {
       ) : (
         <div className="grid gap-6 md:grid-cols-2">
           {examList.map((assessment, ai) => {
-            const done = assessment.score > 0 || (assessment.status && assessment.status !== 'متاح الآن');
+            const effectiveScore = assessment.myScore !== null && assessment.myScore !== undefined ? Number(assessment.myScore) : Number(assessment.score || 0);
+            const done = Boolean(assessment.attempted) || effectiveScore > 0 || (assessment.status && assessment.status !== 'متاح الآن');
+            const isRich = Boolean(assessment.htmlFileUrl || assessment.htmlContent || assessment.documentUrl);
+            const isLocked = Boolean(assessment.lockedByAttempt) || Boolean(deadlineInfo(assessment.date)?.passed);
             return (
             <div key={assessment.id} className="group relative overflow-hidden rounded-[1.8rem] border border-border bg-card p-6 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-xl animate-fade-up" style={{ animationDelay: `${Math.min(ai, 6) * 0.06}s` }} data-testid={`card-assessment-${assessment.id}`}>
               <div className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-accent/15 blur-2xl transition-opacity group-hover:opacity-100" />
               <div className="flex items-start justify-between gap-3">
                 <span className="grid h-13 w-13 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#0d47a1] to-[#3f7dc2] p-3 text-white shadow-md transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-3"><Target size={22} /></span>
                 <span className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-extrabold ${done ? 'bg-green-500/15 text-green-800' : 'bg-accent/25 text-accent-foreground animate-glow-pulse'}`}>
-                  {assessment.status || 'متاح الآن'}
+                  {assessment.myStatus || assessment.status || 'متاح الآن'}
                 </span>
               </div>
               <h3 className="mt-4 font-display text-lg font-bold leading-snug text-primary">{assessment.title}</h3>
+              {(assessment.unitTitle || assessment.lessonTitle || isRich) ? (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {assessment.unitTitle ? <span className="rounded-lg bg-secondary px-2 py-0.5 text-[11px] font-bold text-primary">{assessment.unitTitle}</span> : null}
+                  {assessment.lessonTitle ? <span className="rounded-lg bg-[#6a1b9a]/10 px-2 py-0.5 text-[11px] font-bold text-[#6a1b9a]">{assessment.lessonTitle}</span> : null}
+                  {assessment.examKind === 'document' ? <span className="rounded-lg bg-[#c62828]/12 px-2 py-0.5 text-[11px] font-extrabold text-[#c62828]">📄 مستند</span> : assessment.examKind === 'bundle' ? <span className="rounded-lg bg-[#6a1b9a]/12 px-2 py-0.5 text-[11px] font-extrabold text-[#6a1b9a]">📦 موقع تفاعلي</span> : assessment.examKind === 'html' ? <span className="rounded-lg bg-[#0E7490]/12 px-2 py-0.5 text-[11px] font-extrabold text-[#0E7490]">🌐 اختبار HTML</span> : null}
+                </div>
+              ) : null}
               <div className="mt-4 grid grid-cols-3 gap-2.5">
                 {[
-                  { v: assessment.questions, l: 'أسئلة' },
+                  { v: isRich ? 'تفاعلي' : assessment.questions, l: isRich ? 'النوع' : 'أسئلة' },
                   { v: assessment.duration, l: 'المدة' },
-                  { v: assessment.score > 0 ? `${assessment.score}%` : '—', l: 'نتيجتك' },
+                  { v: done ? `${effectiveScore}%` : '—', l: 'نتيجتك' },
                 ].map((s, si) => (
                   <div key={si} className="rounded-2xl bg-secondary/60 px-2 py-3 text-center">
                     <p className="truncate font-display text-base font-extrabold text-primary">{s.v}</p>
@@ -4360,8 +4441,18 @@ function AssessmentsPage() {
                   {d.passed ? <Lock size={14} /> : <Clock3 size={14} />} {d.label}
                 </p>
               ) : null; })()}
-              <Button onClick={() => setActiveQuiz(assessment)} disabled={!!deadlineInfo(assessment.date)?.passed} variant="primary" className="mt-5 w-full py-3.5 shadow-md disabled:opacity-60" data-testid={`button-assessment-${assessment.id}`}>
-                {deadlineInfo(assessment.date)?.passed ? (<><Lock size={16} /> انتهت المهلة — مغلق</>) : done ? 'إعادة الاختبار وتحسين النتيجة' : 'ابدأ الاختبار التفاعلي الآن'} <ArrowLeft size={16} />
+              <Button onClick={() => void openAssessment(assessment)} disabled={isLocked || openingId === assessment.id} variant="primary" className="mt-5 w-full py-3.5 shadow-md disabled:opacity-60" data-testid={`button-assessment-${assessment.id}`}>
+                {deadlineInfo(assessment.date)?.passed ? (
+                  <><Lock size={16} /> انتهت المهلة — مغلق</>
+                ) : assessment.lockedByAttempt ? (
+                  <><Lock size={16} /> تم أداء الاختبار ({effectiveScore}%) — مغلق</>
+                ) : openingId === assessment.id ? (
+                  <><RefreshCw size={16} className="animate-spin" /> جاري فتح الاختبار...</>
+                ) : done ? (
+                  <>إعادة الاختبار وتحسين النتيجة <ArrowLeft size={16} /></>
+                ) : (
+                  <>{isRich ? 'بدء الاختبار التفاعلي الآن' : 'ابدأ الاختبار التفاعلي الآن'} <ArrowLeft size={16} /></>
+                )}
               </Button>
             </div>
             );
@@ -4376,7 +4467,7 @@ function AssessmentsPage() {
             key={activeQuiz.id}
             assessment={activeQuiz}
             onClose={() => setActiveQuiz(null)}
-            onFinished={() => query.refetch()}
+            onFinished={() => { loadGradeExams(); void query.refetch(); }}
           />
         </Modal>
       )}
@@ -4389,6 +4480,43 @@ function AssessmentsPage() {
 ========================================================================= */
 
 function ProfilePage() {
+  const query = useGetStudentDashboard();
+  const s = query.data?.student;
+  const progress = query.data?.progress ?? 0;
+  const completed = query.data?.completedLessons ?? 0;
+
+  const savePhone = async (nextPhone: string) => {
+    await fetch('/api/student/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: s?.id, phone: nextPhone }),
+    });
+    await query.refetch();
+  };
+
+  return (
+    <Shell mode="student">
+      {query.isLoading ? (
+        <StateNotice type="loading" />
+      ) : query.isError ? (
+        <StateNotice type="error" onRetry={() => query.refetch()} />
+      ) : !s ? (
+        <StateNotice type="empty" />
+      ) : (
+        <NewStudentProfile
+          student={s as any}
+          progress={progress}
+          completedLessons={completed}
+          announcements={query.data?.announcements ?? []}
+          onSavePhone={savePhone}
+        />
+      )}
+    </Shell>
+  );
+}
+
+/* Keeping unused ProfilePageLegacyRemoved marker */
+function _unusedProfileLegacy() {
   const query = useGetStudentDashboard();
   const s = query.data?.student;
   const progress = query.data?.progress ?? 70;
@@ -6342,7 +6470,7 @@ function ReportStudentFile({ file, onClose, onView, onReload }: {
   file: any; onClose: () => void; onView: (kind: 'hw' | 'nb', itemId: string, title: string) => void; onReload: () => void;
 }) {
   const s = file.student;
-  const [tab, setTab] = useState<'exams' | 'homework' | 'notebook' | 'foundation' | 'missing'>('exams');
+  const [tab, setTab] = useState<'exams' | 'homework' | 'notebook' | 'foundation' | 'missing' | 'focus'>('exams');
   const ov = file.overall || { percent: null, level: '' };
 
   return (
@@ -6391,11 +6519,12 @@ function ReportStudentFile({ file, onClose, onView, onReload }: {
       ) : null}
 
       {/* مؤشرات الأقسام الأربعة */}
-      <div className="grid grid-cols-2 gap-2.5 p-4 sm:p-5 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 p-4 sm:p-5 lg:grid-cols-5">
         <ReportKpi icon={<Target size={19} />} tone="#0d47a1" label="الاختبارات" main={file.exams.avg === null ? '—' : `${file.exams.avg}%`} sub={`${file.exams.taken} من ${file.exams.total}`} onClick={() => setTab('exams')} active={tab === 'exams'} />
         <ReportKpi icon={<ClipboardCheck size={19} />} tone="#2e7d32" label="الواجبات" main={`${file.homework.done}/${file.homework.total}`} sub={file.homework.percent === null ? 'بلا علامات' : `${file.homework.earned}/${file.homework.possible} · ${file.homework.percent}%`} onClick={() => setTab('homework')} active={tab === 'homework'} />
         <ReportKpi icon={<NotebookPen size={19} />} tone="#6a1b9a" label="مهام الدفتر" main={`${file.notebook.done}/${file.notebook.total}`} sub={file.notebook.percent === null ? 'بلا علامات' : `${file.notebook.earned}/${file.notebook.possible} · ${file.notebook.percent}%`} onClick={() => setTab('notebook')} active={tab === 'notebook'} />
         <ReportKpi icon={<Sprout size={19} />} tone="#b7791f" label="التأسيس" main={file.foundation.inFoundation ? `${file.foundation.done}/${file.foundation.total}` : 'خارج'} sub={file.foundation.percent === null ? (file.foundation.inFoundation ? 'لم ينجز بعد' : 'غير مشارك') : `${file.foundation.percent}%`} onClick={() => setTab('foundation')} active={tab === 'foundation'} />
+        <ReportKpi icon={<Clock3 size={19} />} tone="#087f8c" label="التركيز" main={`${file.focus?.totalMinutes || 0} د`} sub={`${file.focus?.completedSessions || 0} جلسة مكتملة`} onClick={() => setTab('focus')} active={tab === 'focus'} />
       </div>
 
       {/* تبويبات التفاصيل */}
@@ -6406,6 +6535,7 @@ function ReportStudentFile({ file, onClose, onView, onReload }: {
           { id: 'notebook', label: `الدفتر (${file.notebook.done}/${file.notebook.total})` },
           { id: 'foundation', label: 'التأسيس' },
           { id: 'missing', label: `النواقص (${file.missing.count})` },
+          { id: 'focus', label: `التركيز (${file.focus?.completedSessions || 0})` },
         ] as const).map((t) => (
           <button
             key={t.id}
@@ -6425,6 +6555,7 @@ function ReportStudentFile({ file, onClose, onView, onReload }: {
         {tab === 'notebook' && <ReportWorkTab kind="nb" data={file.notebook} emptyHint="لا مهام دفتر موجهة لهذا الطالب بعد." onView={onView} />}
         {tab === 'foundation' && <ReportFoundationTab foundation={file.foundation} />}
         {tab === 'missing' && <ReportMissingTab missing={file.missing} />}
+        {tab === 'focus' && <ReportStudentFocusTab focus={file.focus} />}
       </div>
 
       <div className="flex flex-wrap items-center gap-2.5 border-t border-border bg-secondary/30 px-4 py-3.5 sm:px-5">
@@ -6436,6 +6567,52 @@ function ReportStudentFile({ file, onClose, onView, onReload }: {
         </span>
       </div>
     </section>
+  );
+}
+
+function ReportStudentFocusTab({ focus }: { focus?: any }) {
+  const sessions = Array.isArray(focus?.sessions) ? focus.sessions : [];
+  const statusLabels: Record<string, string> = { completed: 'مكتملة', running: 'جارية', paused: 'متوقفة', cancelled: 'ملغاة' };
+  const dateLabel = (value: string | null) => {
+    if (!value) return '—';
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('ar', { dateStyle: 'medium', timeStyle: 'short' }).format(date) : '—';
+  };
+  return (
+    <div className="space-y-4" dir="rtl" data-testid="report-student-focus">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        {[
+          ['هدف اليوم', focus?.dailyGoalMinutes ? `${focus.dailyGoalMinutes} دقيقة` : 'لا يوجد هدف'],
+          ['تركيز اليوم', `${focus?.todayMinutes || 0} دقيقة`],
+          ['الوقت المسجل', `${focus?.totalMinutes || 0} دقيقة`],
+          ['مكتمل', `${focus?.completedMinutes || 0} دقيقة`],
+          ['وقت الموقع', `${focus?.siteMinutes || 0} دقيقة`],
+          ['الجلسات المكتملة', `${focus?.completedSessions || 0} جلسة`],
+        ].map(([label, value]) => <div key={label} className="rounded-2xl border border-border bg-secondary/30 p-4"><p className="text-xs font-bold text-muted-foreground">{label}</p><p className="mt-2 text-lg font-extrabold text-foreground">{value}</p></div>)}
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-border">
+        <div className="grid grid-cols-[1fr_auto_auto] gap-3 bg-secondary/50 px-4 py-3 text-xs font-extrabold text-muted-foreground"><span>الجلسة</span><span>المدة</span><span>الحالة</span></div>
+        {sessions.length ? sessions.map((session: any) => (
+          <div key={session.id} className="grid grid-cols-[1fr_auto_auto] items-center gap-3 border-t border-border px-4 py-3 text-sm">
+            <div className="min-w-0"><p className="truncate font-bold">{dateLabel(session.startedAt)}</p><p className="text-xs text-muted-foreground">مخطط {session.plannedMinutes || 0} د · {session.xpEarned || 0} نقطة</p></div>
+            <b className="tabular-nums">{session.minutes || 0} د</b>
+            <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-bold">{statusLabels[session.status] || session.status}</span>
+          </div>
+        )) : <div className="p-8 text-center text-sm font-semibold text-muted-foreground">لا توجد جلسات تركيز مسجلة بعد.</div>}
+      </div>
+      {Array.isArray(focus?.siteActivityDays) && focus.siteActivityDays.length ? (
+        <div className="rounded-2xl border border-border p-4">
+          <h3 className="mb-3 flex items-center gap-2 font-extrabold text-primary"><Clock3 size={16} /> وقت الموقع حسب اليوم</h3>
+          <div className="flex flex-wrap gap-2">
+            {focus.siteActivityDays.map((day: any) => (
+              <span key={day.date} className="rounded-xl bg-secondary px-3 py-2 text-xs font-bold">
+                {day.date} · {day.minutes} دقيقة
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -7764,8 +7941,9 @@ function isExternalWebSite(url?: string): boolean {
 
 
 /** العارض المتكامل لجميع أنواع المحتوى التفاعلي (مواقع خارجية، صفحات HTML، أكواد، حزم برمجية) */
-function LessonInteractiveContent({ lesson, exam, onStartExam, onReachEnd, isStandalone = false }: {
+function LessonInteractiveContent({ lesson, exam, onStartExam, onReachEnd, isStandalone = false, examMode }: {
   lesson: any; exam?: any; onStartExam?: () => void; onReachEnd?: () => void; isStandalone?: boolean;
+  examMode?: { examId: string; onScoreDetected?: (payload: { score: number; rawScore?: number | null; maxScore?: number | null; matchedText?: string; source?: string }) => void };
 }) {
   const fileUrl = String(lesson?.htmlFileUrl || '').trim();
   const isDirectWeb = isExternalWebSite(fileUrl);
@@ -7775,13 +7953,58 @@ function LessonInteractiveContent({ lesson, exam, onStartExam, onReachEnd, isSta
   const [extHtml, setExtHtml] = useState<string | null>(null);
   const [extFailed, setExtFailed] = useState(false);
   const [useIframeSrcFallback, setUseIframeSrcFallback] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [progress, setProgress] = useState(() => Math.max(0, Math.min(100, Number(lesson?.progressPercent || 0))));
   const [fluidH, setFluidH] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [htmlSize, setHtmlSize] = useState(0);
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const endedRef = useRef(false);
+  const endedRef = useRef(Boolean(lesson?.completed));
   const scrollBoundRef = useRef(false);
+  const lastSyncRef = useRef<{ pct: number; at: number; completed: boolean }>({
+    pct: Number(lesson?.progressPercent || 0),
+    at: 0,
+    completed: Boolean(lesson?.completed),
+  });
+
+  const syncProgressToServer = useCallback(
+    async (pct: number, completed: boolean, htmlState?: Record<string, unknown>, timeSpentSeconds?: number) => {
+      if (!lesson?.id) return;
+      const now = Date.now();
+      const prev = lastSyncRef.current;
+      const shouldSend =
+        (completed && !prev.completed) ||
+        (pct > prev.pct && now - prev.at >= 2200) ||
+        (pct >= 100 && prev.pct < 100);
+      if (!shouldSend) return;
+      lastSyncRef.current = { pct, at: now, completed };
+      try {
+        const res = await jsonFetch(`/api/curriculum/lessons/${lesson.id}/progress`, {
+          method: 'POST',
+          body: {
+            progressPercent: pct,
+            completed,
+            htmlState: htmlState || {},
+            timeSpentSeconds: timeSpentSeconds || 0,
+            courseId: lesson.courseId || '',
+          },
+        });
+        window.dispatchEvent(
+          new CustomEvent('ard-lesson-progress-updated', {
+            detail: {
+              lessonId: lesson.id,
+              courseId: lesson.courseId || '',
+              progressPercent: res?.progressPercent ?? pct,
+              completed: Boolean(res?.completed ?? completed),
+              courseProgress: res?.courseProgress,
+            },
+          }),
+        );
+      } catch {
+        // تجاهل أخطاء الشبكة العابرة أثناء التحديث التلقائي
+      }
+    },
+    [lesson?.id, lesson?.courseId],
+  );
 
   const resolved = resolveLessonHtml(lesson);
   const inline = resolved.mode === 'inline';
@@ -7798,10 +8021,32 @@ function LessonInteractiveContent({ lesson, exam, onStartExam, onReachEnd, isSta
     setSourceNotes(source.notes || []);
   }, [source.notes]);
 
-  // جسر رسائل الإطار المعزول: أخطاء + ارتفاع + تقدم القراءة
+  // جسر رسائل الإطار المعزول: أخطاء + ارتفاع + تقدم القراءة + تتبع HTML الدقيق
   useEffect(() => {
     const onMsg = (ev: MessageEvent) => {
-      if (!ev?.data || ev.data.__srcbundle !== 1) return;
+      if (!ev?.data || typeof ev.data !== 'object') return;
+      if (examMode && ev.data.type === 'ARD_EXAM_SCORE' && String(ev.data.examId || '') === String(examMode.examId || '')) {
+        examMode.onScoreDetected?.({
+          score: Math.max(0, Math.min(100, Math.round(Number(ev.data.percentage ?? 0)))),
+          rawScore: ev.data.rawScore ?? null,
+          maxScore: ev.data.maxScore ?? null,
+          matchedText: ev.data.matchedText,
+          source: ev.data.source,
+        });
+        return;
+      }
+      if (ev.data.type === 'ARD_LESSON_PROGRESS' && String(ev.data.lessonId || '') === String(lesson?.id || '')) {
+        const pct = Math.max(0, Math.min(100, Math.round(Number(ev.data.progressPercent || 0))));
+        const comp = Boolean(ev.data.completed) || pct >= 95;
+        setProgress((old) => Math.max(old, pct));
+        if (comp && !endedRef.current) {
+          endedRef.current = true;
+          onReachEnd?.();
+        }
+        syncProgressToServer(pct, comp, ev.data.htmlState, Number(ev.data.timeSpentSeconds || 0));
+        return;
+      }
+      if (ev.data.__srcbundle !== 1) return;
       try {
         if (!sourceUrl || ev.source !== iframeRef.current?.contentWindow) return;
       } catch {
@@ -7871,7 +8116,12 @@ function LessonInteractiveContent({ lesson, exam, onStartExam, onReachEnd, isSta
     return () => { live = false; window.clearTimeout(timer); ctrl.abort(); };
   }, [lesson, inline, bundleUrl, sourceUrl, fileUrl, isDirectWeb, attempt]);
 
-  const html: string | null = inline && resolved.mode === 'inline' ? resolved.inline : sourceUrl ? source.srcdoc : bundleUrl ? bundle.html : extHtml;
+  const rawHtml: string | null = inline && resolved.mode === 'inline' ? resolved.inline : sourceUrl ? source.srcdoc : bundleUrl ? bundle.html : extHtml;
+  const html: string | null = useMemo(() => {
+    if (!rawHtml) return null;
+    if (examMode) return injectExamScoreBridge(rawHtml, examMode.examId);
+    return injectHtmlProgressBridge(rawHtml, String(lesson?.id || ''), Number(lesson?.progressPercent || 0), lesson?.htmlState || {});
+  }, [rawHtml, lesson?.id, lesson?.progressPercent, lesson?.htmlState, examMode]);
   const bundleMeta = bundleUrl ? bundle.meta : null;
   const sourceMeta = sourceUrl ? source.meta : null;
 
@@ -7879,11 +8129,11 @@ function LessonInteractiveContent({ lesson, exam, onStartExam, onReachEnd, isSta
   const shouldUseDirectSrc = (isDirectWeb || useIframeSrcFallback) && !html && !!fileUrl;
 
   const trackProgress = () => {
+    // تم استبدال القياس البدائي بجسر التتبع الذكي (injectHtmlProgressBridge) عبر ARD_LESSON_PROGRESS
     if (sourceUrl || shouldUseDirectSrc) return;
     try {
-      const win = iframeRef.current?.contentWindow;
       const doc = iframeRef.current?.contentDocument;
-      if (!win || !doc || !doc.body) return;
+      if (!doc || !doc.body) return;
       const h = Math.max(doc.body?.scrollHeight || 0, doc.documentElement?.scrollHeight || 0);
       if (h > 120) {
         setFluidH((old) => {
@@ -7892,30 +8142,16 @@ function LessonInteractiveContent({ lesson, exam, onStartExam, onReachEnd, isSta
           return next > old + 300 ? next : old;
         });
       }
-      const st = win.scrollY || doc.documentElement.scrollTop || doc.body.scrollTop || 0;
-      const vh = win.innerHeight || doc.documentElement.clientHeight || 1;
-      const frac = h > vh ? Math.min(st / (h - vh), 1) : 1;
-      setProgress(Math.round(frac * 100));
-      if (frac >= 0.92 && !endedRef.current) {
-        endedRef.current = true;
-        onReachEnd?.();
-      }
     } catch { /* cross-origin */ }
   };
 
   const bindFrameScroll = () => {
-    if (sourceUrl || shouldUseDirectSrc) return;
-    try {
-      const win = iframeRef.current?.contentWindow;
-      if (!win || scrollBoundRef.current) return;
-      scrollBoundRef.current = true;
-      win.addEventListener('scroll', trackProgress, { passive: true });
-    } catch { /* cross-origin */ }
+    // التتبع يتم بالكامل داخل الإطار عبر injectHtmlProgressBridge
   };
 
   useEffect(() => {
     if (!html || shouldUseDirectSrc) return;
-    const id = window.setInterval(trackProgress, 1500);
+    const id = window.setInterval(trackProgress, 2000);
     return () => window.clearInterval(id);
   }, [html, shouldUseDirectSrc, attempt]);
 
@@ -8014,6 +8250,10 @@ function LessonInteractiveContent({ lesson, exam, onStartExam, onReachEnd, isSta
             {htmlSize > 600 ? 'ملف كبير ' : ''}{htmlSize} ك.ب
           </span>
         ) : null}
+
+        <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-extrabold tabular-nums text-emerald-800">
+          تقدمك: {shownProgress}%
+        </span>
 
         <span className="mr-auto" />
 
@@ -8506,6 +8746,7 @@ function HwQuickSubmitModal({ hw, onClose, onSubmitted }: { hw: any; onClose: ()
 }
 
 function StudentCoursesPage() {
+  const [, setLocation] = useLocation();
   const { grade: effectiveGrade, school, term, split, gender, student } = useStudentGradeTerm();
   const [courses, setCourses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -8697,12 +8938,46 @@ function StudentCoursesPage() {
         body: JSON.stringify({ userId: student?.id }),
       });
       setCompletedMsg('تم حفظ إنجازك للدرس بنجاح!');
+      setLessons((prev) =>
+        prev.map((l) => (l.id === lessonId ? { ...l, completed: true, progressPercent: 100 } : l)),
+      );
+      setActiveLesson((prev: any) =>
+        prev && prev.id === lessonId ? { ...prev, completed: true, progressPercent: 100 } : prev,
+      );
       loadCourses();
       setTimeout(() => setCompletedMsg(''), 3000);
     } catch (e) {
       console.error(e);
     }
   };
+
+  useEffect(() => {
+    const onProgress = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (!detail?.lessonId) return;
+      const pct = Math.max(0, Math.min(100, Number(detail.progressPercent || 0)));
+      const comp = Boolean(detail.completed);
+      setLessons((prev) =>
+        prev.map((l) =>
+          l.id === detail.lessonId
+            ? { ...l, progressPercent: Math.max(Number(l.progressPercent || 0), pct), completed: l.completed || comp }
+            : l,
+        ),
+      );
+      setActiveLesson((prev: any) =>
+        prev && prev.id === detail.lessonId
+          ? { ...prev, progressPercent: Math.max(Number(prev.progressPercent || 0), pct), completed: prev.completed || comp }
+          : prev,
+      );
+      if (detail.courseId && typeof detail.courseProgress === 'number') {
+        setCourses((prev) =>
+          prev.map((c) => (c.id === detail.courseId ? { ...c, progress: detail.courseProgress } : c)),
+        );
+      }
+    };
+    window.addEventListener('ard-lesson-progress-updated', onProgress);
+    return () => window.removeEventListener('ard-lesson-progress-updated', onProgress);
+  }, []);
 
   // مصدر واحد للحقيقة: أي قفل (زر القفل/الحالة/إخفاء/فارغة) = مقفلة عند الطالب
   const isUnitLocked = (c: any) =>
@@ -8726,8 +9001,167 @@ function StudentCoursesPage() {
     .filter((c) => !isUnitLocked(c))
     .reduce((n, c) => n + hwFor(c).filter(hwPending).length + nbFor(c).filter(nbPending).length, 0);
 
+  const visibleUnitLessons = lessons.filter((l) => l.isVisible !== false);
+  const doneUnitLessons = visibleUnitLessons.filter((l) => l.completed || Number(l.progressPercent || 0) >= 95).length;
+  const unitPct = visibleUnitLessons.length
+    ? Math.round(
+        visibleUnitLessons.reduce(
+          (sum, l) => sum + (l.completed ? 100 : Math.max(0, Math.min(100, Number(l.progressPercent || 0)))),
+          0,
+        ) / visibleUnitLessons.length,
+      )
+    : 0;
+  const currentUnitLesson =
+    visibleUnitLessons.find((l) => !l.locked && !l.completed && Number(l.progressPercent || 0) < 95) ||
+    visibleUnitLessons.find((l) => !l.locked) ||
+    visibleUnitLessons[0];
+
   return (
     <Shell mode="student">
+      {selectedCourse ? (
+        <>
+          <div className="chips" style={{ margin: '0 0 14px' }}>
+            <button
+              type="button"
+              className="btn sm gh"
+              onClick={() => {
+                setSelectedCourse(null);
+                setActiveLesson(null);
+              }}
+            >
+              <SpIcon name="ch" className="bk" /> رجوع إلى الوحدات
+            </button>
+          </div>
+          <SectionHero
+            sectionKind="courses"
+            eyebrow={`الوحدة ${String(selectedCourse.sort_order || 1).padStart(2, '0')}`}
+            title={selectedCourse.title}
+            body={`${visibleUnitLessons.length} دروس · ${selectedCourse.duration || 'حسب الحصة'}. ابدأ من الدرس الحالي وأكمل خطوة بخطوة نحو الإتقان.`}
+            action={
+              currentUnitLesson && !currentUnitLesson.locked ? (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setLocation(`/student/courses/${selectedCourse.id}/lessons/${currentUnitLesson.id}`)}
+                >
+                  <SpIcon name="book" /> {doneUnitLessons > 0 ? 'أكمل من حيث توقفت' : 'ابدأ أول درس'}
+                </button>
+              ) : undefined
+            }
+            stats={[
+              { value: doneUnitLessons, label: 'دروس منجزة' },
+              { value: Math.max(0, visibleUnitLessons.length - doneUnitLessons), label: 'دروس متبقية' },
+              { value: unitPct, label: 'نسبة الإنجاز %' },
+            ]}
+          />
+          <div className="chips">
+            <span className="chip">{effectiveGrade}</span>
+            <span className="chip a">{term}</span>
+            <span className="chip" style={{ background: 'var(--primary)' }}>
+              {String(student?.curriculum || '').includes('خليجي') ? 'المنهج الخليجي' : 'المنهج الفلسطيني'}
+            </span>
+          </div>
+
+          <div className="sec rv on">
+            <h2>دروس الوحدة</h2>
+            <span className="bg">{visibleUnitLessons.length} دروس</span>
+          </div>
+
+          {loadingLessons ? (
+            <StateNotice type="loading" />
+          ) : !visibleUnitLessons.length ? (
+            <StateNotice type="empty" />
+          ) : (
+            <div className="grid lg">
+              {visibleUnitLessons.map((lesson, idx) => {
+                const locked = !!lesson.locked;
+                const done = Boolean(lesson.completed || Number(lesson.progressPercent || 0) >= 95);
+                const pct = done ? 100 : Math.max(0, Math.min(100, Number(lesson.progressPercent || 0)));
+                const isCurrent = !locked && !done && currentUnitLesson?.id === lesson.id;
+                const stKey = locked ? 'lock' : done ? 'done' : isCurrent ? 'now' : 'next';
+                const stLabel = locked ? 'مقفل' : done ? '✓ منجز' : isCurrent ? 'الدرس الحالي' : 'قادم';
+                const tHw = hwForLesson(lesson);
+                const tEx = examsForLesson(lesson);
+                const tNb = nbForLesson(lesson);
+                const tCount = tHw.length + tEx.length + tNb.length;
+                return (
+                  <div
+                    key={lesson.id}
+                    className={`card lc rv on ${stKey}`}
+                    style={{ '--d': `${idx * 80}ms` } as React.CSSProperties}
+                    onClick={() => { if (!locked) setLocation(`/student/courses/${selectedCourse.id}/lessons/${lesson.id}`); }}
+                  >
+                    <div className="im">
+                      <div
+                        style={{ position: 'absolute', inset: 0 }}
+                        dangerouslySetInnerHTML={{ __html: buildLessonArtSvg(idx, lesson.lessonType) }}
+                      />
+                      {lesson.coverUrl ? (
+                        <img src={lesson.coverUrl} alt={lesson.title} loading="lazy" />
+                      ) : null}
+                      <span className="pl">
+                        <SpIcon name="play" className="fp" />
+                      </span>
+                      <span className="n">{idx + 1}</span>
+                      <span className="tp">{lesson.lessonType || 'درس'}</span>
+                      <span className={`stt ${stKey}`}>{stLabel}</span>
+                    </div>
+                    <div className="bd">
+                      <h3>{lesson.title}</h3>
+                      <p>{lesson.description || 'اقرأ الدرس بتمعّن وتعرّف إلى أفكاره ومفرداته وأسراره.'}</p>
+                      {tCount > 0 ? (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '8px' }}>
+                          {tHw.length ? <span className="bg y">{tHw.length} واجب</span> : null}
+                          {tNb.length ? <span className="bg">{tNb.length} دفتر</span> : null}
+                          {tEx.length ? <span className="bg ok">{tEx.length} اختبار</span> : null}
+                        </div>
+                      ) : null}
+                      <div className="pr">
+                        <div className="pb">
+                          <i style={{ width: `${pct}%` }} />
+                        </div>
+                        <b>{pct}%</b>
+                      </div>
+                      <div className="ft">
+                        <small className="mn">
+                          <SpIcon name="clk" /> {lesson.duration || '20 دقيقة'}
+                        </small>
+                        <button
+                          type="button"
+                          disabled={locked}
+                          className={`btn sm ${done ? 'tl' : isCurrent ? '' : 'gh'}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!locked) setLocation(`/student/courses/${selectedCourse.id}/lessons/${lesson.id}`);
+                          }}
+                          data-testid={`link-lesson-page-${lesson.id}`}
+                        >
+                          {locked ? (
+                            <>
+                              <SpIcon name="lock" /> مقفل
+                            </>
+                          ) : done ? (
+                            <>
+                              <SpIcon name="play" className="fp" /> مشاهدة الدرس
+                            </>
+                          ) : isCurrent ? (
+                            <>
+                              <SpIcon name="play" className="fp" /> أكمل الدرس
+                            </>
+                          ) : (
+                            'ابدأ الدرس'
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
       <SectionHero
         eyebrow="المنهاج الفلسطيني المعتمد"
         title="الوحدات التعليمية"
@@ -8798,7 +9232,7 @@ function StudentCoursesPage() {
           {soonCount > 0 ? <p className="relative mt-4 text-xs font-bold text-muted-foreground">منها {soonCount} وحدات قيد التجهيز «ستُنشر قريباً»</p> : null}
         </div>
       ) : (
-        <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid">
           {visibleCourses.map((course, index) => {
             const locked = isUnitLocked(course);
             const progress = typeof course.progress === 'number' ? Math.max(0, Math.min(100, course.progress)) : 0;
@@ -8807,83 +9241,52 @@ function StudentCoursesPage() {
             const cEx = examsFor(course);
             const cHwPend = cHw.filter(hwPending).length;
             const cNbPend = cNb.filter(nbPending).length;
+            const ucColors = ['#0E7490', 'var(--g)', '#0f766e', '#3b5bb5', '#92400e', '#164E63'];
+            const ucAccent = course.color || ucColors[index % ucColors.length];
             return (
-              <div key={course.id} className={`group relative overflow-hidden rounded-3xl border bg-card shadow-sm transition-all duration-300 animate-fade-up ${locked ? 'border-border opacity-95' : 'border-accent/40 hover:-translate-y-1.5 hover:shadow-2xl hover:border-accent'}`} style={{ animationDelay: `${Math.min(index, 8) * 0.05}s` }} data-testid={`card-course-detail-${course.id}`}>
-                {!locked ? <span className="pointer-events-none absolute inset-x-8 -top-px h-1 rounded-full bg-gradient-to-l from-accent via-accent/60 to-transparent" /> : null}
-                <div className="relative h-44 overflow-hidden" style={{ background: `linear-gradient(135deg, ${course.color || '#1a5c57'}, ${(course.color || '#1a5c57')}aa)` }}>
+              <div key={course.id} className="card uc rv on" style={{ '--d': `${index * 80}ms` } as React.CSSProperties} data-testid={`card-course-detail-${course.id}`}>
+                <div className="top" style={{ background: `linear-gradient(135deg, var(--primary-dark), ${ucAccent})` }}>
                   {course.coverUrl ? (
-                    <img src={course.coverUrl} alt={course.title} loading="lazy" className={`h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 ${locked ? 'grayscale-[35%]' : ''}`} />
+                    <img src={course.coverUrl} alt={course.title} loading="lazy" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: locked ? 0.55 : 0.85 }} />
                   ) : (
-                    <div className="absolute -left-5 -top-12 select-none font-display text-[10rem] leading-none text-white/10">ض</div>
+                    <svg viewBox="0 0 300 110" preserveAspectRatio="xMidYMid slice">
+                      <g fill="#fff" opacity=".1">
+                        <circle cx="40" cy="30" r="60" />
+                        <circle cx="280" cy="100" r="70" />
+                      </g>
+                      <path d="M0 90q50-30 100-10t100 0 100-20v50H0z" fill="#fff" opacity=".14" />
+                    </svg>
                   )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/10 to-transparent" />
-                  <div className="absolute right-4 top-4 flex flex-wrap items-center gap-2">
-                    <span className="rounded-lg bg-black/35 px-3 py-1.5 text-xs font-extrabold text-white backdrop-blur-md">الوحدة {String(course.sort_order || index + 1).padStart(2, '0')}</span>
-                    {course.isEmpty ? (
-                      <span className="rounded-lg bg-white/95 px-3 py-1.5 text-xs font-extrabold text-muted-foreground shadow">قريباً ✨</span>
-                    ) : locked ? (
-                      <span className="flex items-center gap-1.5 rounded-lg bg-black/55 px-3 py-1.5 text-xs font-extrabold text-white backdrop-blur-md"><Lock size={12} /> مقفلة</span>
-                    ) : (
-                      <span className="flex items-center gap-1.5 rounded-lg bg-green-500/90 px-3 py-1.5 text-xs font-extrabold text-white shadow">متاحة الآن ✓</span>
-                    )}
-                  </div>
-                  {locked ? (
-                    <span className="absolute inset-0 grid place-items-center"><span className="grid h-14 w-14 place-items-center rounded-2xl bg-black/45 text-white backdrop-blur-md"><Lock size={22} /></span></span>
-                  ) : null}
-                  <div className="absolute bottom-3 right-4 left-4 flex items-end justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                      {course.avatarUrl ? (
-                        <img src={course.avatarUrl} alt="" className="h-11 w-11 rounded-2xl border-2 border-white/60 object-cover shadow-lg" />
-                      ) : (
-                        <span className="grid h-11 w-11 place-items-center rounded-2xl bg-white/20 text-white shadow backdrop-blur-md"><BookOpen size={20} /></span>
-                      )}
-                      <span className="text-xs font-bold text-white/90">{course.grade} · {course.term}</span>
-                    </div>
-                    {progress > 0 ? (
-                      <span className="rounded-full bg-accent px-3 py-1.5 text-[11px] font-extrabold text-accent-foreground shadow">{progress}% منجز</span>
-                    ) : null}
-                  </div>
+                  <span>الوحدة {String(course.sort_order || index + 1).padStart(2, '0')}</span>
+                  <span style={{ background: course.isEmpty ? 'rgba(0,0,0,.45)' : locked ? 'rgba(0,0,0,.45)' : '#16a34a' }}>
+                    {course.isEmpty ? 'قريباً' : locked ? 'مقفلة' : 'متاحة الآن'}
+                  </span>
                 </div>
-                <div className="p-6">
-                  <h3 className="text-lg font-extrabold leading-tight text-primary">{course.title}</h3>
-                  <p className="mt-2 min-h-12 text-sm leading-6 text-muted-foreground line-clamp-2">{course.description || 'وحدة تفاعلية من المنهاج المعتمد — افتحها وابدأ الدروس.'}</p>
-                  <div className="mt-4 flex items-center justify-between text-xs font-bold text-muted-foreground">
-                    <span className="inline-flex items-center gap-1.5"><Library size={13} /> {course.lessons} دروس تفاعلية</span>
-                    <span className="inline-flex items-center gap-1.5"><Clock3 size={13} /> {course.duration || 'حسب الحصة'}</span>
+                <h3>{course.title}</h3>
+                <p>{course.description || 'دروس تفاعلية في المطالعة والقواعد والبلاغة والتعبير.'}</p>
+                {(cHw.length || cNb.length || cEx.length) ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '8px' }}>
+                    {cHw.length ? <span className={`bg ${cHwPend ? 'rd' : 'ok'}`}>{cHw.length} واجب{cHwPend ? ` (${cHwPend})` : ' ✓'}</span> : null}
+                    {cNb.length ? <span className={`bg ${cNbPend ? 'y' : 'ok'}`}>دفتر{cNbPend ? ` (${cNbPend})` : ' ✓'}</span> : null}
+                    {cEx.length ? <span className="bg">{cEx.length} اختبارات</span> : null}
                   </div>
-                  {(cHw.length || cNb.length || cEx.length) ? (
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      {cHw.length ? (
-                        <span className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-extrabold ${cHwPend ? 'bg-destructive/10 text-destructive' : 'bg-green-500/10 text-green-800'}`}>
-                          <ClipboardCheck size={12} /> {cHw.length} واجب مطلوب{cHwPend ? ` · ${cHwPend} معلق` : ' ✓'}
-                        </span>
-                      ) : null}
-                      {cNb.length ? (
-                        <span className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-extrabold ${cNbPend ? 'bg-amber-500/15 text-amber-800' : 'bg-green-500/10 text-green-800'}`}>
-                          <NotebookPen size={12} /> دفتر مطلوب{cNbPend ? ` · ${cNbPend} معلق` : ' ✓'}
-                        </span>
-                      ) : null}
-                      {cEx.length ? (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-[#0d47a1]/10 px-2.5 py-1 text-[11px] font-extrabold text-[#0d47a1]">
-                          <Target size={12} /> {cEx.length} اختبارات
-                        </span>
-                      ) : null}
-                    </div>
-                  ) : null}
-                  {progress > 0 ? (
-                    <div className="mt-3">
-                      <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold"><span className="text-muted-foreground">تقدمك</span><span className="text-primary">{progress}%</span></div>
-                      <div className="h-2.5 overflow-hidden rounded-full bg-muted">
-                        <div className="h-full rounded-full bg-gradient-to-l from-[#17413f] to-[#2a9d8f] transition-all duration-700" style={{ width: `${progress}%` }} />
-                      </div>
-                    </div>
-                  ) : null}
-                  <div className="mt-5 flex items-center justify-between gap-2 rounded-2xl bg-secondary/40 px-4 py-3">
-                    <span className={`text-xs font-extrabold ${locked ? 'text-muted-foreground' : 'text-green-800'}`}>{locked ? lockReasonText(course) : 'جاهزة — ادخل الدروس وابدأ 🎯'}</span>
-                    <Button onClick={() => openCourse(course)} disabled={locked} variant={locked ? 'ghost' : 'primary'} className="shrink-0 px-4 py-2.5 text-xs shadow-sm" data-testid={`link-open-course-${course.id}`}>
-                      {course.isEmpty ? 'ستُنشر قريباً' : locked ? (<><Lock size={14} /> مقفلة</>) : (<>فتح الدروس <ArrowLeft size={14} /></>)}
-                    </Button>
-                  </div>
+                ) : null}
+                <div className="pb">
+                  <i style={{ width: `${progress}%` }} />
+                </div>
+                <div className="ft">
+                  <small style={{ color: 'var(--muted)' }}>
+                    {course.lessons} دروس · {course.duration || 'حسب الحصة'}
+                  </small>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={locked}
+                    onClick={() => openCourse(course)}
+                    data-testid={`link-open-course-${course.id}`}
+                  >
+                    {locked ? <SpIcon name="lock" /> : 'فتح الدروس'}
+                  </button>
                 </div>
               </div>
             );
@@ -8891,228 +9294,7 @@ function StudentCoursesPage() {
         </div>
       )}
 
-      {selectedCourse && (
-        <Modal title={selectedCourse.title} eyebrow={`دروس الوحدة · ${selectedCourse.grade}`} onClose={() => { setSelectedCourse(null); setActiveLesson(null); }} maxWidth="max-w-3xl">
-          {loadingLessons ? (
-            <StateNotice type="loading" />
-          ) : !lessons.length ? (
-            <StateNotice type="empty" />
-          ) : (
-            <div className="space-y-3">
-              <p className="mb-4 text-xs leading-6 text-muted-foreground">{selectedCourse.description}</p>
-              {(() => {
-                const mHw = generalHw(selectedCourse);
-                const mNb = generalNb(selectedCourse);
-                const mEx = generalExams(selectedCourse);
-                if (!mHw.length && !mNb.length && !mEx.length) return null;
-                const pendCount = mHw.filter(hwPending).length + mNb.filter(nbPending).length;
-                return (
-                  <div className="mb-5 overflow-hidden rounded-3xl border-2 border-accent/40 bg-gradient-to-b from-accent/15 to-card">
-                    <button
-                      type="button"
-                      onClick={() => setExpandedGeneral((v) => !v)}
-                      className="flex w-full items-center gap-2 bg-accent/20 px-5 py-3.5 text-sm font-extrabold text-primary transition-colors hover:bg-accent/30"
-                    >
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-accent text-[#3a2c07]">⭐</span>
-                      <span className="truncate">مهام عامة للوحدة (بلا درس محدد)</span>
-                      {pendCount ? <span className="shrink-0 animate-pulse rounded-full bg-destructive px-3 py-1 text-[11px] font-extrabold text-white">{pendCount} معلقة!</span> : null}
-                      <span className="mr-auto flex shrink-0 items-center gap-2">
-                        <span className="rounded-full bg-card px-3 py-1 text-[11px] font-bold text-muted-foreground">{mHw.length + mNb.length + mEx.length} مهام</span>
-                        <ChevronLeft size={18} className={`text-primary transition-transform duration-300 ${expandedGeneral ? '-rotate-90' : ''}`} />
-                      </span>
-                    </button>
-                    {expandedGeneral ? (
-                    <div className="space-y-2.5 p-3 sm:p-4">
-                      {mHw.map((h: any) => {
-                        const pend = hwPending(h);
-                        return (
-                          <TaskCard
-                            key={`hw-${h.id}`} tone="hw" icon={<ClipboardCheck size={17} />}
-                            title={h.title}
-                            meta={`ÙˆØ§Ø¬Ø¨ Ù„Ù„ÙˆØ­Ø¯Ø©${h.dueDate ? ` Â· Ø­ØªÙ‰ ${h.dueDate}` : ''} Â· ${h.points} Ù†Ù‚Ø§Ø·`}
-                            status={pend ? 'Ù„Ù… ÙŠÙØ³Ù„ÙŽÙ‘Ù… Ø¨Ø¹Ø¯' : (h.status || 'ØªÙ…')}
-                            statusTone={pend ? 'bg-destructive/12 text-destructive' : 'bg-green-500/15 text-green-800'}
-                          >
-                            {pend ? (
-                              <button type="button" onClick={() => setQuickHw(h)} className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-extrabold text-primary-foreground shadow-sm transition-all active:scale-[.97]"><Upload size={14} /> Ø±ÙØ¹ Ø§Ù„ÙˆØ§Ø¬Ø¨</button>
-                            ) : null}
-                            <Link href="/student/assignments" className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-secondary px-4 py-2 text-xs font-extrabold text-primary transition-colors hover:bg-accent/40">Ø§Ù„Ù‚Ø³Ù… <ArrowLeft size={13} /></Link>
-                          </TaskCard>
-                        );
-                      })}
-                      {mNb.map((t: any) => {
-                        const pend = nbPending(t);
-                        return (
-                          <TaskCard
-                            key={`nb-${t.id}`} tone="nb" icon={<NotebookPen size={17} />}
-                            title={t.title}
-                            meta={`Ù…Ù‡Ù…Ø© Ø¯ÙØªØ± Ù„Ù„ÙˆØ­Ø¯Ø©${t.dueDate ? ` Â· Ø­ØªÙ‰ ${t.dueDate}` : ''}${t.points ? ` Â· ${t.points} Ù†Ù‚Ø§Ø·` : ''}`}
-                            status={pend ? 'Ù„Ù… ÙŠÙØ³Ù„ÙŽÙ‘Ù… Ø¨Ø¹Ø¯' : (t.myStatus || 'ØªÙ…')}
-                            statusTone={pend ? 'bg-amber-500/15 text-amber-800' : 'bg-green-500/15 text-green-800'}
-                          >
-                            {pend ? (
-                              <Link href={`/student/notebook?task=${t.id}`} className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-extrabold text-primary-foreground shadow-sm transition-all active:scale-[.97]"><Upload size={14} /> ØªØ³Ù„ÙŠÙ… Ø§Ù„Ø¯ÙØªØ±</Link>
-                            ) : null}
-                            <Link href="/student/notebook" className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-secondary px-4 py-2 text-xs font-extrabold text-primary transition-colors hover:bg-accent/40">Ø§Ù„Ù‚Ø³Ù… <ArrowLeft size={13} /></Link>
-                          </TaskCard>
-                        );
-                      })}
-                      {mEx.map((e: any) => (
-                        <TaskCard
-                          key={`ex-${e.id}`} tone="ex" icon={<Target size={17} />}
-                          title={e.title}
-                          meta={`Ø§Ø®ØªØ¨Ø§Ø± Ø§Ù„ÙˆØ­Ø¯Ø© Â· ${e.questions} Ø£Ø³Ø¦Ù„Ø© Â· ${e.duration}`}
-                          status="Ù…ØªØ§Ø­ Ø§Ù„Ø¢Ù†" statusTone="bg-[#0d47a1]/10 text-[#0d47a1]"
-                        >
-                          <Link href="/student/assessments" className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0d47a1] px-4 py-2 text-xs font-extrabold text-white shadow-sm transition-all active:scale-[.97]">Ø§Ø¨Ø¯Ø£ Ø§Ù„Ø§Ø®ØªØ¨Ø§Ø± <ArrowLeft size={13} /></Link>
-                          <Link href="/student/assessments" className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-secondary px-4 py-2 text-xs font-extrabold text-primary transition-colors hover:bg-accent/40">Ø§Ù„Ù‚Ø³Ù… <ArrowLeft size={13} /></Link>
-                        </TaskCard>
-                      ))}
-                    </div>
-                    ) : null}
-                  </div>
-                );
-              })()}
-              {lessons.filter((l) => l.isVisible).map((lesson) => {
-                const TypeIcon = lessonTypeIcon(lesson.lessonType);
-                const locked = lesson.locked;
-                const tHw = hwForLesson(lesson);
-                const tEx = examsForLesson(lesson);
-                const tNb = nbForLesson(lesson);
-                const tCount = tHw.length + tEx.length + tNb.length;
-                const tPend = tHw.some(hwPending) || tNb.some(nbPending);
-                const tOpen = !!expandedLessons[lesson.id];
-                return (
-                  <div key={lesson.id} className={`overflow-hidden rounded-2xl border bg-background transition-colors ${tOpen ? 'border-accent shadow-md' : 'border-border'} ${locked ? 'opacity-70' : ''}`}>
-                    {/* الصف الأول: هوية الدرس فقط — بلا أزرار، فلا فيض شيء خارج الإطار */}
-                    <div className={`flex items-center gap-3 p-4 pb-3 ${!locked ? 'hover:border-primary/40' : ''}`}>
-                      {lesson.coverUrl ? (
-                        <img src={lesson.coverUrl} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" />
-                      ) : (
-                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-secondary text-primary"><TypeIcon size={17} /></span>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <p className="flex items-center gap-2 text-sm font-bold text-primary">
-                          <span className="truncate">{lesson.title}</span>
-                          {locked ? <Lock size={13} className="shrink-0 text-muted-foreground" /> : null}
-                        </p>
-                        <p className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
-                          <span className="shrink-0 rounded-md bg-secondary px-2 py-0.5 font-bold text-primary">{lesson.lessonType}</span>
-                          <span className="truncate">{lesson.description || 'شرح الدرس والتدريبات المرافقة'}</span>
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* الصف الثاني: الأزرار في سطر مستقل يلتفّ ولا يفيض أبداً.
-                        إن وُجبت مهام، يأخذ زر "مهام الدرس" السطر كاملاً وينزل
-                        الباقي تحته — لا يزاحم ولا يخرج عن الإطار. */}
-                    <div className="flex flex-wrap items-center gap-2 px-4 pb-4">
-                      {tCount > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => toggleLessonTasks(lesson.id)}
-                          title={tOpen ? 'إخفاء مهام الدرس' : 'عرض مهام الدرس (واجبات ودفتر واختبارات)'}
-                          className={`relative inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold shadow-sm transition-all active:scale-[.97] sm:w-auto ${tOpen ? 'bg-primary text-primary-foreground' : tPend ? 'animate-pulse bg-destructive text-white' : 'bg-accent text-[#3a2c07]'}`}
-                        >
-                          <ChevronLeft size={15} className={`transition-transform duration-300 ${tOpen ? '-rotate-90' : ''}`} />
-                          مهام الدرس
-                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${tOpen || tPend ? 'bg-white/25 text-white' : 'bg-black/15 text-[#3a2c07]'}`}>{tCount}</span>
-                          {tPend && !tOpen ? <span className="absolute -left-1 -top-1 h-3 w-3 animate-ping rounded-full bg-destructive" /> : null}
-                          {tPend && !tOpen ? <span className="absolute -left-1 -top-1 h-3 w-3 rounded-full bg-destructive" /> : null}
-                        </button>
-                      ) : null}
-                      {!locked ? (
-                        <Link
-                          href={`/student/courses/${selectedCourse.id}/lessons/${lesson.id}`}
-                          className={`inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground shadow-sm transition-all active:scale-[.97] ${tCount > 0 ? 'flex-1 sm:flex-none' : 'flex-1'}`}
-                          data-testid={`link-lesson-page-${lesson.id}`}
-                        >
-                          صفحة كاملة <ArrowUpLeft size={14} />
-                        </Link>
-                      ) : null}
-                      <Button
-                        onClick={() => !locked && openLessonQuick(lesson)}
-                        disabled={locked}
-                        variant="outline"
-                        className={`min-h-[44px] flex-1 px-3 py-2 text-xs sm:flex-none`}
-                      >
-                        {locked ? 'مقفل' : (<>عرض سريع <BookOpen size={14} /></>)}
-                      </Button>
-                    </div>
-                    {tOpen && tCount > 0 ? (
-                      <div className="space-y-2.5 border-t border-dashed border-border bg-gradient-to-b from-secondary/40 to-secondary/20 p-3">
-                        {tHw.map((h: any) => {
-                          const pend = hwPending(h);
-                          return (
-                            <TaskCard
-                              key={`lh-${h.id}`}
-                              tone="hw"
-                              icon={<ClipboardCheck size={17} />}
-                              title={h.title}
-                              meta={`واجب مطلوب${h.dueDate ? ` · حتى ${h.dueDate}` : ''} · ${h.points} نقاط`}
-                              status={pend ? 'لم يُسلَّم بعد' : (h.status || 'تم')}
-                              statusTone={pend ? 'bg-destructive/12 text-destructive' : 'bg-green-500/15 text-green-800'}
-                            >
-                              {pend ? (
-                                <button type="button" onClick={() => setQuickHw(h)} className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-extrabold text-primary-foreground shadow-sm transition-all active:scale-[.97]">
-                                  <Upload size={14} /> رفع الواجب
-                                </button>
-                              ) : null}
-                              <Link href="/student/assignments" className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-secondary px-4 py-2 text-xs font-extrabold text-primary transition-colors hover:bg-accent/40">
-                                القسم <ArrowLeft size={13} />
-                              </Link>
-                            </TaskCard>
-                          );
-                        })}
-                        {tNb.map((t: any) => {
-                          const pend = nbPending(t);
-                          return (
-                            <TaskCard
-                              key={`ln-${t.id}`}
-                              tone="nb"
-                              icon={<NotebookPen size={17} />}
-                              title={t.title}
-                              meta={`دفتر مطلوب${t.dueDate ? ` · حتى ${t.dueDate}` : ''}${t.points ? ` · ${t.points} نقاط` : ''}`}
-                              status={pend ? 'لم يُسلَّم بعد' : (t.myStatus || 'تم')}
-                              statusTone={pend ? 'bg-amber-500/15 text-amber-800' : 'bg-green-500/15 text-green-800'}
-                            >
-                              {pend ? (
-                                <Link href={`/student/notebook?task=${t.id}`} className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-extrabold text-primary-foreground shadow-sm transition-all active:scale-[.97]">
-                                  <Upload size={14} /> تسليم الدفتر
-                                </Link>
-                              ) : null}
-                              <Link href="/student/notebook" className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-secondary px-4 py-2 text-xs font-extrabold text-primary transition-colors hover:bg-accent/40">
-                                القسم <ArrowLeft size={13} />
-                              </Link>
-                            </TaskCard>
-                          );
-                        })}
-                        {tEx.map((e: any) => (
-                          <TaskCard
-                            key={`le-${e.id}`}
-                            tone="ex"
-                            icon={<Target size={17} />}
-                            title={e.title}
-                            meta={`اختبار · ${e.questions} أسئلة · ${e.duration}`}
-                            status="متاح الآن"
-                            statusTone="bg-[#0d47a1]/10 text-[#0d47a1]"
-                          >
-                            <Link href="/student/assessments" className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0d47a1] px-4 py-2 text-xs font-extrabold text-white shadow-sm transition-all active:scale-[.97]">
-                              <PlayCircle size={14} /> ابدأ الاختبار
-                            </Link>
-                            <Link href="/student/assessments" className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-secondary px-4 py-2 text-xs font-extrabold text-primary transition-colors hover:bg-accent/40">
-                              القسم <ArrowLeft size={13} />
-                            </Link>
-                          </TaskCard>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </Modal>
+        </>
       )}
 
       {quickHw && (
@@ -9232,6 +9414,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
   hero?: { eyebrow: string; title: string; body: string };
 }) {
   const [grade, setGrade] = useState('الصف العاشر');
+  const [curriculumFilter, setCurriculumFilter] = useState<'المنهج الفلسطيني' | 'المنهج الخليجي'>('المنهج الفلسطيني');
   const term = usePlatformTerm();
   const [tab, setTab] = useState<ManagerTab>(onlyTab || 'units');
   const splitMap = useSplitMap();
@@ -9285,7 +9468,11 @@ function CurriculumManagerPage({ onlyTab, hero }: {
   const [loadingHwSubs, setLoadingHwSubs] = useState(false);
   const [hwGrading, setHwGrading] = useState<Record<string, { score: string; feedback: string }>>({});
   const [examModal, setExamModal] = useState(false);
-  const [examForm, setExamForm] = useState<any>({ title: '', description: '', courseId: '', lessonId: '', duration: '20 دقيقة', published: true, isVisible: true });
+  const [examForm, setExamForm] = useState<any>({ title: '', description: '', courseId: '', lessonId: '', duration: '20 دقيقة', published: true, isVisible: true, htmlContent: '', htmlFileUrl: '', documentUrl: '', documentName: '', examKind: 'quiz', allowRetake: false });
+  const [examUploadingHtml, setExamUploadingHtml] = useState(false);
+  const [examUploadingBundle, setExamUploadingBundle] = useState<number | false>(false);
+  const [examBundleStage, setExamBundleStage] = useState('');
+  const [examBundleInfo, setExamBundleInfo] = useState<any>(null);
   const [examLessons, setExamLessons] = useState<any[]>([]);
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiLevel, setAiLevel] = useState('متوسط');
@@ -9386,7 +9573,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
   const loadCourses = async () => {
     setLoadingCourses(true);
     try {
-      const data = await jsonFetch(`/api/curriculum/courses?grade=${encodeURIComponent(grade)}&term=${encodeURIComponent(term)}`);
+      const data = await jsonFetch(`/api/curriculum/courses?grade=${encodeURIComponent(grade)}&term=${encodeURIComponent(term)}&curriculum=${encodeURIComponent(curriculumFilter)}`);
       const list = Array.isArray(data) ? data : [];
       setCourses(list);
       if (selectedCourseId && !list.find((c: any) => c.id === selectedCourseId)) {
@@ -9407,7 +9594,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
   const loadExams = async () => {
     setLoadingExams(true);
     try {
-      const data = await jsonFetch(`/api/curriculum/assessments?grade=${encodeURIComponent(grade)}&term=${encodeURIComponent(term)}`);
+      const data = await jsonFetch(`/api/curriculum/assessments?grade=${encodeURIComponent(grade)}&term=${encodeURIComponent(term)}&curriculum=${encodeURIComponent(curriculumFilter)}`);
       setExams(Array.isArray(data) ? data : []);
     } catch (e) { console.error(e); } finally { setLoadingExams(false); }
   };
@@ -9428,7 +9615,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
     } catch { setHwItems([]); } finally { setLoadingHw(false); }
   };
 
-  useEffect(() => { loadCourses(); loadExams(); loadNotes(); loadHw(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [grade, term]);
+  useEffect(() => { loadCourses(); loadExams(); loadNotes(); loadHw(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [grade, term, curriculumFilter]);
 
   /* ---------- الواجبات ---------- */
   const openHwCreate = () => {
@@ -9519,7 +9706,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
     e.preventDefault();
     setSavingUnit(true);
     try {
-      const payload = { ...unitForm, grade, term, section: gradeSplit ? (unitForm.section || 'الجميع') : 'الجميع', school: unitForm.school || '' };
+      const payload = { ...unitForm, grade, term, curriculum: curriculumFilter, section: gradeSplit ? (unitForm.section || 'الجميع') : 'الجميع', school: unitForm.school || '' };
       if (unitModal?.mode === 'create') {
         await jsonFetch('/api/teacher/curriculum/courses', { method: 'POST', body: payload });
         flash('تمت إضافة الوحدة بنجاح!');
@@ -9634,23 +9821,61 @@ function CurriculumManagerPage({ onlyTab, hero }: {
 
   /* ---------- الاختبارات ---------- */
   const openExamCreate = () => {
-    setExamForm({ title: '', description: '', courseId: selectedCourseId || courses[0]?.id || '', lessonId: '', duration: '20 دقيقة', published: true, isVisible: true, section: 'الجميع', school: '' });
+    setExamForm({ id: '', title: '', description: '', courseId: selectedCourseId || courses[0]?.id || '', lessonId: '', duration: '20 دقيقة', published: true, isVisible: true, section: 'الجميع', school: '', htmlContent: '', htmlFileUrl: '', documentUrl: '', documentName: '', examKind: 'quiz', allowRetake: false });
+    setExamUploadingHtml(false);
+    setExamUploadingBundle(false);
+    setExamBundleStage('');
+    setExamBundleInfo(null);
     setAiPrompt(''); setAiDrafts([]); setAiMsg(''); setAiOk(true); setAiLevel('متوسط'); setAiCount(10);
     setExamQuestions([{ question: '', options: ['', '', '', ''], correctAnswer: 0, explanation: '' }]);
+    setExamModal(true);
+  };
+  const openExamEdit = (exam: any) => {
+    setExamForm({
+      id: exam.id,
+      title: exam.title || '',
+      description: exam.description || '',
+      courseId: exam.courseId || '',
+      lessonId: exam.lessonId || '',
+      duration: exam.duration || '20 دقيقة',
+      published: exam.published !== false,
+      isVisible: exam.isVisible !== false,
+      section: exam.section || 'الجميع',
+      school: exam.school || '',
+      htmlContent: exam.htmlContent || '',
+      htmlFileUrl: exam.htmlFileUrl || '',
+      documentUrl: exam.documentUrl || '',
+      documentName: exam.documentName || '',
+      examKind: exam.examKind || 'quiz',
+      allowRetake: Boolean(exam.allowRetake),
+    });
+    setExamUploadingHtml(false);
+    setExamUploadingBundle(false);
+    setExamBundleStage('');
+    setExamBundleInfo(null);
     setExamModal(true);
   };
   const saveExam = async (e: FormEvent) => {
     e.preventDefault();
     const clean = examQuestions.filter((q) => q.question.trim() && q.options.filter((o: string) => o.trim()).length >= 2);
+    const hasRichMedia = Boolean(examForm.htmlFileUrl || examForm.htmlContent || examForm.documentUrl);
     if (!examForm.title.trim()) { flash('عنوان الاختبار مطلوب'); return; }
-    if (!clean.length) { flash('أضف سؤالاً واحداً على الأقل بخيارين'); return; }
+    if (!examForm.id && !clean.length && !hasRichMedia) { flash('أضف سؤالاً واحداً على الأقل أو ارفع مستنداً / ملف HTML / موقع TAR للاختبار'); return; }
     setSavingExam(true);
     try {
-      await jsonFetch('/api/teacher/curriculum/assessments', { method: 'POST', body: { ...examForm, grade, term, section: gradeSplit ? (examForm.section || 'الجميع') : 'الجميع', school: examForm.school || '', questions: clean } });
+      if (examForm.id) {
+        await jsonFetch(`/api/teacher/curriculum/assessments/${examForm.id}`, {
+          method: 'PATCH',
+          body: { ...examForm, grade, term, curriculum: curriculumFilter, section: gradeSplit ? (examForm.section || 'الجميع') : 'الجميع', school: examForm.school || '' },
+        });
+        flash('تم تحديث الاختبار بنجاح!');
+      } else {
+        await jsonFetch('/api/teacher/curriculum/assessments', { method: 'POST', body: { ...examForm, grade, term, curriculum: curriculumFilter, section: gradeSplit ? (examForm.section || 'الجميع') : 'الجميع', school: examForm.school || '', questions: clean } });
+        flash('تم إنشاء الاختبار وحفظه بنجاح!');
+      }
       setExamModal(false);
       loadExams();
-      flash('تم إنشاء الاختبار وأسئلته بنجاح!');
-    } catch (e: any) { flash(e?.message || 'تعذر إنشاء الاختبار'); } finally { setSavingExam(false); }
+    } catch (e: any) { flash(e?.message || 'تعذر حفظ الاختبار'); } finally { setSavingExam(false); }
   };
   const openExamDetail = async (exam: any) => {
     setExamDetail(exam);
@@ -9810,6 +10035,20 @@ function CurriculumManagerPage({ onlyTab, hero }: {
         {GRADES.map((g) => (
           <button key={g} type="button" onClick={() => { setGrade(g); setSelectedCourseId(null); setLessons([]); setSectionFilter('الجميع'); }} className={`rounded-xl px-4 py-2.5 text-sm font-bold transition-colors ${grade === g ? 'bg-primary text-primary-foreground shadow-sm' : 'border border-border bg-card text-muted-foreground hover:text-primary'}`} data-testid={`button-grade-${g}`}>{g}</button>
         ))}
+        <span className="mx-1 hidden h-6 w-px bg-border sm:block" />
+        <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-card p-1 shadow-xs">
+          {(['المنهج الفلسطيني', 'المنهج الخليجي'] as const).map((curr) => (
+            <button
+              key={curr}
+              type="button"
+              onClick={() => { setCurriculumFilter(curr); setSelectedCourseId(null); setLessons([]); }}
+              className={`rounded-lg px-3 py-1.5 text-xs font-extrabold transition-all ${curriculumFilter === curr ? (curr === 'المنهج الخليجي' ? 'bg-gradient-to-l from-[#8a6d1f] to-[#d7b65e] text-[#1b1b1b] shadow-sm' : 'bg-gradient-to-l from-[#17413f] to-[#2a7a72] text-white shadow-sm') : 'text-muted-foreground hover:text-primary'}`}
+              data-testid={`button-curriculum-${curr}`}
+            >
+              {curr === 'المنهج الخليجي' ? '🌴 المنهج الخليجي' : '🇵🇸 المنهج الفلسطيني'}
+            </button>
+          ))}
+        </div>
         <span className="mx-1 hidden h-6 w-px bg-border sm:block" />
         <span className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-accent-foreground shadow-sm" title="الفصل المعتمد من الإعدادات">
           <BookOpen size={16} /> {term}
@@ -10003,15 +10242,42 @@ function CurriculumManagerPage({ onlyTab, hero }: {
                     ))}
                     {exam.unitTitle ? <span className="inline-flex items-center gap-1 rounded-lg bg-accent/20 px-2.5 py-1 text-[11px] font-bold text-accent-foreground"><Library size={12} /> {exam.unitTitle}</span> : null}
                     {exam.lessonTitle ? <span className="inline-flex items-center gap-1 rounded-lg bg-[#6a1b9a]/10 px-2.5 py-1 text-[11px] font-bold text-[#6a1b9a]"><BookCopy size={12} /> {exam.lessonTitle}</span> : null}
+                    {exam.examKind === 'document' ? <span className="inline-flex items-center gap-1 rounded-lg bg-[#c62828]/12 px-2.5 py-1 text-[11px] font-extrabold text-[#c62828]"><FileText size={12} /> مستند مرفق</span> : exam.examKind === 'bundle' ? <span className="inline-flex items-center gap-1 rounded-lg bg-[#6a1b9a]/12 px-2.5 py-1 text-[11px] font-extrabold text-[#6a1b9a]"><Package size={12} /> موقع TAR تفاعلي</span> : exam.examKind === 'html' ? <span className="inline-flex items-center gap-1 rounded-lg bg-[#0E7490]/12 px-2.5 py-1 text-[11px] font-extrabold text-[#0E7490]"><FileCode2 size={12} /> اختبار HTML</span> : null}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await jsonFetch(`/api/teacher/curriculum/assessments/${exam.id}`, {
+                            method: 'PATCH',
+                            body: { allowRetake: !exam.allowRetake },
+                          });
+                          loadExams();
+                          flash(!exam.allowRetake ? 'تم السماح للطلاب بإعادة فتح الاختبار ✓' : 'تم قفل الاختبار على محاولة واحدة فقط 🔒');
+                        } catch {
+                          flash('تعذر تحديث إعداد المحاولات');
+                        }
+                      }}
+                      title="اضغط لتبديل السماح بإعادة فتح الاختبار"
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition-colors ${exam.allowRetake ? 'bg-green-500/15 text-green-800 hover:bg-green-500/25' : 'bg-amber-500/15 text-amber-900 hover:bg-amber-500/25'}`}
+                    >
+                      {exam.allowRetake ? '🔓 يسمح بالإعادة' : '🔒 محاولة واحدة'}
+                    </button>
                     {exam.section && exam.section !== 'الجميع' ? <span className="rounded-lg bg-[#6a1b9a]/15 px-2.5 py-1 text-[11px] font-extrabold text-[#6a1b9a]">{exam.section === 'طالب' ? 'الطلاب فقط' : 'الطالبات فقط'}</span> : null}
                   </div>
-                  <div className="mt-4 flex items-center gap-2 border-t border-border/60 pt-4">
-                    <span className="flex items-center gap-1.5 rounded-xl bg-secondary px-3 py-2 text-xs font-extrabold text-primary"><HelpCircle size={14} /> {exam.questions} أسئلة</span>
-                    <span className="mr-auto flex items-center gap-1.5">
+                  <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/60 pt-4">
+                    <span className="flex items-center gap-1.5 rounded-xl bg-secondary px-3 py-2 text-xs font-extrabold text-primary">
+                      {(exam.htmlFileUrl || exam.htmlContent || exam.documentUrl || (exam.examKind && exam.examKind !== 'quiz'))
+                        ? <><Sparkles size={14} /> تتبع ذكي للعلامة</>
+                        : <><HelpCircle size={14} /> {exam.questions} أسئلة</>}
+                    </span>
+                    <span className="mr-auto flex flex-wrap items-center gap-1.5">
                       <Button onClick={() => openExamReview(exam)} variant="primary" className="px-3 py-2 text-xs shadow-sm" title="من اجتاز ومن لم يجرّب" data-testid={`button-exam-review-${exam.id}`}>
                         <UsersRound size={14} /> من اجتاز
                       </Button>
-                      <Button onClick={() => openExamDetail(exam)} variant="primary" className="px-4 py-2 text-xs shadow-sm">عرض التفاصيل <ArrowLeft size={14} /></Button>
+                      <Button onClick={() => openExamEdit(exam)} variant="soft" className="px-3 py-2 text-xs" title="تعديل الاختبار" data-testid={`button-edit-exam-${exam.id}`}>
+                        <Pencil size={14} /> تعديل
+                      </Button>
+                      <Button onClick={() => openExamDetail(exam)} variant="primary" className="px-3.5 py-2 text-xs shadow-sm">عرض التفاصيل <ArrowLeft size={14} /></Button>
                       <CopyLinkButton path={`/student/assessments/${exam.id}`} testId={`button-copy-exam-${exam.id}`} title="نسخ رابط الاختبار للطلاب" className="rounded-xl bg-secondary px-3 py-2 text-xs font-bold text-primary hover:bg-accent/40" />
                       <Button onClick={() => deleteExam(exam)} variant="ghost" className="px-2 text-destructive" title="حذف الاختبار"><Trash2 size={16} /></Button>
                     </span>
@@ -10669,9 +10935,9 @@ function CurriculumManagerPage({ onlyTab, hero }: {
         </Modal>
       )}
 
-      {/* ---------- نافذة إنشاء اختبار (عريضة + معاينة) ---------- */}
+      {/* ---------- نافذة إنشاء / تعديل اختبار (عريضة + معاينة) ---------- */}
       {examModal && (
-        <Modal title="إنشاء اختبار جديد" eyebrow={`${grade} · ${term}`} onClose={() => setExamModal(false)} maxWidth="max-w-6xl">
+        <Modal title={examForm.id ? 'تعديل الاختبار' : 'إنشاء اختبار جديد'} eyebrow={`${grade} · ${term}`} onClose={() => setExamModal(false)} maxWidth="max-w-6xl">
           <form onSubmit={saveExam} className="space-y-5">
             {/* معاينة حية */}
             <div className="relative overflow-hidden rounded-3xl bg-gradient-to-l from-[#0d47a1] via-[#1a5cb8] to-[#3f7dc2] shadow-lg">
@@ -10712,8 +10978,224 @@ function CurriculumManagerPage({ onlyTab, hero }: {
                   </select>
                 </Field2>
               </div>
+              <div className="sm:col-span-2">
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3.5 transition-colors hover:border-primary/40">
+                  <div>
+                    <p className="text-sm font-extrabold text-primary">🔒 سياسة فتح الاختبار وإعادته</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {examForm.allowRetake
+                        ? 'مسموح: يمكن للطالب فتح الاختبار وإعادته أكثر من مرة.'
+                        : 'مقفل (افتراضي): ممنوع على الطالب فتح الاختبار أكثر من مرة إلا إذا سمحت له.'}
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(examForm.allowRetake)}
+                    onChange={(e) => setExamForm({ ...examForm, allowRetake: e.target.checked })}
+                    className="h-5 w-5 accent-primary"
+                  />
+                </label>
+              </div>
             </div>
-            {/* لوحة التوليد بالذكاء الاصطناعي */}
+
+            {/* رفع اختبار تفاعلي: مستند / HTML / موقع TAR (نفس نظام الدروس مع تتبع ذكي للعلامات) */}
+            <div className="rounded-3xl border border-primary/25 bg-gradient-to-b from-primary/5 to-card p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-display text-sm font-extrabold text-primary">📦 اختبار بمرفق تفاعلي أو موقع كامل (اختياري بدل الأسئلة اليدوية)</p>
+                  <p className="text-[11px] text-muted-foreground">يدعم مستندات PDF/وورد/بوربوينت، ملفات HTML، ومواقع TAR الكاملة — مع تتبع ذكي وتلقائي لعلامة الطالب.</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#c62828] px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:brightness-110 ${examUploadingHtml ? 'opacity-60 pointer-events-none' : ''}`}>
+                    {examUploadingHtml ? <RefreshCw size={13} className="animate-spin" /> : <FileText size={13} />} ارفع مستند (PDF / بوربوينت / وورد)
+                    <input type="file" accept=".pdf,.pptx,.ppt,.docx,.doc,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword" className="hidden" onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      const target = e.target;
+                      if (!f || examUploadingHtml) return;
+                      setExamUploadingHtml(true);
+                      uploadFileToCloud(f, '/ard-al-lughah/documents')
+                        .then((res) => {
+                          if (res?.url) {
+                            setExamForm((ef: any) => ({ ...ef, htmlFileUrl: res.url, documentUrl: res.url, documentName: f.name, htmlContent: '', examKind: 'document' }));
+                            setExamBundleInfo(null);
+                            flash(`تم رفع مستند الاختبار «${f.name}» بنجاح ✓`);
+                          }
+                        })
+                        .catch((err: Error) => flash(err?.message || 'تعذر رفع المستند'))
+                        .finally(() => { setExamUploadingHtml(false); target.value = ''; });
+                    }} />
+                  </label>
+                  <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-secondary px-3 py-1.5 text-xs font-bold text-primary hover:bg-accent/40 ${examUploadingHtml ? 'opacity-60 pointer-events-none' : ''}`}>
+                    {examUploadingHtml ? <RefreshCw size={13} className="animate-spin" /> : <Upload size={13} />} {examUploadingHtml ? 'جارٍ الرفع...' : 'ارفع ملف HTML'}
+                    <input type="file" accept=".html,.htm,text/html" className="hidden" onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      const target = e.target;
+                      if (!f || examUploadingHtml) return;
+                      setExamUploadingHtml(true);
+                      readTextFile(f)
+                        .then(async (text) => {
+                          const kb = htmlKb(text);
+                          try {
+                            const encoded = 'ARDB64\n' + btoa(unescape(encodeURIComponent(text)));
+                            const txt = new File([encoded], f.name.replace(/\.html?$/i, '') + '.txt', { type: 'text/plain' });
+                            const res = await uploadFileToCloud(txt, '/ard-al-lughah/html');
+                            if (res?.url) {
+                              setExamForm((ef: any) => ({ ...ef, htmlFileUrl: res.url, documentUrl: '', documentName: f.name, htmlContent: '', examKind: 'html' }));
+                              setExamBundleInfo(null);
+                              flash(`تم رفع اختبار HTML (${kb} ك.ب) بنجاح ✓`);
+                              return;
+                            }
+                          } catch {
+                            /* fallback to inline htmlContent below */
+                          }
+                          setExamForm((ef: any) => ({ ...ef, htmlFileUrl: '', documentUrl: '', documentName: f.name, htmlContent: text, examKind: 'html' }));
+                          setExamBundleInfo(null);
+                          flash(`تم تحميل اختبار HTML (${kb} ك.ب) بنجاح ✓`);
+                        })
+                        .catch((err: Error) => flash(err?.message || 'تعذر قراءة ملف HTML'))
+                        .finally(() => { setExamUploadingHtml(false); target.value = ''; });
+                    }} />
+                  </label>
+                  <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-gradient-to-l from-[#6a1b9a] to-[#8a508f] px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:brightness-110 ${examUploadingBundle !== false || examUploadingHtml ? 'opacity-60 pointer-events-none' : ''}`}>
+                    {examUploadingBundle !== false ? <RefreshCw size={13} className="animate-spin" /> : <Package size={13} />} {examUploadingBundle !== false ? (examBundleStage || `جارٍ الرفع ${examUploadingBundle}%...`) : '📦 ارفع موقعاً (TAR مفضّل)'}
+                    <input type="file" accept=".tar,.tar.gz,.tgz,.zip,application/x-tar,application/zip" className="hidden" onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      const target = e.target;
+                      if (!f || examUploadingBundle !== false || examUploadingHtml) return;
+                      if (!isArchiveFileName(f.name)) {
+                        flash('اختر ملفاً بصيغة TAR أو TAR.GZ (الأفضل) أو ZIP');
+                        target.value = '';
+                        return;
+                      }
+                      (async () => {
+                        setExamUploadingBundle(0);
+                        setExamBundleStage('فك الضغط وفحص الأرشيف');
+                        try {
+                          const buf = await f.arrayBuffer();
+                          const raw = await extractRawArchive(buf, f.name);
+                          const prep = classifyAndPrepare(raw.files, raw.warnings);
+                          if (prep.kind === 'site') {
+                            const entry = findSiteEntry(prep.files);
+                            setExamBundleInfo({ mode: 'site', name: f.name, sizeKB: Math.round(f.size / 1024), files: prep.files.size, entry });
+                            setExamBundleStage('رفع الموقع الجاهز مباشرة');
+                            const res = await uploadBundleDirect(f, '/ard-al-lughah/bundles', (p) => setExamUploadingBundle(p), (file) => uploadFileToCloud(file, '/ard-al-lughah/bundles'));
+                            setExamForm((ef: any) => ({ ...ef, htmlFileUrl: res.url, documentUrl: '', documentName: f.name, htmlContent: '', examKind: 'bundle' }));
+                            flash(`تم رفع موقع الاختبار ✓ (${prep.files.size} ملفات · الدخول: ${entry})`);
+                          } else {
+                            setExamBundleInfo({ mode: 'source', name: f.name, sizeKB: Math.round(f.size / 1024), files: prep.files.size, entry: prep.entry });
+                            setExamBundleStage('تحميل محرك البناء');
+                            await ensureSourceEngine({ wasmURL: ESBUILD_WASM_CDN }, { worker: true });
+                            setExamBundleStage('بناء المشروع داخل المتصفح');
+                            const built = await buildSourceBundle(prep, (m) => setExamBundleStage(m));
+                            setExamBundleStage('ضغط الناتج ورفعه');
+                            const packed = await packSourceContainer(built);
+                            const blob = new Blob([new Uint8Array(packed.bytes)], { type: 'application/octet-stream' });
+                            const sourceFile = new File([blob], `${f.name.replace(/\.(tar\.gz|tgz|tar|zip)$/i, '')}.ard-source.gz`, { type: 'application/octet-stream' });
+                            const res = await uploadBundleDirect(sourceFile, '/ard-al-lughah/bundles', (p) => setExamUploadingBundle(p), (file) => uploadFileToCloud(file, '/ard-al-lughah/bundles'));
+                            setExamForm((ef: any) => ({ ...ef, htmlFileUrl: res.url, documentUrl: '', documentName: f.name, htmlContent: '', examKind: 'bundle' }));
+                            flash(`تم بناء ورفع موقع الاختبار التفاعلي ✓ (${Math.round(packed.bytes.length / 1024)} ك.ب)`);
+                          }
+                        } catch (err: any) {
+                          flash(err?.message || 'تعذر رفع الموقع');
+                        } finally {
+                          setExamUploadingBundle(false);
+                          setExamBundleStage('');
+                          target.value = '';
+                        }
+                      })();
+                    }} />
+                  </label>
+                </div>
+              </div>
+              {/* مسار ملف محلي من المشروع أو لصق كود HTML مباشرة (يعمل بدون تخزين سحابي) */}
+              <div className="mt-3 grid gap-3 rounded-2xl border border-dashed border-primary/30 bg-background/80 p-3.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold text-primary">📁 مسار ملف محلي من المشروع (بدون سحابة)</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={examForm.htmlFileUrl || examForm.documentUrl || ''}
+                    onChange={(e) => {
+                      const val = e.target.value.trim();
+                      const low = val.toLowerCase();
+                      const nextKind = !val
+                        ? (examForm.htmlContent ? 'html' : 'quiz')
+                        : /\.(pdf|pptx?|docx?)(\?|$)/i.test(low)
+                          ? 'document'
+                          : /\.(tar|tar\.gz|tgz|zip)(\?|$)/i.test(low)
+                            ? 'bundle'
+                            : 'html';
+                      setExamForm((ef: any) => ({
+                        ...ef,
+                        htmlFileUrl: val,
+                        documentUrl: nextKind === 'document' ? val : '',
+                        documentName: val ? val.split('/').pop() || val : '',
+                        htmlContent: val ? '' : ef.htmlContent,
+                        examKind: nextKind,
+                      }));
+                      setExamBundleInfo(null);
+                    }}
+                    placeholder="/exams/my-exam.html"
+                    className={`${inputCls} font-mono text-xs`}
+                    data-testid="input-exam-local-path"
+                  />
+                  <p className="mt-1 text-[10px] text-muted-foreground">
+                    ضع ملف الـ HTML أو TAR داخل <code className="rounded bg-secondary px-1">artifacts/ard-al-lughah/public/</code> واكتب مساره هنا مثل <code className="rounded bg-secondary px-1">/exams/test.html</code>
+                  </p>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold text-primary">📝 أو الصق كود HTML مباشرة (يُحفظ محلياً)</label>
+                  <textarea
+                    dir="ltr"
+                    rows={2}
+                    value={examForm.htmlContent || ''}
+                    onChange={(e) => {
+                      const code = e.target.value;
+                      setExamForm((ef: any) => ({
+                        ...ef,
+                        htmlContent: code,
+                        htmlFileUrl: code.trim() ? '' : ef.htmlFileUrl,
+                        documentUrl: code.trim() ? '' : ef.documentUrl,
+                        examKind: code.trim() ? 'html' : (ef.htmlFileUrl ? ef.examKind : 'quiz'),
+                      }));
+                    }}
+                    placeholder="<!DOCTYPE html><html>...</html>"
+                    className={`${inputCls} resize-none font-mono text-[11px]`}
+                    data-testid="input-exam-html-code"
+                  />
+                </div>
+              </div>
+
+              {(examForm.htmlFileUrl || examForm.htmlContent || examForm.documentUrl) && (
+                <div className="mt-3 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-green-500/30 bg-green-500/10 px-4 py-3 text-xs font-bold text-green-900">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 size={16} className="text-green-700" />
+                      <span>
+                        {examForm.examKind === 'document' ? 'مستند مرفق' : examForm.examKind === 'bundle' ? 'موقع اختبار TAR تفاعلي' : 'ملف HTML تفاعلي'}
+                        {examForm.documentName ? `: ${examForm.documentName}` : ''}
+                        {examBundleInfo ? ` (${examBundleInfo.files} ملفات · ${examBundleInfo.sizeKB} ك.ب)` : ''}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExamForm((ef: any) => ({ ...ef, htmlFileUrl: '', documentUrl: '', documentName: '', htmlContent: '', examKind: 'quiz' }));
+                        setExamBundleInfo(null);
+                      }}
+                      className="rounded-lg bg-destructive/15 px-2.5 py-1 text-[11px] font-extrabold text-destructive hover:bg-destructive/25"
+                    >
+                      إزالة المرفق
+                    </button>
+                  </div>
+                  {(examForm.htmlContent || examForm.htmlFileUrl || examForm.documentUrl) ? (
+                    <HtmlPreviewFrame content={examForm.htmlContent} fileUrl={examForm.htmlFileUrl || examForm.documentUrl} />
+                  ) : null}
+                </div>
+              )}
+            </div>
+            {/* لوحة التوليد بالذكاء الاصطناعي — تُخفى تلقائياً عند إرفاق HTML / TAR / مستند */}
+            {!(examForm.htmlFileUrl || examForm.htmlContent || examForm.documentUrl) && (
             <div className="overflow-hidden rounded-3xl border-2 border-dashed border-accent/60 bg-gradient-to-b from-accent/15 via-card to-card">
               <div className="flex items-center gap-3 p-4">
                 <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#6a1b9a] to-[#d7b65e] text-white shadow-lg animate-float-slow"><Sparkles size={20} /></span>
@@ -10778,8 +11260,10 @@ function CurriculumManagerPage({ onlyTab, hero }: {
                 ) : null}
               </div>
             </div>
+            )}
             {gradeSplit ? <SectionField value={examForm.section || 'الجميع'} onChange={(v) => setExamForm({ ...examForm, section: v })} /> : <p className="text-xs text-muted-foreground">هذا الصف غير مقسّم — الاختبار سيظهر للجميع.</p>}
               <SchoolTargetField grade={grade} value={examForm.school || ''} onChange={(v) => setExamForm({ ...examForm, school: v })} />
+            {!(examForm.htmlFileUrl || examForm.htmlContent || examForm.documentUrl) && (
             <div className="rounded-3xl border border-border bg-background/50 p-5">
               <div className="mb-4 flex items-center justify-between">
                 <p className="flex items-center gap-2 text-sm font-extrabold text-primary"><HelpCircle size={16} /> الأسئلة اليدوية ({examQuestions.length})</p>
@@ -10806,9 +11290,10 @@ function CurriculumManagerPage({ onlyTab, hero }: {
                 ))}
               </div>
             </div>
+            )}
             <div className="flex items-center justify-end gap-3 pt-2">
               <Button onClick={() => setExamModal(false)} variant="ghost">إلغاء</Button>
-              <Button type="submit" disabled={savingExam} variant="primary" data-testid="button-save-exam">{savingExam ? 'جارٍ الإنشاء...' : 'إنشاء الاختبار'}</Button>
+              <Button type="submit" disabled={savingExam} variant="primary" data-testid="button-save-exam">{savingExam ? 'جارٍ الحفظ...' : examForm.id ? 'حفظ التعديلات' : 'إنشاء الاختبار'}</Button>
             </div>
           </form>
         </Modal>
@@ -10824,39 +11309,82 @@ function CurriculumManagerPage({ onlyTab, hero }: {
         />
       )}
 
-      {/* ---------- إدارة أسئلة اختبار موجود ---------- */}
+      {/* ---------- عرض تفاصيل الاختبار (معاينة HTML/TAR/مستند + إدارة الأسئلة) ---------- */}
       {examDetail && (
-        <Modal title={examDetail.title} eyebrow={`إدارة الأسئلة · ${examDetail.questions} أسئلة`} onClose={() => setExamDetail(null)} maxWidth="max-w-3xl">
-          <div className="space-y-3">
-            {examDetailQuestions.map((q, qi) => (
-              <div key={q.id} className="rounded-2xl border border-border p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-bold text-primary">{qi + 1}. {q.question}</p>
-                  <button type="button" onClick={() => deleteQuestion(q.id)} className="rounded-lg p-1.5 text-destructive hover:bg-destructive/10"><Trash2 size={15} /></button>
-                </div>
-                <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
-                  {q.options.map((opt: string, oi: number) => (
-                    <span key={oi} className={`rounded-lg px-3 py-1.5 text-xs ${oi === q.correctAnswer ? 'bg-green-500/15 font-bold text-green-800' : 'bg-secondary/50 text-muted-foreground'}`}>{oi === q.correctAnswer ? '✓ ' : ''}{opt}</span>
+        <Modal
+          title={examDetail.title}
+          eyebrow={(examDetail.htmlFileUrl || examDetail.htmlContent || examDetail.documentUrl)
+            ? `${examDetail.examKind === 'document' ? 'مستند اختبار' : examDetail.examKind === 'bundle' ? 'موقع اختبار TAR' : 'اختبار HTML تفاعلي'} · ${examDetail.duration || '20 دقيقة'}`
+            : `إدارة الأسئلة · ${examDetail.questions} أسئلة`}
+          onClose={() => setExamDetail(null)}
+          maxWidth="max-w-4xl"
+        >
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-secondary/40 p-3.5 text-xs font-bold text-primary">
+            <div className="flex flex-wrap items-center gap-2">
+              {examDetail.unitTitle ? <span className="rounded-lg bg-card px-2.5 py-1 shadow-xs">📚 {examDetail.unitTitle}</span> : null}
+              {examDetail.lessonTitle ? <span className="rounded-lg bg-card px-2.5 py-1 shadow-xs">📖 {examDetail.lessonTitle}</span> : null}
+              <span className="rounded-lg bg-card px-2.5 py-1 shadow-xs">⏱ {examDetail.duration || '20 دقيقة'}</span>
+              <span className={`rounded-lg px-2.5 py-1 ${examDetail.allowRetake ? 'bg-green-500/15 text-green-800' : 'bg-amber-500/15 text-amber-900'}`}>
+                {examDetail.allowRetake ? '🔓 يسمح بالإعادة' : '🔒 محاولة واحدة'}
+              </span>
+            </div>
+            <Button
+              type="button"
+              variant="soft"
+              className="px-3 py-1.5 text-xs"
+              onClick={() => {
+                const target = examDetail;
+                setExamDetail(null);
+                openExamEdit(target);
+              }}
+            >
+              <Pencil size={13} /> تعديل الاختبار
+            </Button>
+          </div>
+
+          {examDetail.description ? (
+            <p className="mb-4 rounded-2xl bg-card p-3.5 text-sm leading-7 text-muted-foreground border border-border">{examDetail.description}</p>
+          ) : null}
+
+          {(examDetail.htmlContent || examDetail.htmlFileUrl || examDetail.documentUrl) ? (
+            <div className="mb-2">
+              <p className="mb-2 text-xs font-extrabold text-primary">👁 معاينة محتوى الاختبار المرفق:</p>
+              <HtmlPreviewFrame content={examDetail.htmlContent} fileUrl={examDetail.htmlFileUrl || examDetail.documentUrl} />
+            </div>
+          ) : (
+            <>
+              <div className="space-y-3">
+                {examDetailQuestions.map((q, qi) => (
+                  <div key={q.id} className="rounded-2xl border border-border p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-sm font-bold text-primary">{qi + 1}. {q.question}</p>
+                      <button type="button" onClick={() => deleteQuestion(q.id)} className="rounded-lg p-1.5 text-destructive hover:bg-destructive/10"><Trash2 size={15} /></button>
+                    </div>
+                    <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                      {q.options.map((opt: string, oi: number) => (
+                        <span key={oi} className={`rounded-lg px-3 py-1.5 text-xs ${oi === q.correctAnswer ? 'bg-green-500/15 font-bold text-green-800' : 'bg-secondary/50 text-muted-foreground'}`}>{oi === q.correctAnswer ? '✓ ' : ''}{opt}</span>
+                      ))}
+                    </div>
+                    {q.explanation ? <p className="mt-2 text-xs text-muted-foreground">الشرح: {q.explanation}</p> : null}
+                  </div>
+                ))}
+              </div>
+              <form onSubmit={addQuestionToExam} className="mt-5 rounded-2xl border border-accent/40 bg-accent/10 p-4">
+                <p className="mb-3 text-sm font-bold text-primary">إضافة سؤال جديد للاختبار</p>
+                <textarea value={newQ.question} onChange={(e) => setNewQ({ ...newQ, question: e.target.value })} rows={2} placeholder="نص السؤال..." className={`${inputCls} resize-none`} />
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {newQ.options.map((opt, oi) => (
+                    <label key={oi} className={`flex items-center gap-2 rounded-xl border bg-card p-2.5 text-xs ${newQ.correctAnswer === oi ? 'border-green-600' : 'border-border'}`}>
+                      <input type="radio" name="new-correct" checked={newQ.correctAnswer === oi} onChange={() => setNewQ({ ...newQ, correctAnswer: oi })} className="accent-green-700" title="الإجابة الصحيحة" />
+                      <input value={opt} onChange={(e) => setNewQ({ ...newQ, options: newQ.options.map((o, k) => k === oi ? e.target.value : o) })} placeholder={`الخيار ${oi + 1}`} className="w-full bg-transparent text-sm outline-none" />
+                    </label>
                   ))}
                 </div>
-                {q.explanation ? <p className="mt-2 text-xs text-muted-foreground">الشرح: {q.explanation}</p> : null}
-              </div>
-            ))}
-          </div>
-          <form onSubmit={addQuestionToExam} className="mt-5 rounded-2xl border border-accent/40 bg-accent/10 p-4">
-            <p className="mb-3 text-sm font-bold text-primary">إضافة سؤال جديد للاختبار</p>
-            <textarea value={newQ.question} onChange={(e) => setNewQ({ ...newQ, question: e.target.value })} rows={2} placeholder="نص السؤال..." className={`${inputCls} resize-none`} />
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              {newQ.options.map((opt, oi) => (
-                <label key={oi} className={`flex items-center gap-2 rounded-xl border bg-card p-2.5 text-xs ${newQ.correctAnswer === oi ? 'border-green-600' : 'border-border'}`}>
-                  <input type="radio" name="new-correct" checked={newQ.correctAnswer === oi} onChange={() => setNewQ({ ...newQ, correctAnswer: oi })} className="accent-green-700" title="الإجابة الصحيحة" />
-                  <input value={opt} onChange={(e) => setNewQ({ ...newQ, options: newQ.options.map((o, k) => k === oi ? e.target.value : o) })} placeholder={`الخيار ${oi + 1}`} className="w-full bg-transparent text-sm outline-none" />
-                </label>
-              ))}
-            </div>
-            <input value={newQ.explanation} onChange={(e) => setNewQ({ ...newQ, explanation: e.target.value })} placeholder="شرح الإجابة (اختياري)" className={`${inputCls} mt-2 text-xs`} />
-            <Button type="submit" variant="primary" className="mt-3 px-5 py-2 text-xs"><Plus size={14} /> إضافة السؤال للاختبار</Button>
-          </form>
+                <input value={newQ.explanation} onChange={(e) => setNewQ({ ...newQ, explanation: e.target.value })} placeholder="شرح الإجابة (اختياري)" className={`${inputCls} mt-2 text-xs`} />
+                <Button type="submit" variant="primary" className="mt-3 px-5 py-2 text-xs"><Plus size={14} /> إضافة السؤال للاختبار</Button>
+              </form>
+            </>
+          )}
         </Modal>
       )}
 
@@ -11060,7 +11588,6 @@ function CurriculumManagerPage({ onlyTab, hero }: {
 
 function StudentDashboardNew() {
   const query = useGetStudentDashboard();
-  const announcementsQuery = useListAnnouncements();
   const assessmentsQuery = useListAssessments();
   const [gradeNotes, setGradeNotes] = useState<any[] | null>(null);
   const [nbPending, setNbPending] = useState<number | null>(null);
@@ -11075,7 +11602,7 @@ function StudentDashboardNew() {
     const params = new URLSearchParams({ grade: dashGrade });
     if (dashId) params.set('student_id', dashId);
     jsonFetch(`/api/curriculum/announcements?${params.toString()}`)
-      .then((d) => { if (Array.isArray(d) && d.length) setGradeNotes(d); })
+      .then((d) => { if (Array.isArray(d)) setGradeNotes(d); })
       .catch(() => undefined);
     if (dashId) {
       jsonFetch(`/api/curriculum/notebooks?grade=${encodeURIComponent(dashGrade)}&student_id=${dashId}`)
@@ -11085,11 +11612,164 @@ function StudentDashboardNew() {
     }
   }, [dashGrade, dashId]);
 
+  const data = query.data ? { ...query.data, announcements: gradeNotes ?? [] } : undefined;
+  const student = data?.student;
+  const dashOverview = useGetPlatformOverview();
+  const dashTerm = (dashOverview.data as any)?.semester || 'الفصل الأول';
+  const activeExamsCount = (assessmentsQuery.data ?? []).filter((e: any) => !itemExpired(e)).length;
+
+  return (
+    <Shell mode="student">
+      {query.isLoading ? (
+        <StateNotice type="loading" />
+      ) : query.isError ? (
+        <StateNotice type="error" onRetry={() => query.refetch()} />
+      ) : !data || !student ? (
+        <StateNotice type="empty" />
+      ) : (
+        <NewStudentDashboard
+          studentName={student.name}
+          grade={student.grade || 'الصف العاشر'}
+          semester={dashTerm}
+          progress={data.progress ?? 0}
+          completedLessons={data.completedLessons ?? 0}
+          book={student.book ?? null}
+          courses={data.nextUp ?? []}
+          announcements={data.announcements ?? []}
+          pendingNotebooksCount={nbPending ?? 0}
+          activeExamsCount={activeExamsCount}
+        />
+      )}
+    </Shell>
+  );
+}
+
+function StudentCardVerificationPage() {
+  const [studentCode, setStudentCode] = useState('');
+  const [error, setError] = useState('');
+  const [token, setToken] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const scanTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scanTimerRef.current) window.clearTimeout(scanTimerRef.current);
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
+
+  const stopCamera = () => {
+    if (scanTimerRef.current) window.clearTimeout(scanTimerRef.current);
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    setScanning(false);
+  };
+
+  const readStudentCode = (value = token) => {
+    const cleanCode = value.trim().toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9-]{2,31}$/.test(cleanCode)) {
+      setError('أدخل رقم طالب صحيحاً مثل AL-2DF263.');
+      return;
+    }
+    stopCamera();
+    setError('');
+    setStudentCode(cleanCode);
+    setToken(cleanCode);
+  };
+
+  const startCamera = async () => {
+    const Detector = (window as any).BarcodeDetector;
+    if (!Detector) { setError('المسح بالكاميرا غير مدعوم في هذا المتصفح؛ أدخل الرمز المشفّر يدوياً.'); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { setError('تعذر فتح الكاميرا؛ استخدم إدخال الرمز يدوياً.'); return; }
+    try {
+      setError('');
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
+      streamRef.current = stream;
+      setScanning(true);
+      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+      if (!videoRef.current) throw new Error('تعذر تجهيز الكاميرا');
+      videoRef.current.srcObject = stream;
+      await videoRef.current.play();
+      const detector = new Detector({ formats: ['qr_code'] });
+      const scan = async () => {
+        if (!videoRef.current || !streamRef.current) return;
+        try {
+          const hits = await detector.detect(videoRef.current);
+          const rawValue = hits?.[0]?.rawValue;
+          if (rawValue) {
+            setToken(rawValue);
+            readStudentCode(rawValue);
+            return;
+          }
+          scanTimerRef.current = window.setTimeout(scan, 220);
+        } catch {
+          stopCamera();
+          setError('تعذر قراءة الرمز؛ حاول تقريب البطاقة أو أدخل الرمز يدوياً.');
+        }
+      };
+      void scan();
+    } catch (e: any) {
+      stopCamera();
+      setError(e?.message || 'تعذر تشغيل الكاميرا');
+    }
+  };
+
+  return (
+    <Shell mode="student">
+      <div className="student-card-verify-page" dir="rtl">
+        <section className="student-card-verify">
+          <div className={`student-card-verify__seal ${studentCode ? 'is-verified' : ''}`}>
+            {studentCode ? <CheckCircle2 size={30} /> : <QrCode size={30} />}
+          </div>
+          <p className="student-card-verify__brand">أرض اللغة · قارئ كود الطالب</p>
+          <h1>{studentCode ? 'كود الطالب' : 'امسح رمز الطالب'}</h1>
+          {!studentCode && (
+            <>
+              <video ref={videoRef} className={`student-card-verify__video ${scanning ? 'is-open' : ''}`} muted playsInline />
+              <div className="student-card-verify__actions">
+                {scanning ? (
+                  <button type="button" onClick={stopCamera} className="btn gh">إيقاف الكاميرا</button>
+                ) : (
+                  <button type="button" onClick={() => void startCamera()} className="btn">افتح الكاميرا لمسح الرمز</button>
+                )}
+              </div>
+              <form className="student-card-verify__form" onSubmit={(e) => { e.preventDefault(); void verifyToken(); }}>
+                <label htmlFor="student-card-token">أو أدخل رقم الطالب</label>
+                <input id="student-card-token" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" dir="ltr" placeholder="AL-2DF263" />
+                <button type="submit" className="btn sm">عرض الرقم</button>
+              </form>
+              {error && <p className="student-card-verify__error" role="alert">{error}</p>}
+            </>
+          )}
+          {studentCode && (
+            <div className="student-card-verify__details">
+              <div><small>كود الطالب</small><b dir="ltr">{studentCode}</b></div>
+              <button type="button" className="btn sm" onClick={() => { setStudentCode(''); setToken(''); }}>مسح كود آخر</button>
+            </div>
+          )}
+        </section>
+      </div>
+    </Shell>
+  );
+}
+
+function _unusedStudentDashLegacy() {
+  const query = useGetStudentDashboard();
+  const announcementsQuery = useListAnnouncements();
+  const assessmentsQuery = useListAssessments();
+  const [gradeNotes, setGradeNotes] = useState<any[] | null>(null);
+  const [nbPending, setNbPending] = useState<number | null>(null);
   const data = query.data ? { ...query.data, announcements: gradeNotes || (query.data.announcements?.length ? query.data.announcements : announcementsQuery.data ?? []) } : undefined;
   const student = data?.student;
   const firstName = student?.name ? student.name.split(' ')[0] : 'بطلنا';
   const dashOverview = useGetPlatformOverview();
   const dashTerm = (dashOverview.data as any)?.semester || 'الفصل الأول';
+  const dashGrade = query.data?.student?.grade;
+  const dashGender = query.data?.student?.gender;
+  const dashSplitMap = useSplitMap();
+  const dashSplit = dashSplitMap[dashGrade || ''] === true;
 
   return (
     <Shell mode="student">
@@ -11188,28 +11868,283 @@ function KpiGradient({ label, value, icon: Icon, from, to, testId }: { label: st
   );
 }
 
+function StudentFull360Modal({ studentId, onClose }: { studentId: string; onClose: () => void }) {
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<'overview' | 'lessons' | 'exams' | 'tasks' | 'attendance'>('overview');
+
+  useEffect(() => {
+    let live = true;
+    setLoading(true);
+    jsonFetch(`/api/teacher/report/student/${encodeURIComponent(studentId)}`)
+      .then((d) => { if (live) setData(d); })
+      .catch(() => { if (live) setData(null); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [studentId]);
+
+  const st = data?.student;
+  const portal = data?.portal || {};
+  const lessons = data?.lessons || { items: [], completed: 0, total: 0 };
+  const exams = data?.exams || { items: [], taken: 0, total: 0, avg: 0 };
+  const hw = data?.homework || { items: [], done: 0, total: 0, percent: 0 };
+  const nb = data?.notebook || { items: [], done: 0, total: 0, percent: 0 };
+  const attendanceDays = Array.isArray(data?.attendanceDays) ? data.attendanceDays : [];
+  const activityLog = Array.isArray(data?.activityLog) ? data.activityLog : [];
+  const focusSessions = Array.isArray(data?.focus?.sessions) ? data.focus.sessions : [];
+
+  return (
+    <Modal title={st?.name || 'ملف الطالب الشامل (360°)'} eyebrow={st ? `${st.grade} · ${st.school} · ${st.curriculum || 'المنهج الفلسطيني'}` : 'جاري التحميل...'} onClose={onClose} maxWidth="max-w-5xl">
+      {loading ? <StateNotice type="loading" /> : !data ? <StateNotice type="error" /> : (
+        <div className="space-y-5" dir="rtl">
+          {/* بطاقة الهوية والإنجاز الكاملة */}
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-l from-[#0d2926] via-[#17413f] to-[#0E7490] p-5 text-white shadow-lg">
+            <div className="flex flex-wrap items-center gap-4">
+              <Avatar name={st.name} src={st.avatarUrl} size="lg" />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-display text-xl font-extrabold">{st.name}</h3>
+                  <span className="rounded-full bg-white/15 px-3 py-0.5 text-xs font-extrabold text-[#fde68a]">
+                    {st.curriculum || 'المنهج الفلسطيني'}
+                  </span>
+                  <span className="rounded-full bg-accent px-3 py-0.5 text-xs font-extrabold text-[#3a2c07]">
+                    المستوى العام: {data.overall?.percent ?? 0}%
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-white/80">
+                  {st.grade} {st.section ? `· قسم ${st.section}` : ''} · {st.school} {st.email ? `· ${st.email}` : ''} {st.phone ? `· 📱 ${st.phone}` : ''}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2 text-xs font-bold">
+                  <span className="rounded-xl bg-white/15 px-3 py-1.5">⚡ {portal.xp ?? 0} نقطة XP</span>
+                  <span className="rounded-xl bg-white/15 px-3 py-1.5">🔥 سلسلة {portal.streak ?? 0} يوم (الأطول {portal.longestStreak ?? 0})</span>
+                  <span className="rounded-xl bg-white/15 px-3 py-1.5">⏱ تواجد اليوم: {portal.todayMinutes ?? 0} / {portal.dailyGoalMinutes || '—'} د</span>
+                  <span className="rounded-xl bg-white/15 px-3 py-1.5">📅 أيام التواجد: {portal.activeDaysCount ?? 0} يوم ({portal.totalSiteMinutes ?? 0} د)</span>
+                  <span className="rounded-xl bg-white/15 px-3 py-1.5">🏅 الأوسمة: {(portal.earnedBadges || []).length}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* تبويبات الملف الشامل */}
+          <div className="flex flex-wrap gap-2 rounded-2xl border border-border bg-card p-1.5">
+            {[
+              { id: 'overview', label: '📊 نظرة شاملة' },
+              { id: 'lessons', label: `📖 الدروس (${lessons.completed}/${lessons.total})` },
+              { id: 'exams', label: `🎯 الاختبارات (${exams.taken}/${exams.total})` },
+              { id: 'tasks', label: `📝 الواجبات والدفتر (${hw.done + nb.done}/${hw.total + nb.total})` },
+              { id: 'attendance', label: `⏱ التواجد والإنجازات (${attendanceDays.length} يوم)` },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id as any)}
+                className={`rounded-xl px-3.5 py-2 text-xs font-extrabold transition-all ${tab === t.id ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-primary'}`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {tab === 'overview' && (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-2xl border border-border bg-card p-4">
+                <p className="text-xs font-bold text-muted-foreground">الدروس المنجزة</p>
+                <p className="mt-1 font-display text-2xl font-extrabold text-primary">{lessons.completed} / {lessons.total}</p>
+              </div>
+              <div className="rounded-2xl border border-border bg-card p-4">
+                <p className="text-xs font-bold text-muted-foreground">متوسط الاختبارات</p>
+                <p className="mt-1 font-display text-2xl font-extrabold text-[#0d47a1]">{exams.avg ?? 0}%</p>
+                <p className="text-[11px] text-muted-foreground">قدّم {exams.taken} من {exams.total}</p>
+              </div>
+              <div className="rounded-2xl border border-border bg-card p-4">
+                <p className="text-xs font-bold text-muted-foreground">الواجبات المنجزة</p>
+                <p className="mt-1 font-display text-2xl font-extrabold text-[#2f7772]">{hw.done} / {hw.total}</p>
+                <p className="text-[11px] text-muted-foreground">النسبة: {hw.percent ?? 0}%</p>
+              </div>
+              <div className="rounded-2xl border border-border bg-card p-4">
+                <p className="text-xs font-bold text-muted-foreground">الدفتر والتركيز</p>
+                <p className="mt-1 font-display text-2xl font-extrabold text-[#b7791f]">{nb.done} / {nb.total}</p>
+                <p className="text-[11px] text-muted-foreground">جلسات التركيز: {data.focus?.completedSessions ?? 0} ({data.focus?.totalMinutes ?? 0} د)</p>
+              </div>
+              {data.missing?.count > 0 && (
+                <div className="sm:col-span-2 lg:col-span-4 rounded-2xl border border-destructive/30 bg-destructive/8 p-4">
+                  <p className="text-xs font-extrabold text-destructive">⚠ مهام لم يُنجزها الطالب بعد ({data.missing.count}):</p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {(data.missing.exams || []).map((x: any) => <span key={x.id} className="rounded-lg bg-card px-2.5 py-1 text-[11px] font-bold text-destructive">اختبار: {x.title}</span>)}
+                    {(data.missing.homework || []).map((x: any) => <span key={x.id} className="rounded-lg bg-card px-2.5 py-1 text-[11px] font-bold text-destructive">واجب: {x.title}</span>)}
+                    {(data.missing.notebook || []).map((x: any) => <span key={x.id} className="rounded-lg bg-card px-2.5 py-1 text-[11px] font-bold text-destructive">دفتر: {x.title}</span>)}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'lessons' && (
+            <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+              {!lessons.items.length ? <StateNotice type="empty" /> : lessons.items.map((l: any) => (
+                <div key={l.lessonId} className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3.5">
+                  <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl text-xs font-extrabold ${l.completed ? 'bg-green-500/15 text-green-800' : 'bg-secondary text-primary'}`}>
+                    {l.completed ? '✓' : `${l.progress}%`}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold text-primary">{l.title}</p>
+                    <p className="text-[11px] text-muted-foreground">{l.completedAt ? `أُنجز في ${String(l.completedAt).slice(0, 10)}` : 'قيد التقدم'}</p>
+                  </div>
+                  <div className="w-24">
+                    <div className="h-2 overflow-hidden rounded-full bg-secondary"><div className="h-full bg-primary" style={{ width: `${l.progress}%` }} /></div>
+                  </div>
+                  <span className="text-xs font-extrabold tabular-nums text-primary">{l.progress}%</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {tab === 'exams' && (
+            <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+              {!exams.items.length ? <StateNotice type="empty" /> : exams.items.map((ex: any) => (
+                <div key={ex.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3.5">
+                  <div>
+                    <p className="text-sm font-bold text-primary">{ex.title}</p>
+                    <p className="text-[11px] text-muted-foreground">{ex.unitTitle || ''} {ex.completedAt ? `· ${String(ex.completedAt).slice(0, 10)}` : ''}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`rounded-xl px-3 py-1 text-xs font-extrabold ${ex.taken ? (ex.score >= 70 ? 'bg-green-500/15 text-green-800' : 'bg-amber-500/15 text-amber-900') : 'bg-destructive/10 text-destructive'}`}>
+                      {ex.taken ? `${ex.score}%` : 'لم يقدّم'}
+                    </span>
+                    <span className="rounded-lg bg-secondary px-2.5 py-1 text-[11px] font-bold text-muted-foreground">{ex.status}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {tab === 'tasks' && (
+            <div className="grid gap-4 md:grid-cols-2 max-h-96 overflow-y-auto pr-1">
+              <div className="space-y-2">
+                <p className="text-xs font-extrabold text-primary">📋 الواجبات ({hw.done}/{hw.total})</p>
+                {!hw.items.length ? <StateNotice type="empty" /> : hw.items.map((h: any) => (
+                  <div key={h.id} className="rounded-2xl border border-border bg-card p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-bold text-primary">{h.title}</p>
+                      <span className={`rounded-lg px-2 py-0.5 text-[11px] font-extrabold ${h.submitted ? 'bg-green-500/15 text-green-800' : 'bg-destructive/10 text-destructive'}`}>
+                        {h.submitted ? (h.score !== null ? `${h.score}/${h.maxPoints}` : h.status) : 'لم يُسلَّم'}
+                      </span>
+                    </div>
+                    {h.feedback ? <p className="mt-1 text-[11px] text-muted-foreground">💬 {h.feedback}</p> : null}
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-2">
+                <p className="text-xs font-extrabold text-primary">📓 مهام الدفتر ({nb.done}/{nb.total})</p>
+                {!nb.items.length ? <StateNotice type="empty" /> : nb.items.map((n: any) => (
+                  <div key={n.id} className="rounded-2xl border border-border bg-card p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-bold text-primary">{n.title}</p>
+                      <span className={`rounded-lg px-2 py-0.5 text-[11px] font-extrabold ${n.submitted ? 'bg-green-500/15 text-green-800' : 'bg-destructive/10 text-destructive'}`}>
+                        {n.submitted ? (n.score !== null ? `${n.score}/${n.maxPoints}` : n.status) : 'لم يُسلَّم'}
+                      </span>
+                    </div>
+                    {n.feedback ? <p className="mt-1 text-[11px] text-muted-foreground">💬 {n.feedback}</p> : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === 'attendance' && (
+            <div className="grid gap-4 md:grid-cols-2 max-h-96 overflow-y-auto pr-1">
+              <div className="space-y-2">
+                <p className="text-xs font-extrabold text-primary">📅 سجل التواجد اليومي في المنصة ({attendanceDays.length} يوم)</p>
+                {!attendanceDays.length ? <StateNotice type="empty" /> : attendanceDays.map((day: any) => (
+                  <div key={day.date} className="flex items-center justify-between rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs">
+                    <span className="font-bold text-primary">{day.date}</span>
+                    <span className="rounded-lg bg-primary/10 px-2.5 py-1 font-extrabold text-primary">{day.minutes} دقيقة</span>
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-2">
+                <p className="text-xs font-extrabold text-primary">🏆 سجل الإنجازات وجلسات التركيز</p>
+                {focusSessions.slice(0, 10).map((s: any) => (
+                  <div key={s.id} className="flex items-center justify-between rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs">
+                    <span>جلسة تركيز ({s.plannedMinutes} د) · {s.startedAt ? String(s.startedAt).slice(0, 10) : ''}</span>
+                    <span className="font-extrabold text-green-700">{s.minutes} د (+{s.xpEarned} XP)</span>
+                  </div>
+                ))}
+                {activityLog.slice(0, 10).map((act: any) => (
+                  <div key={act.id} className="flex items-center justify-between rounded-xl border border-border bg-secondary/40 px-3.5 py-2 text-xs">
+                    <span className="truncate font-bold text-primary">{act.title}</span>
+                    {act.xp > 0 ? <span className="font-extrabold text-[#b7791f]">+{act.xp} XP</span> : null}
+                  </div>
+                ))}
+                {!focusSessions.length && !activityLog.length ? <StateNotice type="empty" /> : null}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 function TeacherDashboardNew() {
   const query = useGetTeacherDashboard();
   const d = query.data;
   const identity = usePlatformIdentity();
   const meIdentity = useStaffIdentity();
   const greeting = staffDisplayName(meIdentity, identity);
+  const [students, setStudents] = useState<any[]>([]);
+  const [loadingStudents, setLoadingStudents] = useState(true);
+  const [studentSearch, setStudentSearch] = useState('');
+  const [currTab, setCurrTab] = useState<'الكل' | 'المنهج الفلسطيني' | 'المنهج الخليجي'>('الكل');
+  const [gradeTab, setGradeTab] = useState<string>('الكل');
+  const [inspectStudentId, setInspectStudentId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLoadingStudents(true);
+    jsonFetch('/api/teacher/students')
+      .then((res) => setStudents(Array.isArray(res) ? res : []))
+      .catch(() => setStudents([]))
+      .finally(() => setLoadingStudents(false));
+  }, []);
+
+  const gulfCount = useMemo(() => students.filter((s) => String(s.curriculum || s.branch || '').includes('خليجي')).length, [students]);
+  const palCount = useMemo(() => {
+    if (students.length) return students.length - gulfCount;
+    return Number(d?.stats?.students || 0);
+  }, [students.length, gulfCount, d?.stats?.students]);
+
+  const filteredStudents = useMemo(() => {
+    const q = studentSearch.trim().toLowerCase();
+    return students.filter((s) => {
+      const isGulf = String(s.curriculum || '').includes('خليجي');
+      if (currTab === 'المنهج الخليجي' && !isGulf) return false;
+      if (currTab === 'المنهج الفلسطيني' && isGulf) return false;
+      if (gradeTab !== 'الكل' && s.grade !== gradeTab) return false;
+      if (!q) return true;
+      return `${s.name} ${s.school} ${s.email} ${s.grade}`.toLowerCase().includes(q);
+    });
+  }, [students, studentSearch, currTab, gradeTab]);
 
   return (
     <Shell mode="teacher">
       <SectionHero
-        eyebrow="لوحة المتابعة الإدارية"
+        eyebrow="مركز القيادة والإدارة الشامل"
         title={`مرحباً بـ${greeting}`}
-        body="نبض منصة أرض اللغة: الطلاب والوحدات والملخصات والدفاتر والاختبارات — كلها تحت عينك."
+        body="تحكم كامل بالمنهجين الفلسطيني والخليجي، الدروس والاختبارات الذكية، ومتابعة شاملة 360° لكل طالب."
         action={
-          <Link href="/teacher/content" className="inline-flex items-center gap-2 rounded-2xl bg-accent px-6 py-3.5 text-sm font-extrabold text-[#3a2c07] shadow-lg shadow-accent/30 transition-all hover:-translate-y-0.5 hover:shadow-xl" data-testid="button-teacher-action">
-            <Plus size={17} /> إضافة محتوى جديد
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/teacher/content" className="inline-flex items-center gap-2 rounded-2xl bg-accent px-5 py-3 text-sm font-extrabold text-[#3a2c07] shadow-lg shadow-accent/30 transition-all hover:-translate-y-0.5" data-testid="button-teacher-action">
+              <Plus size={17} /> إضافة محتوى
+            </Link>
+            <Link href="/teacher/report" className="inline-flex items-center gap-2 rounded-2xl bg-white/15 px-4 py-3 text-sm font-extrabold text-white ring-1 ring-white/25 transition-all hover:bg-white/25">
+              <BarChart3 size={16} /> كشف العلامات
+            </Link>
+          </div>
         }
         stats={d ? [
           { value: d.stats.students, label: 'إجمالي الطلبة' },
-          { value: d.stats.units, label: 'الوحدات المعتمدة' },
-          { value: d.stats.assignments, label: 'الواجبات' },
+          { value: palCount, label: 'المنهج الفلسطيني' },
+          { value: gulfCount, label: 'المنهج الخليجي' },
           { value: `${d.stats.averageScore}%`, label: 'متوسط الاختبارات' },
         ] : undefined}
       />
@@ -11223,16 +12158,148 @@ function TeacherDashboardNew() {
             <KpiGradient label="الشهادات الممنوحة" value={d.stats.certificates} icon={Award} from="#6a1b9a" to="#a06cd5" testId="kpi-certs" />
           </div>
 
-          <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <QuickTile icon={Library} title="المنهاج والوحدات" body="الوحدات والدروس والتحكم بظهورها للطلاب" href="/teacher/content" badge={`${d.stats.units} وحدات`} color="#17413f" />
-            <QuickTile icon={FileSignature} title="قَسَم التحضير" body="تحضير الوحدات — رفع الأستاذ، توقيع المشرفة، اعتماد المديرة" href="/teacher/prep" badge="للإدارة والمشرفين" color="#1d5c57" />
-            <QuickTile icon={Target} title="الاختبارات" body="بنك الاختبارات وباني الأسئلة" href="/teacher/exams" badge={`${d.stats.assessments} اختبارات`} color="#0d47a1" />
-            <QuickTile icon={ClipboardCheck} title="الواجبات" body="تكليفات الصفوف ومواعيدها" href="/teacher/assignments" badge={`${d.stats.assignments} واجبات`} color="#2f7772" />
-            <QuickTile icon={Bell} title="الإعلانات" body="رسائلك وتوجيهاتك للطلاب" href="/teacher/announcements" badge="نشر" color="#b7791f" />
-            <QuickTile icon={NotebookPen} title="مهام الدفتر" body="اطلب تصوير الدفاتر وقيّمها" href="/teacher/notebooks" badge="جديد" color="#a85d3d" />
-<QuickTile icon={Sprout}          title="إعداد التأسيس"   body="أقسام خاصة لمجموعة تختارها — دروس وصور وفيديو وتفاعلي" href="/teacher/foundation" badge="خاص" color="#2a7a72" />
-            <QuickTile icon={UsersRound}     title="الطلاب"         body="السجل والنسب والمتابعة" href="/teacher/students" badge={`${d.stats.students} طلاب`} color="#5d4037" />
-            <QuickTile icon={Settings} title="هوية المنصة" body="الإعدادات وتقسيم الأقسام" href="/teacher/settings" badge="تحكم" color="#37474f" />
+          {/* مسارا المنهاج: الفلسطيني والخليجي */}
+          <div className="mt-6 grid gap-4 md:grid-cols-2">
+            <div className="relative overflow-hidden rounded-[1.8rem] border border-[#17413f]/25 bg-gradient-to-l from-[#0d2926] to-[#17413f] p-5 text-white shadow-md">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <span className="rounded-full bg-white/15 px-3 py-1 text-[11px] font-extrabold">🇵🇸 المسار الأول</span>
+                  <h3 className="mt-2 font-display text-xl font-extrabold">نظام المنهج الفلسطيني</h3>
+                  <p className="mt-1 text-xs text-white/80">{palCount} طالب مسجّل · وحدات، دروس، اختبارات ذكية، وواجبات</p>
+                </div>
+                <Link href="/teacher/content" className="shrink-0 rounded-xl bg-accent px-4 py-2.5 text-xs font-extrabold text-[#3a2c07] shadow hover:brightness-105">
+                  إدارة المنهج
+                </Link>
+              </div>
+            </div>
+            <div className="relative overflow-hidden rounded-[1.8rem] border border-[#b7791f]/30 bg-gradient-to-l from-[#1e1b4b] via-[#312e81] to-[#4c1d95] p-5 text-white shadow-md">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <span className="rounded-full bg-amber-400/20 px-3 py-1 text-[11px] font-extrabold text-[#fde68a]">🌴 المسار الثاني</span>
+                  <h3 className="mt-2 font-display text-xl font-extrabold">نظام المنهج الخليجي</h3>
+                  <p className="mt-1 text-xs text-white/80">{gulfCount} طالب مسجّل · تسجيل مستقل ومحتوى مخصص بالكامل</p>
+                </div>
+                <Link href="/teacher/content" className="shrink-0 rounded-xl bg-[#f4c323] px-4 py-2.5 text-xs font-extrabold text-[#1b1b1b] shadow hover:brightness-105">
+                  إدارة الخليجي
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          {/* شبكة الأقسام الإدارية الشاملة */}
+          <div className="mt-6 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <QuickTile icon={Library} title="المنهاج والوحدات" body="إدارة وحدات ودروس الفلسطيني والخليجي" href="/teacher/content" badge={`${d.stats.units} وحدات`} color="#17413f" />
+            <QuickTile icon={Target} title="الاختبارات الذكية" body="اختبارات تفاعلية + HTML + TAR + مستندات" href="/teacher/exams" badge={`${d.stats.assessments} اختبارات`} color="#0d47a1" />
+            <QuickTile icon={ClipboardCheck} title="الواجبات" body="تكليفات الصفوف وتصحيح التسليمات" href="/teacher/assignments" badge={`${d.stats.assignments} واجبات`} color="#2f7772" />
+            <QuickTile icon={FileText} title="الملخصات وأوراق العمل" body="مراجعات وملفات PDF وبطاقات" href="/teacher/summaries" badge="مكتبة" color="#0E7490" />
+            <QuickTile icon={NotebookPen} title="مهام الدفتر" body="متابعة تصوير الدفاتر وتقييمها" href="/teacher/notebooks" badge="الدفاتر" color="#a85d3d" />
+            <QuickTile icon={FileSignature} title="قَسَم التحضير" body="تحضير الوحدات وتوقيع المشرفة" href="/teacher/prep" badge="إداري" color="#1d5c57" />
+            <QuickTile icon={Sprout} title="إعداد التأسيس" body="أقسام تأسيس خاصة للطلاب" href="/teacher/foundation" badge="خاص" color="#2a7a72" />
+            <QuickTile icon={UsersRound} title="الطلاب (ملف 360°)" body="التواجد، الدقائق، الإنجاز والعلامات" href="/teacher/students" badge={`${d.stats.students} طلاب`} color="#5d4037" />
+            <QuickTile icon={BarChart3} title="كشف العلامات الشامل" body="جدول الدرجات والتقارير التفصيلية" href="/teacher/report" badge="تقارير" color="#0284c7" />
+            <QuickTile icon={BookOpen} title="الكتب الدراسية" body="إدارة أغلفة وروابط الكتب" href="/teacher/books" badge="الكتب" color="#0f766e" />
+            <QuickTile icon={Bell} title="الإعلانات" body="نشر التوجيهات للطلاب والمدارس" href="/teacher/announcements" badge="نشر" color="#b7791f" />
+            <QuickTile icon={MessageSquare} title="رسائل الطلاب" body="استفسارات الطلاب والرد عليها" href="/teacher/messages" badge="تواصل" color="#7c3aed" />
+            <QuickTile icon={Trophy} title="التحديات الأسبوعية" body="إدارة التحديات ونقاط الخبرة" href="/teacher/challenges" badge="تحفيز" color="#d97706" />
+            <QuickTile icon={Settings} title="هوية المنصة والمدارس" body="إعدادات الصفوف والأقسام والمدارس" href="/teacher/settings" badge="تحكم" color="#37474f" />
+          </div>
+
+          {/* جدول متابعة الطلاب المباشر مع فتح الملف الشامل 360° */}
+          <div className="mt-6 rounded-[2rem] border border-border bg-card p-6 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold text-muted-foreground">متابعة حية لكل طالب</p>
+                <h3 className="font-display text-xl font-extrabold text-primary">سجل الطلاب الشامل — الإنجاز والعلامات والتواجد</h3>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {(['الكل', 'المنهج الفلسطيني', 'المنهج الخليجي'] as const).map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setCurrTab(c)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-extrabold transition-colors ${currTab === c ? 'bg-primary text-primary-foreground' : 'border border-border bg-background text-muted-foreground hover:text-primary'}`}
+                  >
+                    {c === 'المنهج الخليجي' ? '🌴 الخليجي' : c === 'المنهج الفلسطيني' ? '🇵🇸 الفلسطيني' : 'الكل'}
+                  </button>
+                ))}
+                <select value={gradeTab} onChange={(e) => setGradeTab(e.target.value)} className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs font-bold outline-none">
+                  <option value="الكل">كل الصفوف</option>
+                  {GRADES.map((g) => <option key={g} value={g}>{g}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div className="relative mt-4">
+              <Search size={16} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input
+                value={studentSearch}
+                onChange={(e) => setStudentSearch(e.target.value)}
+                placeholder="ابحث باسم الطالب أو المدرسة أو البريد..."
+                className="w-full rounded-2xl border border-input bg-background py-2.5 pr-10 pl-4 text-sm outline-none focus:border-primary"
+              />
+            </div>
+
+            <div className="mt-4 overflow-x-auto">
+              {loadingStudents ? <StateNotice type="loading" /> : !filteredStudents.length ? <StateNotice type="empty" /> : (
+                <table className="w-full min-w-[720px] text-right text-sm">
+                  <thead>
+                    <tr className="border-b border-border text-xs font-extrabold text-muted-foreground">
+                      <th className="py-3 px-2">الطالب</th>
+                      <th className="py-3 px-2">المنهج</th>
+                      <th className="py-3 px-2">الصف والمدرسة</th>
+                      <th className="py-3 px-2">تقدم الدروس</th>
+                      <th className="py-3 px-2">الاختبارات</th>
+                      <th className="py-3 px-2">الواجبات</th>
+                      <th className="py-3 px-2">الملف الكامل</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {filteredStudents.slice(0, 25).map((s) => (
+                      <tr key={s.id} className="transition-colors hover:bg-secondary/35">
+                        <td className="py-3 px-2">
+                          <div className="flex items-center gap-2.5">
+                            <Avatar name={s.name} src={s.avatarUrl} size="sm" />
+                            <div>
+                              <p className="font-bold text-primary">{s.name}</p>
+                              <p className="text-[11px] text-muted-foreground">{s.email}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-2">
+                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${String(s.curriculum || '').includes('خليجي') ? 'bg-amber-500/15 text-amber-900' : 'bg-primary/10 text-primary'}`}>
+                            {String(s.curriculum || '').includes('خليجي') ? '🌴 خليجي' : '🇵🇸 فلسطيني'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-2 text-xs">
+                          <p className="font-bold text-foreground">{s.grade}</p>
+                          <p className="text-muted-foreground">{s.school}</p>
+                        </td>
+                        <td className="py-3 px-2">
+                          <div className="flex items-center gap-2">
+                            <div className="h-2 w-16 overflow-hidden rounded-full bg-secondary"><div className="h-full bg-primary" style={{ width: `${s.progress || 0}%` }} /></div>
+                            <span className="text-xs font-extrabold tabular-nums text-primary">{s.progress || 0}%</span>
+                          </div>
+                          <p className="text-[10px] text-muted-foreground">{s.completedLessons || 0} دروس منجزة</p>
+                        </td>
+                        <td className="py-3 px-2 text-xs">
+                          <span className="font-extrabold text-[#0d47a1]">{s.examAvg !== null && s.examAvg !== undefined ? `${s.examAvg}%` : '—'}</span>
+                          <p className="text-[10px] text-muted-foreground">{s.examsTaken || 0} اختبارات</p>
+                        </td>
+                        <td className="py-3 px-2 text-xs">
+                          <span className="font-extrabold text-[#2f7772]">{s.hwAvg !== null && s.hwAvg !== undefined ? `${s.hwAvg}` : '—'}</span>
+                          <p className="text-[10px] text-muted-foreground">{s.hwSubmitted || 0} تسليمات</p>
+                        </td>
+                        <td className="py-3 px-2">
+                          <Button type="button" variant="soft" className="px-3 py-1.5 text-xs" onClick={() => setInspectStudentId(s.id)}>
+                            <Eye size={13} /> ملف 360°
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
           </div>
 
           <div className="mt-6 grid gap-6 xl:grid-cols-[1.35fr_.65fr]">
@@ -11266,47 +12333,11 @@ function TeacherDashboardNew() {
               </div>
             </div>
           </div>
-
-          <div className="mt-6 grid gap-6 lg:grid-cols-2">
-            <div className="rounded-[2rem] border border-border bg-card p-6 shadow-sm">
-              <div className="flex items-center justify-between">
-                <h3 className="font-display text-lg font-bold text-primary">طلبة انضموا حديثاً</h3>
-                <Link href="/teacher/students" className="rounded-xl bg-secondary px-4 py-2 text-sm font-bold text-primary hover:bg-accent/40" data-testid="link-teacher-students">عرض الكل</Link>
-              </div>
-              <div className="mt-5 space-y-2">
-                {d.recentStudents?.length ? d.recentStudents.slice(0, 5).map((s) => (
-                  <div key={s.id} className="flex items-center gap-3.5 rounded-2xl p-3 transition-colors hover:bg-secondary/40">
-                    <Avatar name={s.name} src={s.avatarUrl} size="sm" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-bold text-primary">{s.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">{s.school} · {s.grade}</p>
-                    </div>
-                    <span className="rounded-lg bg-secondary px-2.5 py-1 text-xs font-bold text-primary">{s.progress}%</span>
-                  </div>
-                )) : <StateNotice type="empty" />}
-              </div>
-            </div>
-
-            <div className="rounded-[2rem] border border-border bg-card p-6 shadow-sm">
-              <div className="flex items-center justify-between">
-                <h3 className="font-display text-lg font-bold text-primary">تكليفات قيد المتابعة</h3>
-                <Link href="/teacher/content" className="rounded-xl bg-secondary px-4 py-2 text-sm font-bold text-primary hover:bg-accent/40" data-testid="link-teacher-content">إدارة المحتوى</Link>
-              </div>
-              <div className="mt-5 space-y-3">
-                {d.pendingAssignments?.length ? d.pendingAssignments.slice(0, 4).map((a) => (
-                  <div key={a.id} className="flex items-center gap-3 rounded-2xl border border-border p-3.5">
-                    <span className="grid h-10 w-10 place-items-center rounded-xl bg-accent/30 text-accent-foreground"><FileText size={18} /></span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-bold text-primary">{a.title}</p>
-                      <p className="text-xs text-muted-foreground">{a.unit}</p>
-                    </div>
-                    <Link href="/teacher/content" className="grid h-9 w-9 place-items-center rounded-xl bg-secondary text-primary hover:bg-accent/40" data-testid={`button-review-${a.id}`}><ArrowLeft size={16} /></Link>
-                  </div>
-                )) : <StateNotice type="empty" />}
-              </div>
-            </div>
-          </div>
         </>
+      )}
+
+      {inspectStudentId && (
+        <StudentFull360Modal studentId={inspectStudentId} onClose={() => setInspectStudentId(null)} />
       )}
     </Shell>
   );
@@ -11540,6 +12571,7 @@ function TeacherSummariesPage() {
   // الصفوف والمدارس تأتي من قاعدة البيانات — يشترك هنا ليعيد الرسم فور تغيّرها
   useCatalog();
   const [grade, setGrade] = useState('الصف العاشر');
+  const [curriculumFilter, setCurriculumFilter] = useState<'المنهج الفلسطيني' | 'المنهج الخليجي'>('المنهج الفلسطيني');
   const term = usePlatformTerm();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -11773,13 +12805,13 @@ function StudentAnnouncementsPage() {
         </button>
       </div>
       {loading ? <StateNotice type="loading" /> : !shown.length ? (
-        <div className="rounded-[2rem] border border-dashed border-border bg-card px-6 py-14 text-center">
-          <span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-secondary text-primary"><Bell size={24} /></span>
+        <div className="rounded-[2rem] border border-dashed border-border bg-card px-6 py-10 text-center">
+          <span className="announcement-empty-icon mx-auto mb-3 h-14 w-14 rounded-2xl bg-secondary text-primary"><Bell size={24} /></span>
           <p className="font-display text-lg font-bold text-primary">لا إعلانات هنا بعد</p>
           <p className="mt-1 text-sm text-muted-foreground">عندما ينشر الأستاذ شيئاً سيصلك تنبيه بالجرس أعلى الصفحة.</p>
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="announcement-list">
           {shown.map((a: any, i: number) => (
             <div key={a.id} className="group relative overflow-hidden rounded-[1.8rem] border border-border bg-card p-6 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-xl animate-fade-up" style={{ animationDelay: `${Math.min(i, 8) * 0.05}s` }} data-testid={`card-announcement-${a.id}`}>
               <div className="pointer-events-none absolute -left-10 -top-10 h-32 w-32 rounded-full bg-accent/15 blur-2xl" />
@@ -12535,13 +13567,28 @@ function ExamReviewModal({ exam, attempts, onClose, onReload }: {
   };
 
   const dl = deadlineInfo(exam?.date);
+  const completedAttempts = attempts.filter((a) => a.status === 'مكتمل' || Number(a.score) > 0);
+  const avgScore = completedAttempts.length
+    ? Math.round(completedAttempts.reduce((sum, a) => sum + (Number(a.score) || 0), 0) / completedAttempts.length)
+    : 0;
+  const maxScore = completedAttempts.length
+    ? Math.max(...completedAttempts.map((a) => Number(a.score) || 0))
+    : 0;
 
   return (
     <Modal title={exam?.title || 'مراجعة الاختبار'} eyebrow={`اجتاز ${attempts.length} · لم يجرّب ${missing.length}`} onClose={onClose} maxWidth="max-w-4xl">
-      <div className="mb-4 grid grid-cols-2 gap-2.5">
+      <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <div className="flex items-center gap-3 rounded-2xl bg-green-600/10 px-4 py-3">
           <span className="font-display text-2xl font-extrabold tabular-nums text-green-800">{attempts.length}</span>
-          <span className="text-xs font-extrabold text-green-800">اجتازوا<br />الاختبار</span>
+          <span className="text-xs font-extrabold text-green-800">قدّموا<br />الاختبار</span>
+        </div>
+        <div className="flex items-center gap-3 rounded-2xl bg-[#0d47a1]/10 px-4 py-3">
+          <span className="font-display text-2xl font-extrabold tabular-nums text-[#0d47a1]">{avgScore}%</span>
+          <span className="text-xs font-extrabold text-[#0d47a1]">متوسط<br />الدرجات</span>
+        </div>
+        <div className="flex items-center gap-3 rounded-2xl bg-amber-500/15 px-4 py-3">
+          <span className="font-display text-2xl font-extrabold tabular-nums text-amber-900">{maxScore}%</span>
+          <span className="text-xs font-extrabold text-amber-900">أعلى<br />درجة</span>
         </div>
         <div className="flex items-center gap-3 rounded-2xl bg-destructive/10 px-4 py-3">
           <span className="font-display text-2xl font-extrabold tabular-nums text-destructive">{missing.length}</span>
@@ -12613,9 +13660,30 @@ function ExamReviewModal({ exam, attempts, onClose, onReload }: {
                 <p className="truncate text-sm font-bold text-primary">{a.student?.name || 'طالب'}</p>
                 <p className="text-xs text-muted-foreground">{[a.student?.grade, a.student?.school].filter(Boolean).join(' · ')}{a.completedAt ? ` · ${String(a.completedAt).slice(0, 10)}` : ''}</p>
               </div>
-              <span className="rounded-xl bg-[#0d47a1]/10 px-3 py-1.5 font-display text-sm font-extrabold tabular-nums text-[#0d47a1]">{a.score ?? 0}%</span>
+              <span className={`rounded-xl px-3.5 py-1.5 font-display text-sm font-extrabold tabular-nums ${
+                (Number(a.score) || 0) >= 70
+                  ? 'bg-green-500/15 text-green-800'
+                  : (Number(a.score) || 0) >= 50
+                    ? 'bg-amber-500/15 text-amber-900'
+                    : 'bg-destructive/12 text-destructive'
+              }`}>
+                {a.score ?? 0}%{a.rawScore != null && a.maxScore != null ? ` (${a.rawScore}/${a.maxScore})` : ''}
+              </span>
               {a.attempts > 1 && <span className="rounded-full bg-secondary px-2.5 py-1 text-[10px] font-extrabold text-muted-foreground">{a.attempts} محاولات</span>}
               <span className={`rounded-full px-3 py-1 text-[11px] font-bold ${a.status === 'مكتمل' ? 'bg-green-500/15 text-green-800' : 'bg-accent/25 text-accent-foreground'}`}>{a.status}</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  const uid = a.userId || a.student?.id;
+                  if (!exam?.id || !uid) return;
+                  await jsonFetch(`/api/teacher/curriculum/assessments/${exam.id}/attempts/${uid}`, { method: 'DELETE' });
+                  onReload?.();
+                }}
+                title="إعادة فتح الاختبار لهذا الطالب"
+                className="rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-bold text-primary hover:bg-secondary"
+              >
+                إعادة فتح
+              </button>
             </div>
           ))}
         </div>
@@ -13073,6 +14141,7 @@ function TeacherNotebooksPage() {
   // الصفوف والمدارس تأتي من قاعدة البيانات — يشترك هنا ليعيد الرسم فور تغيّرها
   useCatalog();
   const [grade, setGrade] = useState('الصف العاشر');
+  const [curriculumFilter, setCurriculumFilter] = useState<'المنهج الفلسطيني' | 'المنهج الخليجي'>('المنهج الفلسطيني');
   const term = usePlatformTerm();
   const [tasks, setTasks] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -14578,6 +15647,15 @@ function StudentLessonPage() {
   const [inQuiz, setInQuiz] = useState(false);
   const [quizLocked, setQuizLocked] = useState(false);
   const [completedMsg, setCompletedMsg] = useState('');
+  const [zoom, setZoom] = useState(1);
+  const [readingTheme, setReadingTheme] = useState<'light' | 'sepia' | 'dark'>('light');
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [livePct, setLivePct] = useState(0);
+  const [liveCompleted, setLiveCompleted] = useState(false);
+  const [liveState, setLiveState] = useState<any>({});
+  const [barHidden, setBarHidden] = useState(false);
+  const lastTextScrollRef = useRef(0);
+  const readerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let live = true;
@@ -14586,50 +15664,365 @@ function StudentLessonPage() {
     setQuizLocked(false);
     (async () => {
       try {
-        const [ls, cs] = await Promise.all([
-          jsonFetch(`/api/curriculum/lessons/${lessonId}`),
-          jsonFetch('/api/curriculum/courses'),
-        ]);
+        const coursesPromise = jsonFetch('/api/curriculum/courses').catch(() => []);
+        const ls = await jsonFetch(`/api/curriculum/lessons/${lessonId}`);
         if (!live) return;
         setLesson(ls);
-        const c = (Array.isArray(cs) ? cs : []).find((x: any) => x.id === (ls.course_id || courseId));
-        setCourse(c || null);
+        setLiveCompleted(Boolean(ls?.completed));
+        setLivePct(ls?.completed ? 100 : Math.max(0, Math.min(100, Number(ls?.progressPercent || 0))));
+        setLiveState(ls?.htmlState || {});
+        setLoading(false);
+
+        coursesPromise.then((cs) => {
+          if (!live) return;
+          const c = (Array.isArray(cs) ? cs : []).find((x: any) => x.id === (ls.course_id || courseId));
+          setCourse(c || null);
+        });
+
         if (student?.id) {
           const g = ls.grade || 'الصف العاشر';
-          const list = await jsonFetch(`/api/curriculum/assessments?grade=${encodeURIComponent(g)}&student=1&student_id=${student.id}`);
-          if (!live) return;
-          const hit = (Array.isArray(list) ? list : []).find((a: any) => a.lessonId === lessonId);
-          if (hit) setExam(hit);
+          jsonFetch(`/api/curriculum/assessments?grade=${encodeURIComponent(g)}&student=1&student_id=${student.id}`)
+            .then((list) => {
+              if (!live) return;
+              const hit = (Array.isArray(list) ? list : []).find((a: any) => a.lessonId === lessonId);
+              if (hit) setExam(hit);
+            })
+            .catch(() => {});
         }
       } catch {
-        if (live) setLesson(null);
-      } finally {
-        if (live) setLoading(false);
+        if (live) {
+          setLesson(null);
+          setLoading(false);
+        }
       }
     })();
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [courseId, lessonId, student?.id]);
 
+  useEffect(() => {
+    const onMsg = (ev: MessageEvent) => {
+      const d = ev?.data;
+      if (!d || typeof d !== 'object') return;
+      if (d.type === 'ARD_SCROLL_DIR' && String(d.lessonId || '') === String(lessonId || '')) {
+        setBarHidden(d.dir === 'down');
+        return;
+      }
+      if (d.type === 'ARD_LESSON_PROGRESS' && String(d.lessonId || '') === String(lessonId || '')) {
+        const pct = Math.max(0, Math.min(100, Math.round(Number(d.progressPercent || 0))));
+        setLivePct((old) => Math.max(old, pct));
+        if (d.completed || pct >= 95) setLiveCompleted(true);
+        if (d.htmlState) setLiveState(d.htmlState);
+      }
+    };
+    const onProg = (ev: Event) => {
+      const d = (ev as CustomEvent)?.detail;
+      if (!d || String(d.lessonId || '') !== String(lessonId || '')) return;
+      const pct = Math.max(0, Math.min(100, Math.round(Number(d.progressPercent || 0))));
+      setLivePct((old) => Math.max(old, pct));
+      if (d.completed) setLiveCompleted(true);
+    };
+    window.addEventListener('message', onMsg);
+    window.addEventListener('ard-lesson-progress-updated', onProg);
+    return () => {
+      window.removeEventListener('message', onMsg);
+      window.removeEventListener('ard-lesson-progress-updated', onProg);
+    };
+  }, [lessonId]);
+
+  useEffect(() => {
+    const iframe = readerRef.current?.querySelector('iframe');
+    try {
+      iframe?.contentWindow?.postMessage({ type: 'ARD_SET_ZOOM', zoom }, '*');
+    } catch { /* ignore */ }
+  }, [zoom]);
+
+  useEffect(() => {
+    const iframe = readerRef.current?.querySelector('iframe');
+    try {
+      iframe?.contentWindow?.postMessage({ type: 'ARD_SET_THEME', theme: readingTheme }, '*');
+    } catch { /* ignore */ }
+  }, [readingTheme]);
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement && readerRef.current) {
+        await readerRef.current.requestFullscreen();
+      } else if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
+    } catch { /* ignore */ }
+  };
+
   const markComplete = async () => {
     try {
-      await fetch(`/api/lessons/${lessonId}/complete`, {
+      await jsonFetch(`/api/curriculum/lessons/${lessonId}/progress`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: student?.id }),
+        body: { progressPercent: 100, completed: true, courseId, htmlState: liveState },
       });
-      setCompletedMsg('تم حفظ إنجازك للدرس بنجاح! 🎉');
-      setTimeout(() => setCompletedMsg(''), 4000);
+      setLivePct(100);
+      setLiveCompleted(true);
+      setLesson((prev: any) => (prev ? { ...prev, completed: true, progressPercent: 100 } : prev));
+      setCompletedMsg('تم حفظ إنجازك للدرس (100%) بنجاح!');
+      setTimeout(() => setCompletedMsg(''), 3500);
     } catch { /* تجاهل */ }
   };
 
   const TypeIcon = lessonTypeIcon(lesson?.lessonType || 'مطالعة');
+  const isHtmlLesson = Boolean(lesson?.htmlContent || lesson?.htmlFileUrl);
+  const htmlAnalysis = useMemo(
+    () => (lesson?.htmlContent ? analyzeHtmlStructure(lesson.htmlContent) : null),
+    [lesson?.htmlContent],
+  );
+
+  if (loading && !inQuiz) {
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col bg-[#f0fdff]" dir="rtl">
+        <div className="flex items-center justify-between gap-2 border-b border-[#bfeaf0] bg-gradient-to-l from-[#164E63] via-[#0E7490] to-[#164E63] px-3 py-2 text-white shadow-lg sm:px-5 sm:py-2.5">
+          <button
+            type="button"
+            onClick={() => setLocation(courseId ? `/student/courses/${courseId}` : '/student/courses')}
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl bg-white/15 px-2.5 text-[11px] font-extrabold text-white ring-1 ring-white/25 transition-all hover:bg-white/25 sm:h-9 sm:px-3.5 sm:text-xs"
+            data-testid="button-back-courses"
+          >
+            <ChevronRight size={15} /> <span>رجوع</span>
+          </button>
+          <span className="truncate text-xs font-extrabold text-white/90 sm:text-sm">جاري فتح الدرس...</span>
+          <div className="w-14 sm:w-16" />
+        </div>
+        <div className="h-1.5 w-full bg-[#0b3a52]/20">
+          <div className="h-full w-1/3 animate-pulse bg-gradient-to-l from-[#16a34a] via-[#EAB308] to-[#0E7490]" />
+        </div>
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-[#164E63]">
+          <RefreshCw size={28} className="animate-spin text-[#0E7490]" />
+          <p className="text-sm font-extrabold">جاري تحميل محتوى الدرس...</p>
+        </div>
+        <StandaloneFocusDock />
+      </div>
+    );
+  }
+
+  if (!loading && lesson && !inQuiz) {
+    const activeSec = Number(liveState?.activeSeconds || 0);
+    const timeFormatted = `${Math.floor(activeSec / 60)}:${String(activeSec % 60).padStart(2, '0')}`;
+    const slidesVisited = Array.isArray(liveState?.visitedSlides) ? liveState.visitedSlides.length : 0;
+    const totalSlides = Number(liveState?.totalSlides || htmlAnalysis?.slidesCount || 0);
+    const answeredCount = Array.isArray(liveState?.answeredItems) ? liveState.answeredItems.length : 0;
+    const totalQuestions = Number(liveState?.totalQuestions || htmlAnalysis?.questionsCount || 0);
+    return (
+      <div ref={readerRef} className="fixed inset-0 z-50 flex flex-col bg-[#f0fdff]" dir="rtl">
+        {/* زر عائم أنيق لإظهار الشريط عند إخفائه بالتمرير */}
+        <button
+          type="button"
+          onClick={() => setBarHidden(false)}
+          className={`fixed left-1/2 top-2 z-[60] -translate-x-1/2 inline-flex items-center gap-1.5 rounded-full bg-[#164E63]/90 px-3.5 py-1 text-[11px] font-extrabold text-white shadow-lg ring-1 ring-white/30 backdrop-blur-md transition-all duration-300 ${
+            barHidden ? 'translate-y-0 opacity-100' : '-translate-y-12 opacity-0 pointer-events-none'
+          }`}
+        >
+          <span>▾ {livePct}%</span>
+          <span className="hidden sm:inline">· إظهار الأدوات</span>
+        </button>
+
+        {/* شريط التحكم الاحترافي فوق صفحة HTML / الموقع — يختفي بسلاسة عند التمرير للأسفل */}
+        <div
+          className={`overflow-hidden transition-all duration-300 ease-out ${
+            barHidden ? '-translate-y-full opacity-0 max-h-0 pointer-events-none' : 'translate-y-0 opacity-100 max-h-40'
+          }`}
+        >
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-[#bfeaf0] bg-gradient-to-l from-[#164E63] via-[#0E7490] to-[#164E63] px-2.5 py-1.5 text-white shadow-lg sm:flex-nowrap sm:gap-2 sm:px-5 sm:py-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+                setLocation(courseId ? `/student/courses/${courseId}` : '/student/courses');
+              }}
+              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl bg-white/15 px-2.5 text-[11px] font-extrabold text-white ring-1 ring-white/25 transition-all hover:bg-white/25 sm:h-9 sm:px-3.5 sm:text-xs"
+              data-testid="button-back-courses"
+            >
+              <ChevronRight size={15} /> <span className="hidden xs:inline sm:inline">رجوع</span>
+            </button>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <h1 className="truncate text-xs font-extrabold sm:text-base">{lesson.title}</h1>
+                {htmlAnalysis ? (
+                  <span className="hidden rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-[#fef08a] lg:inline-block">
+                    {htmlAnalysis.label}
+                  </span>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[10px] text-white/85 sm:mt-0.5 sm:gap-3 sm:text-[11px]">
+                <span className="font-extrabold text-[#fde68a] tabular-nums">التقدم: {livePct}%</span>
+                {totalSlides > 1 ? <span className="hidden sm:inline">الشرائح: {slidesVisited}/{totalSlides}</span> : null}
+                {totalQuestions > 0 ? <span className="hidden sm:inline">التمارين: {answeredCount}/{totalQuestions}</span> : null}
+                <span className="hidden sm:inline">الوقت النشط: {timeFormatted}</span>
+                {!liveCompleted && Number(liveState?.minReadSeconds || 0) > activeSec && livePct >= 60 ? (
+                  <span className="hidden rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold text-[#fef08a] md:inline">
+                    اقرأ بتمعن ({Math.max(1, Math.round(Number(liveState.minReadSeconds) * 0.85) - activeSec)}ث)
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          {/* أدوات القراءة: مدمجة ومرتبة على الهاتف وسطح المكتب */}
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+            <div className="flex items-center gap-0.5 rounded-xl bg-white/15 p-0.5 ring-1 ring-white/20 sm:p-1">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.7, +(z - 0.1).toFixed(2)))}
+                title="تصغير النص والمحتوى"
+                className="grid h-7 w-7 place-items-center rounded-lg text-[11px] font-extrabold hover:bg-white/20 sm:w-8 sm:text-xs"
+              >
+                أ-
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(1)}
+                title="الحجم الافتراضي"
+                className="hidden min-w-9 rounded-lg px-1 text-[11px] font-extrabold tabular-nums hover:bg-white/20 sm:inline-block"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.1).toFixed(2)))}
+                title="تكبير النص والمحتوى"
+                className="grid h-7 w-7 place-items-center rounded-lg text-[11px] font-extrabold hover:bg-white/20 sm:w-8 sm:text-xs"
+              >
+                أ+
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setReadingTheme((t) => (t === 'light' ? 'sepia' : t === 'sepia' ? 'dark' : 'light'))}
+              title="تبديل نمط القراءة (فاتح / دافئ / ليلي)"
+              className="inline-flex h-8 items-center gap-1 rounded-xl bg-white/15 px-2 text-[11px] font-bold ring-1 ring-white/20 hover:bg-white/25 sm:h-9 sm:px-2.5 sm:text-xs"
+            >
+              <span>{readingTheme === 'dark' ? '🌙' : readingTheme === 'sepia' ? '📜' : '☀️'}</span>
+              <span className="hidden sm:inline">{readingTheme === 'dark' ? 'ليلي' : readingTheme === 'sepia' ? 'دافئ' : 'فاتح'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  readerRef.current?.querySelector('iframe')?.contentWindow?.print();
+                } catch {
+                  window.print();
+                }
+              }}
+              title="طباعة"
+              className="hidden h-9 w-9 place-items-center rounded-xl bg-white/15 ring-1 ring-white/20 hover:bg-white/25 md:grid"
+            >
+              <Printer size={15} />
+            </button>
+
+            {exam ? (
+              <button
+                type="button"
+                onClick={() => { setInQuiz(true); setQuizLocked(true); }}
+                className="inline-flex h-8 items-center gap-1 rounded-xl bg-[#EAB308] px-2.5 text-[11px] font-extrabold text-[#1b1b1b] shadow hover:brightness-105 sm:h-9 sm:px-3 sm:text-xs"
+              >
+                <Target size={13} /> <span className="hidden sm:inline">اختبار الدرس</span>
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={markComplete}
+              className={`inline-flex h-8 items-center gap-1 rounded-xl px-2.5 text-[11px] font-extrabold shadow transition-all sm:h-9 sm:px-3.5 sm:text-xs ${
+                liveCompleted
+                  ? 'bg-[#16a34a] text-white'
+                  : 'bg-[#EAB308] text-[#1b1b1b] hover:brightness-105'
+              }`}
+              data-testid="button-complete-lesson-page"
+            >
+              <Check size={13} /> {liveCompleted ? '✓ مكتمل' : 'إكمال'}
+            </button>
+          </div>
+        </div>
+
+        {/* شريط التقدم الخطي المباشر */}
+        <div className="h-1.5 w-full bg-[#0b3a52]/20">
+          <div
+            className="h-full bg-gradient-to-l from-[#16a34a] via-[#EAB308] to-[#0E7490] transition-[width] duration-300"
+            style={{ width: `${livePct}%` }}
+          />
+        </div>
+        </div>
+
+        {completedMsg ? (
+          <div className="flex items-center justify-center gap-2 bg-[#dcfce7] px-4 py-2 text-xs font-extrabold text-[#166534]">
+            <CheckCircle2 size={15} /> {completedMsg}
+          </div>
+        ) : null}
+
+        {/* محتوى الدرس (HTML / موقع أو محتوى قرائي منسق) بكامل المساحة المتبقية */}
+        {isHtmlLesson ? (
+          <div className="min-h-0 flex-1 bg-white">
+            <LessonInteractiveContent
+              lesson={lesson}
+              exam={exam}
+              isStandalone
+              onStartExam={() => { if (exam) { setInQuiz(true); setQuizLocked(true); } }}
+            />
+          </div>
+        ) : (
+          <div
+            className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-8"
+            style={{
+              background: readingTheme === 'dark' ? '#04202a' : readingTheme === 'sepia' ? '#fdf8ec' : '#f0fdff',
+              color: readingTheme === 'dark' ? '#e6fbff' : '#083344',
+            }}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              const st = el.scrollTop;
+              if (st <= 18) setBarHidden(false);
+              else if (st - lastTextScrollRef.current > 24 && st > 48) setBarHidden(true);
+              else if (lastTextScrollRef.current - st > 16) setBarHidden(false);
+              lastTextScrollRef.current = st;
+              const maxScroll = el.scrollHeight - el.clientHeight;
+              const pct = maxScroll > 20 ? Math.min(100, Math.round((st / maxScroll) * 100)) : 100;
+              if (pct > livePct) setLivePct(pct);
+            }}
+          >
+            <div className="mx-auto max-w-4xl space-y-6 rounded-3xl border border-[#bfeaf0] bg-white p-6 shadow-lg sm:p-10" style={{ zoom, background: readingTheme === 'dark' ? '#0a3342' : readingTheme === 'sepia' ? '#fffdf5' : '#ffffff', borderColor: readingTheme === 'dark' ? '#14566b' : '#bfeaf0' }}>
+              <div className="border-b border-[#bfeaf0]/60 pb-5">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#cffafe] px-3 py-1 text-xs font-extrabold text-[#164e63]">
+                  <TypeIcon size={14} /> {lesson.lessonType || 'درس'} · {course?.title || lesson.grade}
+                </span>
+                <h2 className="mt-3 text-2xl font-extrabold sm:text-3xl">{lesson.title}</h2>
+                {lesson.description ? <p className="mt-2 text-sm opacity-80">{lesson.description}</p> : null}
+              </div>
+              <LessonViewerBody
+                lesson={lesson}
+                exam={exam}
+                onStartExam={() => { if (exam) { setInQuiz(true); setQuizLocked(true); } }}
+              />
+            </div>
+          </div>
+        )}
+        <StandaloneFocusDock />
+      </div>
+    );
+  }
 
   return (
     <Shell mode="student">
-      <button type="button" onClick={() => setLocation('/student/courses')} className="mb-5 inline-flex items-center gap-2 rounded-2xl border border-border bg-card px-4 py-2.5 text-sm font-bold text-primary shadow-sm transition-colors hover:bg-secondary" data-testid="button-back-courses">
-        <ChevronRight size={16} /> عودة للوحدات التعليمية
-      </button>
+      <div className="chips" style={{ margin: '0 0 16px' }}>
+        <button type="button" onClick={() => setLocation(courseId ? `/student/courses/${courseId}` : '/student/courses')} className="btn sm gh" data-testid="button-back-courses">
+          <SpIcon name="ch" className="bk" /> عودة إلى دروس الوحدة
+        </button>
+      </div>
 
       {loading ? <StateNotice type="loading" /> : !lesson ? (
         <StateNotice type="empty" />
@@ -14652,7 +16045,7 @@ function StudentLessonPage() {
       ) : (
         <article dir="rtl">
           {/* ترويسة الدرس */}
-          <header className="relative overflow-hidden rounded-[2rem] shadow-xl">
+          <div className="relative overflow-hidden rounded-[2rem] shadow-xl">
             {lesson.coverUrl ? (
               <img src={lesson.coverUrl} alt={lesson.title} className="h-56 w-full object-cover sm:h-72" />
             ) : (
@@ -14666,7 +16059,7 @@ function StudentLessonPage() {
                 <h1 className="mt-1 font-display text-2xl font-extrabold leading-snug text-white sm:text-3xl">{lesson.title}</h1>
               </div>
             </div>
-          </header>
+          </div>
 
           {completedMsg ? (
             <div className="mt-5 flex items-center gap-2 rounded-2xl border border-green-500/30 bg-green-500/15 p-4 text-sm font-bold text-green-800">
@@ -14911,7 +16304,11 @@ function FoundationVideoPlayer({ url, caption }: { url: string; caption?: string
             {playing ? 'إيقاف' : 'تشغيل'}
           </button>
           <span className="rounded-xl bg-white/10 px-3 py-2 text-xs font-extrabold tabular-nums text-white">{fmt(current)} / {fmt(total)}</span>
-          <span className="mr-auto" />
+          <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-extrabold tabular-nums text-emerald-800">
+          تقدمك: {shownProgress}%
+        </span>
+
+        <span className="mr-auto" />
           <button type="button" onClick={() => { const v = ref.current; if (v) v.currentTime = Math.max(0, v.currentTime - 10); }} className="grid h-12 w-12 place-items-center rounded-2xl bg-white/10 text-white ring-1 ring-white/15 active:bg-white/20" aria-label="رجوع 10 ثوانٍ"><ArrowRight size={19} /></button>
           <button type="button" onClick={() => { const v = ref.current; if (v) v.currentTime = Math.min(v.duration || 0, v.currentTime + 10); }} className="grid h-12 w-12 place-items-center rounded-2xl bg-white/10 text-white ring-1 ring-white/15 active:bg-white/20" aria-label="تقدّم 10 ثوانٍ"><ArrowLeft size={19} /></button>
           <button type="button" onClick={goFull} className="grid h-12 w-12 place-items-center rounded-2xl bg-white/10 text-white ring-1 ring-white/15 active:bg-white/20" aria-label="ملء الشاشة"><Maximize2 size={19} /></button>
@@ -15017,7 +16414,11 @@ function FoundationHtmlView({ content, fileUrl, title, lessonId }: { content?: s
       <div className="overflow-hidden rounded-3xl border border-primary/20 bg-card shadow-md">
         <div className="flex items-center gap-2 border-b border-border bg-gradient-to-l from-secondary/80 to-card px-3 py-2.5">
           <span className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-extrabold text-primary-foreground"><FileCode2 size={14} /> المحتوى التفاعلي</span>
-          <span className="mr-auto" />
+          <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-extrabold tabular-nums text-emerald-800">
+          تقدمك: {shownProgress}%
+        </span>
+
+        <span className="mr-auto" />
           <button
             type="button"
             onClick={() => {
@@ -17248,6 +18649,219 @@ function FoundationLessonPage() {
    صفحات العرض المستقلة للمواقع والمحتوى التفاعلي (تدعم التحديث F5 دون فقدان)
    ========================================================================= */
 
+function StandaloneFocusDock() {
+  const [timerState, setTimerState] = useState<any>(null);
+  const [profile, setProfile] = useState<any>(null);
+  const [now, setNow] = useState(Date.now());
+  const actionInFlightRef = useRef(false);
+  const completingIdRef = useRef<string | null>(null);
+  const studentId = String(profile?.student_id || '');
+
+  const writeTimerStorage = useCallback((next: any, sid?: string) => {
+    const id = sid || studentId;
+    if (!id) return;
+    try {
+      localStorage.setItem(`arz_focus_timer_v1:${id}`, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  }, [studentId]);
+
+  const refreshOverview = useCallback(async () => {
+    try {
+      const response = await fetch('/api/student-portal/overview', { credentials: 'include' });
+      if (!response.ok) return;
+      const data = await response.json();
+      setProfile(data?.profile || null);
+      const sid = String(data?.profile?.student_id || '');
+      const active = Array.isArray(data?.focusSessions)
+        ? data.focusSessions.find((s: any) => s.status === 'running' || s.status === 'paused')
+        : null;
+      if (active && sid) {
+        const duration = Number(active.planned_minutes || active.duration_minutes || 25);
+        const running = active.status === 'running';
+        const segmentStartedAt = active.segment_started_at ? Date.parse(active.segment_started_at) : 0;
+        const segmentSeconds = running && segmentStartedAt ? Math.max(0, Math.floor((Date.now() - segmentStartedAt) / 1000)) : 0;
+        const remaining = Math.max(0, duration * 60 - Number(active.active_seconds || 0) - segmentSeconds);
+        let existingVisible = true;
+        try {
+          const raw = localStorage.getItem(`arz_focus_timer_v1:${sid}`);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed?.dockVisible === false) existingVisible = false;
+          }
+        } catch { /* ignore */ }
+        const synced = {
+          duration,
+          remaining,
+          running,
+          engaged: true,
+          dockVisible: existingVisible,
+          sessionId: active.id,
+          endsAt: running ? Date.now() + remaining * 1000 : null,
+          completionId: null,
+        };
+        setTimerState(synced);
+        writeTimerStorage(synced, sid);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [writeTimerStorage]);
+
+  useEffect(() => {
+    void refreshOverview();
+  }, [refreshOverview]);
+
+  useEffect(() => {
+    const read = () => {
+      try {
+        const prefix = 'arz_focus_timer_v1:';
+        const keys = studentId ? [`${prefix}${studentId}`] : Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) || '').filter((key) => key.startsWith(prefix));
+        const candidates = keys.map((key) => {
+          try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
+        }).filter((saved) => saved?.sessionId && saved.engaged && saved.dockVisible !== false);
+        setTimerState(candidates.find((saved) => saved.running) || candidates[0] || null);
+      } catch {
+        setTimerState(null);
+      }
+    };
+    read();
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key.startsWith('arz_focus_timer_v1:')) read();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [studentId]);
+
+  useEffect(() => {
+    if (!timerState?.running) return;
+    const interval = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(interval);
+  }, [timerState?.running]);
+
+  const duration = Number(timerState?.duration) || 25;
+  const endsAt = Number(timerState?.endsAt);
+  const remaining = timerState?.running && endsAt > 0
+    ? Math.max(0, Math.ceil((endsAt - now) / 1000))
+    : Math.max(0, Number(timerState?.remaining) || 0);
+
+  useEffect(() => {
+    const sessionId = timerState?.sessionId;
+    if (!sessionId || !timerState?.running || remaining > 0) return;
+    if (completingIdRef.current === sessionId) return;
+    completingIdRef.current = sessionId;
+    void (async () => {
+      try {
+        const response = await fetch(`/api/student-portal/focus/${encodeURIComponent(sessionId)}/complete`, { method: 'POST', credentials: 'include' });
+        const result = await response.json().catch(() => ({}));
+        if (response.status === 409 && Number(result.remainingSeconds) > 0) {
+          const waitSeconds = Math.min(5, Number(result.remainingSeconds));
+          const extended = {
+            ...timerState,
+            running: true,
+            engaged: true,
+            remaining: waitSeconds,
+            endsAt: Date.now() + waitSeconds * 1000,
+            completionId: null,
+          };
+          setTimerState(extended);
+          writeTimerStorage(extended);
+          completingIdRef.current = null;
+          return;
+        }
+        if (!response.ok) return;
+        if (studentId) {
+          try { localStorage.setItem(`arz_focus_timer_v1:${studentId}:saved`, sessionId); } catch { /* ignore */ }
+        }
+        const cleared = {
+          duration,
+          remaining: duration * 60,
+          running: false,
+          engaged: false,
+          dockVisible: false,
+          sessionId: null,
+          endsAt: null,
+          completionId: null,
+        };
+        setTimerState(null);
+        writeTimerStorage(cleared);
+        void refreshOverview();
+      } finally {
+        if (completingIdRef.current === sessionId) completingIdRef.current = null;
+      }
+    })();
+  }, [timerState, remaining, duration, studentId, writeTimerStorage, refreshOverview]);
+
+  const toggleFocus = async () => {
+    if (!timerState?.sessionId || actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
+    const sessionId = timerState.sessionId;
+    try {
+      if (timerState.running) {
+        const response = await fetch(`/api/student-portal/focus/${encodeURIComponent(sessionId)}/pause`, { method: 'POST', credentials: 'include' });
+        if (!response.ok) return;
+        const data = await response.json();
+        const nextRemaining = Math.max(0, duration * 60 - Number(data.activeSeconds || 0));
+        const nextState = { ...timerState, remaining: nextRemaining, running: false, engaged: true, endsAt: null };
+        setTimerState(nextState);
+        writeTimerStorage(nextState);
+      } else if (remaining > 0) {
+        const response = await fetch(`/api/student-portal/focus/${encodeURIComponent(sessionId)}/resume`, { method: 'POST', credentials: 'include' });
+        if (!response.ok) return;
+        const data = await response.json();
+        const startedAt = Date.parse(data.segmentStartedAt || '');
+        const elapsed = Number.isFinite(startedAt) && startedAt > 0 ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0;
+        const nextRemaining = Math.max(0, duration * 60 - Number(data.activeSeconds || 0) - elapsed);
+        const nextState = {
+          ...timerState,
+          remaining: nextRemaining,
+          running: true,
+          engaged: true,
+          dockVisible: true,
+          endsAt: Date.now() + nextRemaining * 1000,
+          completionId: null,
+        };
+        setNow(Date.now());
+        setTimerState(nextState);
+        writeTimerStorage(nextState);
+      }
+    } finally {
+      actionInFlightRef.current = false;
+    }
+  };
+
+  if (!timerState?.sessionId || !timerState.engaged || timerState.dockVisible === false || remaining <= 0) return null;
+  const label = `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`;
+  const progress = Math.min(100, Math.max(0, ((duration * 60 - remaining) / (duration * 60)) * 100));
+  const dailyGoal = Number(profile?.daily_goal_minutes || 0);
+  const liveMinutes = Math.floor(Math.max(0, duration * 60 - remaining) / 60);
+  const goalMinutes = Number(profile?.today_minutes || 0) + liveMinutes;
+  const goalLabel = dailyGoal > 0 ? `${Math.min(goalMinutes, dailyGoal)}/${dailyGoal}` : '—';
+
+  return (
+    <div className="sp-root" data-focus-dock-standalone="on" style={{ position: 'fixed', inset: 0, zIndex: 80, pointerEvents: 'none', background: 'transparent' }}>
+      <div className="sp-focus-dock" dir="rtl" role="timer" aria-live="off" aria-label={`مؤقت التركيز ${label}، تقدم الهدف اليومي ${goalLabel}`} style={{ '--focus-progress': `${progress}%` } as React.CSSProperties}>
+        <span className="sp-focus-dock__mini-icon"><SpIcon name="timer" /></span>
+        <b dir="ltr">{label}</b>
+        <small>{duration} د</small>
+        <small className="sp-focus-dock__goal"><SpIcon name="tg" />{goalLabel}</small>
+        {remaining > 0 && (
+          <button
+            type="button"
+            className="sp-focus-dock__pause"
+            onClick={toggleFocus}
+            aria-label={timerState.running ? 'إيقاف مؤقت التركيز' : 'متابعة مؤقت التركيز'}
+          >
+            {timerState.running ? <span aria-hidden="true">Ⅱ</span> : <SpIcon name="play" />}
+          </button>
+        )}
+        <i className={timerState.running ? 'is-running' : 'is-paused'} aria-hidden="true" />
+      </div>
+    </div>
+  );
+}
+
 function StandaloneLessonViewerPage() {
   const { lessonId = '' } = useParams<{ lessonId?: string }>();
   const search = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
@@ -17441,6 +19055,7 @@ function StandaloneLessonViewerPage() {
           isStandalone={true}
         />
       </main>
+      <StandaloneFocusDock />
     </div>
   );
 }
@@ -17626,7 +19241,30 @@ function StandaloneContentViewerPage() {
           </div>
         )}
       </main>
+      <StandaloneFocusDock />
     </div>
+  );
+}
+
+function TeacherMessagesPage() {
+  return (
+    <Shell mode="teacher">
+      <TeacherMessagesPanel />
+    </Shell>
+  );
+}
+
+function TeacherChallengesPage() {
+  const studentsQuery = useListStudents();
+  const students = (studentsQuery.data ?? []).map((s: any) => ({
+    id: String(s.id),
+    name: String(s.name || 'طالب'),
+    grade: String(s.grade || ''),
+  }));
+  return (
+    <Shell mode="teacher">
+      <TeacherChallengesPanel students={students} />
+    </Shell>
   );
 }
 
@@ -17642,6 +19280,7 @@ function Router() {
         <Route path="/auth/verify" component={LegacyVerifyRedirect} />
         <Route path="/auth/callback" component={AuthCallback} />
         <Route path="/auth/complete" component={CompleteProfilePage} />
+        <Route path="/student/card/verify" component={StudentCardVerificationPage} />
         <Route path="/student" component={StudentDashboardNew} />
         <Route path="/student/courses" component={StudentCoursesPage} />
         <Route path="/student/courses/:courseId" component={StudentCoursesPage} />
@@ -17667,6 +19306,8 @@ function Router() {
         <Route path="/teacher/exams" component={TeacherExamsPage} />
         <Route path="/teacher/assignments" component={TeacherAssignmentsPage} />
         <Route path="/teacher/announcements" component={TeacherAnnouncementsPage} />
+        <Route path="/teacher/messages" component={TeacherMessagesPage} />
+        <Route path="/teacher/challenges" component={TeacherChallengesPage} />
         <Route path="/teacher/notebooks" component={TeacherNotebooksPage} />
         <Route path="/teacher/report" component={TeacherReportPage} />
         <Route path="/teacher/books" component={TeacherBooksPage} />
@@ -17685,6 +19326,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+          <GlobalSiteTimeTracker />
           <Router />
         </WouterRouter>
         <Toaster />

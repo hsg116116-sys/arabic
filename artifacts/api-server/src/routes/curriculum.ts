@@ -58,14 +58,47 @@ export async function getSplitMap(): Promise<Record<string, boolean>> {
   }
 }
 
-/** بروفايل الطالب المختصر (الصف + الجنس + المدرسة + الدور) */
+const CURR_TAG_RE = /\n?<!--ARD_CURR:(gulf|pal|all)-->\s*$/;
+
+export function normalizeCurriculumName(v?: string | null): "المنهج الفلسطيني" | "المنهج الخليجي" | "الجميع" {
+  const s = String(v || "").trim();
+  if (s === "الجميع" || s === "all") return "الجميع";
+  if (s.includes("خليجي") || s === "gulf") return "المنهج الخليجي";
+  return "المنهج الفلسطيني";
+}
+
+export function packCurriculumTag(text: string, curriculum?: string): string {
+  const clean = String(text || "").replace(CURR_TAG_RE, "").trimEnd();
+  const norm = normalizeCurriculumName(curriculum);
+  if (norm === "المنهج الخليجي") return `${clean}\n<!--ARD_CURR:gulf-->`;
+  if (norm === "الجميع") return `${clean}\n<!--ARD_CURR:all-->`;
+  return clean;
+}
+
+export function unpackCurriculumTag(rawText: string): { text: string; curriculum: "المنهج الفلسطيني" | "المنهج الخليجي" | "الجميع" } {
+  const raw = String(rawText || "");
+  const m = raw.match(CURR_TAG_RE);
+  const text = raw.replace(CURR_TAG_RE, "").trim();
+  if (m?.[1] === "gulf") return { text, curriculum: "المنهج الخليجي" };
+  if (m?.[1] === "all") return { text, curriculum: "الجميع" };
+  return { text, curriculum: "المنهج الفلسطيني" };
+}
+
+export function curriculumMatches(itemCurriculum?: string, studentBranch?: string | null): boolean {
+  const itemC = normalizeCurriculumName(itemCurriculum);
+  if (itemC === "الجميع") return true;
+  const studentIsGulf = String(studentBranch || "").includes("خليجي");
+  return studentIsGulf ? itemC === "المنهج الخليجي" : itemC === "المنهج الفلسطيني";
+}
+
+/** بروفايل الطالب المختصر (الصف + الجنس + المدرسة + الدور + المنهج) */
 export async function getStudentProfile(
   userId?: string,
-): Promise<{ grade: string; gender: string | null; school: string; role: string } | null> {
+): Promise<{ grade: string; gender: string | null; school: string; role: string; branch: string } | null> {
   if (!userId) return null;
   try {
     const { data } = await supabaseQuery<any[]>(
-      `profiles?id=eq.${enc(userId)}&select=grade,gender,school,role&limit=1`,
+      `profiles?id=eq.${enc(userId)}&select=grade,gender,school,role,branch&limit=1`,
     );
     const p = data?.[0];
     if (!p) return null;
@@ -74,6 +107,7 @@ export async function getStudentProfile(
       gender: p.gender === "طالب" || p.gender === "طالبة" ? p.gender : null,
       school: p.school || "",
       role: p.role || "student",
+      branch: p.branch || "المنهج الفلسطيني",
     };
   } catch {
     return null;
@@ -176,10 +210,12 @@ export function itemVisible(
 }
 
 function courseToJson(c: any) {
+  const { text: cleanDesc, curriculum } = unpackCurriculumTag(c.description || "");
   return {
     id: c.id,
     title: c.title,
-    description: c.description || "",
+    description: cleanDesc,
+    curriculum,
     lessons: c.lessons_count ?? 0,
     duration: c.duration || "",
     color: c.color || "#2e7d32",
@@ -289,7 +325,7 @@ async function tolerantWrite(
 const COURSE_BASE = ["title", "description", "lessons_count", "duration", "color", "icon", "sort_order", "published"];
 // html_file_url/html_content داخل الأساس: لو فشل ماكرو التوسّع (خطأ عمود) يبقى الرابط محفوظاً
 const LESSON_BASE = ["course_id", "title", "description", "position", "content", "published", "html_content", "html_file_url"];
-const ASSESSMENT_BASE = ["course_id", "title", "questions_count", "duration", "available_date", "published"];
+const ASSESSMENT_BASE = ["course_id", "lesson_id", "title", "description", "unit_title", "questions_count", "duration", "available_date", "published", "grade", "term", "is_visible", "section", "school"];
 
 // ───────────────────────────── إعدادات التقسيم لكل صف ─────────────────────────────
 router.get("/curriculum/grade-settings", async (_req, res) => {
@@ -363,23 +399,31 @@ router.patch("/teacher/gates", requireAdmin, async (_req, res) => {
 // ───────────────────────────── الوحدات ─────────────────────────────
 router.get("/curriculum/courses", async (req, res) => {
   try {
-    const { grade, term, student, progress } = req.query as {
+    const { grade, term, student, progress, curriculum } = req.query as {
       grade?: string;
       term?: string;
       student?: string;
       progress?: string;
+      curriculum?: string;
     };
     let endpoint = "courses?order=sort_order.asc&limit=200";
     if (grade) endpoint += `&grade=eq.${enc(grade)}`;
     if (term) endpoint += `&term=eq.${enc(term)}`;
     const { data } = await supabaseQuery<any[]>(endpoint);
     let courses = (data || []).map(courseToJson);
+    if (curriculum && curriculum !== "الجميع") {
+      const targetC = normalizeCurriculumName(curriculum);
+      courses = courses.filter((c) => c.curriculum === targetC || c.curriculum === "الجميع");
+    }
 
-    // فلترة الأقسام (طلاب/طالبات) — التقسيم لكل صف لحاله
+    // فلترة الأقسام والمنهج (فلسطيني / خليجي)
     if (student === "1" && progress) {
       const [profile, splitMap] = await Promise.all([getStudentProfile(progress), getSplitMap()]);
       if (profile) {
-        courses = courses.filter((c) => itemVisible(c.grade, c.section, profile!.grade, profile!.gender, splitMap, c.school, profile!.school));
+        courses = courses.filter((c) =>
+          itemVisible(c.grade, c.section, profile!.grade, profile!.gender, splitMap, c.school, profile!.school)
+          && curriculumMatches(c.curriculum, profile!.branch),
+        );
       }
     }
 
@@ -422,7 +466,7 @@ router.post("/teacher/curriculum/courses", requireAdmin, async (req, res) => {
     const b = req.body || {};
     const full = {
       title: b.title || "وحدة تعليمية جديدة",
-      description: b.description || "",
+      description: packCurriculumTag(b.description || "", b.curriculum),
       lessons_count: Number(b.lessons) || Number(b.lessons_count) || 0,
       duration: b.duration || "",
       color: b.color || "#2e7d32",
@@ -453,7 +497,17 @@ router.patch("/teacher/curriculum/courses/:id", requireAdmin, async (req, res) =
     const b = req.body || {};
     const full: Record<string, any> = { updated_at: new Date().toISOString() };
     if (b.title !== undefined) full.title = b.title;
-    if (b.description !== undefined) full.description = b.description;
+    if (b.description !== undefined || b.curriculum !== undefined) {
+      let curCurr = b.curriculum;
+      let curDesc = b.description;
+      if (curDesc === undefined || curCurr === undefined) {
+        const { data: existing } = await supabaseQuery<any[]>(`courses?id=eq.${enc(req.params.id)}&select=description&limit=1`);
+        const unpacked = unpackCurriculumTag(existing?.[0]?.description || "");
+        if (curDesc === undefined) curDesc = unpacked.text;
+        if (curCurr === undefined) curCurr = unpacked.curriculum;
+      }
+      full.description = packCurriculumTag(curDesc || "", curCurr);
+    }
     if (b.lessons !== undefined || b.lessons_count !== undefined) full.lessons_count = Number(b.lessons ?? b.lessons_count) || 0;
     if (b.duration !== undefined) full.duration = b.duration;
     if (b.color !== undefined) full.color = b.color;
@@ -497,10 +551,175 @@ router.get("/curriculum/lessons/:id", async (req, res) => {
       res.status(404).json({ error: "الدرس غير موجود" });
       return;
     }
-    res.json(lessonToJson(data[0]));
+    const lesson: any = lessonToJson(data[0]);
+    const studentId = await resolveStudentIdFromRequest(req, res).catch(() => null);
+    if (studentId) {
+      const lpRes = await supabaseQuery<any[]>(
+        `lesson_progress?user_id=eq.${enc(studentId)}&lesson_id=eq.${enc(req.params.id)}&limit=1`,
+      ).catch(() => ({ data: [] }));
+      const lp = lpRes.data?.[0];
+      if (lp) {
+        const completed = Boolean(lp.completed || lp.completed_at);
+        lesson.progressPercent = completed ? 100 : Math.max(0, Math.min(100, Number(lp.progress_percent ?? 0)));
+        lesson.completed = completed;
+        lesson.completedAt = lp.completed_at || null;
+        lesson.htmlState = lp.html_state || {};
+        lesson.timeSpentSeconds = Number(lp.time_spent_seconds || 0);
+      }
+    }
+    res.json(lesson);
   } catch (err: any) {
     logger.error({ err }, "GET /curriculum/lessons/:id failed");
     res.status(500).json({ error: "تعذر جلب الدرس" });
+  }
+});
+
+// ───────────────────────────── تقدم الدرس (HTML / تفاعلي) ─────────────────────────────
+router.get("/curriculum/lessons/:id/progress", requireAuth, async (req, res) => {
+  try {
+    const studentId = await resolveStudentIdFromRequest(req, res);
+    if (!studentId) {
+      res.json({ progressPercent: 0, completed: false, htmlState: {}, timeSpentSeconds: 0 });
+      return;
+    }
+    const { data } = await supabaseQuery<any[]>(
+      `lesson_progress?user_id=eq.${enc(studentId)}&lesson_id=eq.${enc(req.params.id)}&limit=1`,
+    ).catch(() => ({ data: [] }));
+    const lp = data?.[0];
+    if (!lp) {
+      res.json({ progressPercent: 0, completed: false, htmlState: {}, timeSpentSeconds: 0 });
+      return;
+    }
+    const completed = Boolean(lp.completed || lp.completed_at);
+    res.json({
+      progressPercent: completed ? 100 : Math.max(0, Math.min(100, Number(lp.progress_percent ?? 0))),
+      completed,
+      completedAt: lp.completed_at || null,
+      htmlState: lp.html_state || {},
+      timeSpentSeconds: Number(lp.time_spent_seconds || 0),
+    });
+  } catch (err: any) {
+    logger.error({ err }, "GET /curriculum/lessons/:id/progress failed");
+    res.status(500).json({ error: "تعذر جلب تقدم الدرس" });
+  }
+});
+
+router.post("/curriculum/lessons/:id/progress", requireAuth, async (req, res) => {
+  try {
+    const lessonId = String(req.params.id);
+    const studentId = await resolveStudentIdFromRequest(req, res);
+    if (!studentId) {
+      res.status(401).json({ error: "يجب تسجيل الدخول أولاً" });
+      return;
+    }
+
+    const rawPct = Number(req.body?.progressPercent ?? 0);
+    const incomingPct = Number.isFinite(rawPct) ? Math.max(0, Math.min(100, Math.round(rawPct))) : 0;
+    const incomingCompleted = Boolean(req.body?.completed) || incomingPct >= 95;
+    const incomingState = req.body?.htmlState && typeof req.body.htmlState === "object" ? req.body.htmlState : {};
+    const incomingSeconds = Math.max(0, Math.round(Number(req.body?.timeSpentSeconds ?? 0)));
+
+    const existingRes = await supabaseQuery<any[]>(
+      `lesson_progress?user_id=eq.${enc(studentId)}&lesson_id=eq.${enc(lessonId)}&limit=1`,
+    ).catch(() => ({ data: [] }));
+    const existing = existingRes.data?.[0];
+
+    const wasCompleted = Boolean(existing?.completed || existing?.completed_at);
+    const prevPct = wasCompleted ? 100 : Math.max(0, Number(existing?.progress_percent ?? 0));
+    const finalCompleted = wasCompleted || incomingCompleted;
+    const finalPct = finalCompleted ? 100 : Math.max(prevPct, incomingPct);
+    const mergedState = { ...(existing?.html_state || {}), ...incomingState };
+    const finalSeconds = Math.max(Number(existing?.time_spent_seconds || 0), incomingSeconds);
+    const completedAt = existing?.completed_at || (finalCompleted ? new Date().toISOString() : null);
+
+    // حفظ في lesson_progress (مع توافق خلفي لو لم تُضَف الأعمدة الجديدة بعد)
+    try {
+      await supabaseQuery("lesson_progress?on_conflict=user_id,lesson_id", {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: [{
+          user_id: studentId,
+          lesson_id: lessonId,
+          progress_percent: finalPct,
+          completed: finalCompleted,
+          completed_at: completedAt,
+          html_state: mergedState,
+          time_spent_seconds: finalSeconds,
+          updated_at: new Date().toISOString(),
+        }],
+      });
+    } catch {
+      if (finalCompleted) {
+        await supabaseQuery("lesson_progress", {
+          method: "POST",
+          headers: { Prefer: "resolution=merge-duplicates" },
+          body: [{ user_id: studentId, lesson_id: lessonId, completed_at: completedAt || new Date().toISOString() }],
+        }).catch(() => undefined);
+      }
+    }
+
+    // إعادة حساب تقدم الوحدة تلقائياً في course_progress
+    let courseProgress = 0;
+    let courseId = String(req.body?.courseId || "");
+    if (!courseId) {
+      const lRes = await supabaseQuery<any[]>(`lessons?id=eq.${enc(lessonId)}&select=course_id,title&limit=1`).catch(() => ({ data: [] }));
+      courseId = lRes.data?.[0]?.course_id || "";
+    }
+    if (courseId) {
+      const [cLessonsRes, cProgRes] = await Promise.all([
+        supabaseQuery<any[]>(`lessons?course_id=eq.${enc(courseId)}&published=eq.true&select=id&limit=300`).catch(() => ({ data: [] })),
+        supabaseQuery<any[]>(`lesson_progress?user_id=eq.${enc(studentId)}&select=lesson_id,progress_percent,completed,completed_at&limit=500`).catch(() => ({ data: [] })),
+      ]);
+      const courseLessons = cLessonsRes.data || [];
+      if (courseLessons.length > 0) {
+        const lpMap = new Map<string, number>();
+        for (const r of cProgRes.data || []) {
+          const pct = (r.completed || r.completed_at) ? 100 : Math.max(0, Math.min(100, Number(r.progress_percent ?? 0)));
+          lpMap.set(String(r.lesson_id), pct);
+        }
+        lpMap.set(lessonId, finalPct);
+        const totalPct = courseLessons.reduce((sum, l) => sum + (lpMap.get(String(l.id)) || 0), 0);
+        courseProgress = Math.round(totalPct / courseLessons.length);
+        await supabaseQuery("course_progress?on_conflict=user_id,course_id", {
+          method: "POST",
+          headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+          body: [{ user_id: studentId, course_id: courseId, progress: courseProgress }],
+        }).catch(() => undefined);
+      }
+    }
+
+    // منح نقاط خبرة عند إكمال الدرس لأول مرة
+    if (finalCompleted && !wasCompleted) {
+      const profRes = await supabaseQuery<any[]>(`student_portal_profiles?student_id=eq.${enc(studentId)}&select=xp&limit=1`).catch(() => ({ data: [] }));
+      if (profRes.data?.[0]) {
+        const nextXp = Number(profRes.data[0].xp || 0) + 25;
+        await supabaseQuery(`student_portal_profiles?student_id=eq.${enc(studentId)}`, {
+          method: "PATCH",
+          body: { xp: nextXp, updated_at: new Date().toISOString() },
+        }).catch(() => undefined);
+      }
+      await supabaseQuery("student_activity_log", {
+        method: "POST",
+        body: {
+          student_id: studentId,
+          title: "إكمال درس تفاعلي",
+          icon: "book",
+          xp_delta: 25,
+        },
+      }).catch(() => undefined);
+    }
+
+    res.json({
+      success: true,
+      progressPercent: finalPct,
+      completed: finalCompleted,
+      courseProgress,
+      htmlState: mergedState,
+      timeSpentSeconds: finalSeconds,
+    });
+  } catch (err: any) {
+    logger.error({ err }, "POST /curriculum/lessons/:id/progress failed");
+    res.status(500).json({ error: "تعذر حفظ تقدم الدرس" });
   }
 });
 
@@ -517,10 +736,24 @@ router.get("/curriculum/courses/:id/lessons", async (req, res) => {
     );
     let lessons = (data || []).map(lessonToJson);
 
+    const studentId = await resolveStudentIdFromRequest(req, res).catch(() => null);
+    const progressMap = new Map<string, any>();
+    if (studentId && lessons.length > 0) {
+      const lpRes = await supabaseQuery<any[]>(
+        `lesson_progress?user_id=eq.${enc(studentId)}&select=lesson_id,progress_percent,completed,completed_at,time_spent_seconds&limit=500`,
+      ).catch(() => ({ data: [] }));
+      for (const row of lpRes.data || []) {
+        progressMap.set(String(row.lesson_id), row);
+      }
+    }
+
     // لا بوابات: قفل الدرس يدوي فقط (زر/حالة/ظهور) — قسم "آخر ما وصلنا" أُزيل نهائياً.
     lessons = lessons.map((l) => {
       const statusLocked = l.status === "locked" || l.status === "hidden";
       const manualLocked = !!l.isLocked || statusLocked || !l.isVisible || l.published === false;
+      const lp = progressMap.get(String(l.id));
+      const completed = Boolean(lp?.completed || lp?.completed_at);
+      const progressPercent = completed ? 100 : Math.max(0, Math.min(100, Number(lp?.progress_percent ?? 0)));
       return {
         ...l,
         locked: manualLocked,
@@ -528,6 +761,10 @@ router.get("/curriculum/courses/:id/lessons", async (req, res) => {
         manualLocked,
         isEmpty: l.status === "empty",
         lockReason: manualLocked ? "manual" : "open",
+        progressPercent,
+        completed,
+        completedAt: lp?.completed_at || null,
+        timeSpentSeconds: Number(lp?.time_spent_seconds || 0),
       };
     });
     res.json(lessons);
@@ -620,10 +857,74 @@ router.delete("/teacher/curriculum/lessons/:id", requireAdmin, async (req, res) 
   }
 });
 
+const EXAM_META_RE = /\n?<!--ARD_EXAM_META:([\s\S]*?)-->\s*$/;
+
+type RichExamMeta = {
+  htmlContent?: string;
+  htmlFileUrl?: string;
+  documentUrl?: string;
+  documentName?: string;
+  examKind?: string;
+  allowRetake?: boolean;
+  curriculum?: string;
+};
+
+function packAssessmentDescription(desc: string, meta: RichExamMeta): string {
+  const cleanDesc = String(desc || "").replace(EXAM_META_RE, "").trimEnd();
+  const compact: RichExamMeta = {};
+  if (meta.htmlContent) compact.htmlContent = meta.htmlContent;
+  if (meta.htmlFileUrl) compact.htmlFileUrl = meta.htmlFileUrl;
+  if (meta.documentUrl) compact.documentUrl = meta.documentUrl;
+  if (meta.documentName) compact.documentName = meta.documentName;
+  if (meta.examKind && meta.examKind !== "quiz") compact.examKind = meta.examKind;
+  if (meta.allowRetake) compact.allowRetake = true;
+  if (meta.curriculum && meta.curriculum !== "المنهج الفلسطيني") compact.curriculum = meta.curriculum;
+  if (!Object.keys(compact).length) return cleanDesc;
+  return `${cleanDesc}\n<!--ARD_EXAM_META:${JSON.stringify(compact)}-->`;
+}
+
+function unpackAssessmentRow(a: any): {
+  description: string;
+  htmlContent: string;
+  htmlFileUrl: string;
+  documentUrl: string;
+  documentName: string;
+  examKind: "quiz" | "html" | "bundle" | "document";
+  allowRetake: boolean;
+  curriculum: "المنهج الفلسطيني" | "المنهج الخليجي" | "الجميع";
+} {
+  const rawDesc = String(a?.description || "");
+  let meta: RichExamMeta = {};
+  const match = rawDesc.match(EXAM_META_RE);
+  if (match?.[1]) {
+    try {
+      meta = JSON.parse(match[1]) || {};
+    } catch {
+      meta = {};
+    }
+  }
+  const description = rawDesc.replace(EXAM_META_RE, "").trim();
+  const htmlContent = String(a?.html_content ?? meta.htmlContent ?? "");
+  const htmlFileUrl = String(a?.html_file_url ?? meta.htmlFileUrl ?? "");
+  const documentUrl = String(a?.document_url ?? meta.documentUrl ?? "");
+  const documentName = String(a?.document_name ?? meta.documentName ?? "");
+  const allowRetake = a?.allow_retake !== undefined ? Boolean(a.allow_retake) : Boolean(meta.allowRetake);
+  const curriculum = normalizeCurriculumName(a?.curriculum ?? meta.curriculum);
+  let examKind = String(a?.exam_kind ?? meta.examKind ?? "") as any;
+  if (!["quiz", "html", "bundle", "document"].includes(examKind)) {
+    const urlLower = (htmlFileUrl || documentUrl).toLowerCase();
+    if (documentUrl || /\.(pdf|docx?|pptx?)(\?|$)/i.test(urlLower)) examKind = "document";
+    else if (/\.(tar|tar\.gz|tgz|zip|srcbundle)(\?|$)/i.test(urlLower) || urlLower.includes("/bundles/") || urlLower.includes("ard-source")) examKind = "bundle";
+    else if (htmlContent || htmlFileUrl) examKind = "html";
+    else examKind = "quiz";
+  }
+  return { description, htmlContent, htmlFileUrl, documentUrl, documentName, examKind, allowRetake, curriculum };
+}
+
 // ───────────────────────────── الاختبارات + باني الأسئلة ─────────────────────────────
 router.get("/curriculum/assessments", async (req, res) => {
   try {
-    const { grade, term, student, student_id } = req.query as { grade?: string; term?: string; student?: string; student_id?: string };
+    const { grade, term, student, student_id, curriculum } = req.query as { grade?: string; term?: string; student?: string; student_id?: string; curriculum?: string };
     let endpoint = "assessments?order=available_date.asc&limit=200";
     if (grade) endpoint += `&grade=eq.${enc(grade)}`;
     if (term) endpoint += `&term=eq.${enc(term)}`;
@@ -645,24 +946,43 @@ router.get("/curriculum/assessments", async (req, res) => {
       const { data: allQ } = await supabaseQuery<any[]>("assessment_questions?select=assessment_id&limit=5000");
       for (const q of allQ || []) realCounts[q.assessment_id] = (realCounts[q.assessment_id] || 0) + 1;
     } catch { /* تجاهل */ }
-    let list = (data || []).map((a) => ({
-      id: a.id,
-      courseId: a.course_id || null,
-      lessonId: a.lesson_id || null,
-      lessonTitle: (a.lesson_id && lessonTitles[a.lesson_id]) || "",
-      title: a.title,
-      description: a.description || "",
-      unitTitle: a.unit_title || "",
-      questions: realCounts[a.id] ?? a.questions_count ?? 0,
-      duration: a.duration || "20 دقيقة",
-      date: a.available_date || "",
-      grade: a.grade || "الصف العاشر",
-      term: a.term || "الفصل الأول",
-      published: a.published !== false,
-      isVisible: a.is_visible !== false,
-      section: a.section || "الجميع",
-    school: String(a.school || "").trim(),
-    }));
+    let list = (data || []).map((a) => {
+      const rich = unpackAssessmentRow(a);
+      return {
+        id: a.id,
+        courseId: a.course_id || null,
+        lessonId: a.lesson_id || null,
+        lessonTitle: (a.lesson_id && lessonTitles[a.lesson_id]) || "",
+        title: a.title,
+        description: rich.description,
+        unitTitle: a.unit_title || "",
+        questions: realCounts[a.id] ?? a.questions_count ?? 0,
+        duration: a.duration || "20 دقيقة",
+        date: a.available_date || "",
+        grade: a.grade || "الصف العاشر",
+        term: a.term || "الفصل الأول",
+        published: a.published !== false,
+        isVisible: a.is_visible !== false,
+        section: a.section || "الجميع",
+        school: String(a.school || "").trim(),
+        htmlContent: rich.htmlContent,
+        htmlFileUrl: rich.htmlFileUrl,
+        documentUrl: rich.documentUrl,
+        documentName: rich.documentName,
+        examKind: rich.examKind,
+        allowRetake: rich.allowRetake,
+        curriculum: rich.curriculum,
+        attempted: false,
+        attemptsCount: 0,
+        myScore: null as number | null,
+        myStatus: "" as string,
+        lockedByAttempt: false,
+      };
+    });
+    if (curriculum && curriculum !== "الجميع") {
+      const targetC = normalizeCurriculumName(curriculum);
+      list = list.filter((a) => a.curriculum === targetC || a.curriculum === "الجميع");
+    }
     if (student === "1") list = list.filter((a) => a.published && a.isVisible);
     // طالب بلا ملف تعريف لا يرى إلا بنود صفه ومدرسته — بلا ملف، لا شيء يُكشف.
     // المعرّف من الجلسة عند غياب ما ترسله الواجهة: التحميل قد يسبق جاهزية اللوحة،
@@ -679,11 +999,48 @@ router.get("/curriculum/assessments", async (req, res) => {
         return;
       }
       if (!isStaffRole(profile.role)) {
-        list = list.filter((a) => itemVisible(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school));
+        list = list.filter((a) =>
+          itemVisible(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school)
+          && curriculumMatches(a.curriculum, profile.branch),
+        );
       }
     } else if (sid) {
       const [profile, splitMap] = await Promise.all([getStudentProfile(sid), getSplitMap()]);
-      if (profile && !isStaffRole(profile.role)) list = list.filter((a) => itemVisible(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school));
+      if (profile && !isStaffRole(profile.role)) {
+        list = list.filter((a) =>
+          itemVisible(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school)
+          && curriculumMatches(a.curriculum, profile.branch),
+        );
+      }
+    }
+    if (sid && list.length) {
+      try {
+        const { data: attempts } = await supabaseQuery<any[]>(
+          `assessment_attempts?user_id=eq.${enc(sid)}&select=assessment_id,score,status,completed_at&order=completed_at.desc&limit=1000`,
+        );
+        const byAss: Record<string, any[]> = {};
+        for (const att of attempts || []) {
+          if (!byAss[att.assessment_id]) byAss[att.assessment_id] = [];
+          byAss[att.assessment_id].push(att);
+        }
+        list = list.map((a) => {
+          const arr = byAss[a.id] || [];
+          if (!arr.length) return a;
+          const completed = arr.filter((x) => x.status === "مكتمل" || Number(x.score) > 0);
+          const bestScore = completed.length
+            ? Math.max(...completed.map((x) => Number(x.score) || 0))
+            : Number(arr[0]?.score) || 0;
+          const latestStatus = arr[0]?.status || "مكتمل";
+          return {
+            ...a,
+            attempted: true,
+            attemptsCount: arr.length,
+            myScore: bestScore,
+            myStatus: latestStatus,
+            lockedByAttempt: !a.allowRetake,
+          };
+        });
+      } catch { /* تجاهل */ }
     }
     res.json(list);
   } catch (err: any) {
@@ -742,11 +1099,21 @@ router.post("/teacher/curriculum/assessments", requireAdmin, async (req, res) =>
       res.status(400).json({ error: "عنوان الاختبار مطلوب" });
       return;
     }
+    const richMeta: RichExamMeta = {
+      htmlContent: String(b.htmlContent ?? b.html_content ?? ""),
+      htmlFileUrl: String(b.htmlFileUrl ?? b.html_file_url ?? ""),
+      documentUrl: String(b.documentUrl ?? b.document_url ?? ""),
+      documentName: String(b.documentName ?? b.document_name ?? ""),
+      examKind: String(b.examKind ?? b.exam_kind ?? ""),
+      allowRetake: Boolean(b.allowRetake ?? b.allow_retake ?? false),
+      curriculum: b.curriculum ? normalizeCurriculumName(b.curriculum) : undefined,
+    };
+    const packedDesc = packAssessmentDescription(b.description || "", richMeta);
     const full = {
       course_id: firstUuid(b.courseId, b.course_id),
       lesson_id: firstUuid(b.lessonId, b.lesson_id),
       title: b.title,
-      description: b.description || "",
+      description: packedDesc,
       unit_title: b.unitTitle || b.unit_title || "",
       questions_count: Array.isArray(b.questions) ? b.questions.length : Number(b.questions) || 0,
       duration: b.duration || "20 دقيقة",
@@ -807,7 +1174,42 @@ router.patch("/teacher/curriculum/assessments/:id", requireAdmin, async (req, re
     if (b.term !== undefined) full.term = b.term;
     if (b.isVisible !== undefined || b.is_visible !== undefined) full.is_visible = (b.isVisible ?? b.is_visible) !== false;
     if (b.section !== undefined) full.section = b.section || "الجميع";
-  if (b.school !== undefined) full.school = String(b.school || "").trim();
+    if (b.school !== undefined) full.school = String(b.school || "").trim();
+    const hasRichPatch =
+      b.htmlContent !== undefined ||
+      b.html_content !== undefined ||
+      b.htmlFileUrl !== undefined ||
+      b.html_file_url !== undefined ||
+      b.documentUrl !== undefined ||
+      b.document_url !== undefined ||
+      b.documentName !== undefined ||
+      b.document_name !== undefined ||
+      b.examKind !== undefined ||
+      b.exam_kind !== undefined ||
+      b.allowRetake !== undefined ||
+      b.allow_retake !== undefined ||
+      b.curriculum !== undefined ||
+      b.description !== undefined;
+    if (hasRichPatch) {
+      const { data: curRows } = await supabaseQuery<any[]>(`assessments?id=eq.${enc(req.params.id)}&limit=1`);
+      const curUnpacked = unpackAssessmentRow(curRows?.[0] || {});
+      const nextMeta: RichExamMeta = {
+        htmlContent: String(b.htmlContent ?? b.html_content ?? curUnpacked.htmlContent),
+        htmlFileUrl: String(b.htmlFileUrl ?? b.html_file_url ?? curUnpacked.htmlFileUrl),
+        documentUrl: String(b.documentUrl ?? b.document_url ?? curUnpacked.documentUrl),
+        documentName: String(b.documentName ?? b.document_name ?? curUnpacked.documentName),
+        examKind: String(b.examKind ?? b.exam_kind ?? curUnpacked.examKind),
+        allowRetake:
+          b.allowRetake !== undefined
+            ? Boolean(b.allowRetake)
+            : b.allow_retake !== undefined
+              ? Boolean(b.allow_retake)
+              : curUnpacked.allowRetake,
+        curriculum: b.curriculum !== undefined ? normalizeCurriculumName(b.curriculum) : curUnpacked.curriculum,
+      };
+      const baseDesc = b.description !== undefined ? String(b.description || "") : curUnpacked.description;
+      full.description = packAssessmentDescription(baseDesc, nextMeta);
+    }
     const r = await tolerantWrite("assessments", "PATCH", `assessments?id=eq.${enc(req.params.id)}`, full, [...ASSESSMENT_BASE]);
     if (r.error) throw new Error(String(r.error));
     res.json({ success: true, message: "تم حفظ الاختبار!" });
@@ -871,24 +1273,33 @@ router.get("/teacher/curriculum/assessments/:id/attempts", requireAdmin, async (
     const best: Record<string, any> = {};
     for (const a of data || []) {
       const prev = best[a.user_id];
-      if (!prev || Number(a.score) > Number(prev.score)) best[a.user_id] = a;
+      const aDone = a.status === "مكتمل" ? 1 : 0;
+      const pDone = prev?.status === "مكتمل" ? 1 : 0;
+      if (!prev || aDone > pDone || (aDone === pDone && Number(a.score) > Number(prev.score))) {
+        best[a.user_id] = a;
+      }
     }
     res.json(
-      Object.values(best).map((a: any) => ({
-        userId: a.user_id,
-        score: Number(a.score) || 0,
-        status: a.status || "مكتمل",
-        completedAt: a.completed_at || "",
-        attempts: (data || []).filter((x: any) => x.user_id === a.user_id).length,
-        student: {
-          id: a.user_id,
-          name: profiles[a.user_id]?.full_name || "طالب",
-          grade: profiles[a.user_id]?.grade || "",
-          school: profiles[a.user_id]?.school || "",
-          section: profiles[a.user_id]?.section || "",
-          avatarUrl: profiles[a.user_id]?.avatar_url || "",
-        },
-      })),
+      Object.values(best).map((a: any) => {
+        const meta0 = Array.isArray(a.answers) && a.answers[0] && typeof a.answers[0] === "object" ? a.answers[0] : null;
+        return {
+          userId: a.user_id,
+          score: Number(a.score) || 0,
+          rawScore: meta0?.rawScore ?? null,
+          maxScore: meta0?.maxScore ?? null,
+          status: a.status || "مكتمل",
+          completedAt: a.completed_at || "",
+          attempts: (data || []).filter((x: any) => x.user_id === a.user_id).length,
+          student: {
+            id: a.user_id,
+            name: profiles[a.user_id]?.full_name || "طالب",
+            grade: profiles[a.user_id]?.grade || "",
+            school: profiles[a.user_id]?.school || "",
+            section: profiles[a.user_id]?.section || "",
+            avatarUrl: profiles[a.user_id]?.avatar_url || "",
+          },
+        };
+      }),
     );
   } catch (err: any) {
     logger.error({ err }, "GET assessment attempts failed");
@@ -1195,7 +1606,17 @@ router.patch("/teacher/curriculum/assignments/:id", requireAdmin, async (req, re
     const b = req.body || {};
     const full: Record<string, any> = { updated_at: new Date().toISOString() };
     if (b.title !== undefined) full.title = b.title;
-    if (b.description !== undefined) full.description = b.description;
+    if (b.description !== undefined || b.curriculum !== undefined) {
+      let curCurr = b.curriculum;
+      let curDesc = b.description;
+      if (curDesc === undefined || curCurr === undefined) {
+        const { data: existing } = await supabaseQuery<any[]>(`assignments?id=eq.${enc(req.params.id)}&select=description&limit=1`);
+        const unpacked = unpackCurriculumTag(existing?.[0]?.description || "");
+        if (curDesc === undefined) curDesc = unpacked.text;
+        if (curCurr === undefined) curCurr = unpacked.curriculum;
+      }
+      full.description = packCurriculumTag(curDesc || "", curCurr);
+    }
     if (b.unit !== undefined) full.unit = b.unit;
     if (b.courseId !== undefined || b.course_id !== undefined) full.course_id = firstUuid(b.courseId, b.course_id);
     if (b.lessonId !== undefined || b.lesson_id !== undefined) full.lesson_id = firstUuid(b.lessonId, b.lesson_id);
@@ -1516,6 +1937,147 @@ router.post("/teacher/curriculum/assessments/:id/record", requireAdmin, async (r
   } catch (err: any) {
     logger.error({ err }, "POST assessment record failed");
     res.status(500).json({ error: "تعذر تسجيل النتيجة" });
+  }
+});
+
+/** فتح اختبار (HTML / TAR / مستند) — يمنع الفتح مرتين إلا إذا سمح الأستاذ بإعادة المحاولة */
+router.post("/curriculum/assessments/:id/open", requireAuth, async (req, res) => {
+  try {
+    const assessmentId = String(req.params.id || "").trim();
+    const sid = await resolveStudentIdFromRequest(req, res, req.body?.studentId || req.body?.userId);
+    if (!sid) {
+      res.status(401).json({ error: "يرجى تسجيل الدخول أولاً" });
+      return;
+    }
+    const { data: assRows } = await supabaseQuery<any[]>(`assessments?id=eq.${enc(assessmentId)}&limit=1`);
+    const ass = assRows?.[0];
+    if (!ass) {
+      res.status(404).json({ error: "الاختبار غير موجود" });
+      return;
+    }
+    const rich = unpackAssessmentRow(ass);
+    const { data: existing } = await supabaseQuery<any[]>(
+      `assessment_attempts?assessment_id=eq.${enc(assessmentId)}&user_id=eq.${enc(sid)}&order=completed_at.desc&limit=5`,
+    );
+    if (existing?.length && !rich.allowRetake) {
+      res.status(403).json({
+        error: "تم فتح هذا الاختبار مسبقاً — ممنوع فتح الاختبار أكثر من مرة إلا بإذن الأستاذ.",
+        code: "ALREADY_ATTEMPTED",
+        score: Number(existing[0]?.score) || 0,
+      });
+      return;
+    }
+    const created = await supabaseQuery<any[]>("assessment_attempts?select=id", {
+      method: "POST",
+      body: [{
+        assessment_id: assessmentId,
+        user_id: sid,
+        status: "مفتوح",
+        score: 0,
+        answers: [],
+        completed_at: new Date().toISOString(),
+      }],
+    });
+    const attemptId = Array.isArray(created.data) ? created.data[0]?.id : null;
+    res.json({ ok: true, attemptId, allowRetake: rich.allowRetake });
+  } catch (err: any) {
+    logger.error({ err }, "POST /curriculum/assessments/:id/open failed");
+    res.status(500).json({ error: "تعذر فتح الاختبار" });
+  }
+});
+
+/** تسجيل علامة الاختبار (مستند / HTML / موقع TAR) تلقائياً عبر الجسر الذكي أو عند التسليم */
+router.post("/curriculum/assessments/:id/submit-rich", requireAuth, async (req, res) => {
+  try {
+    const assessmentId = String(req.params.id || "").trim();
+    const b = req.body || {};
+    const sid = await resolveStudentIdFromRequest(req, res, b.studentId || b.userId);
+    if (!sid) {
+      res.status(401).json({ error: "يرجى تسجيل الدخول أولاً" });
+      return;
+    }
+    const { data: assRows } = await supabaseQuery<any[]>(`assessments?id=eq.${enc(assessmentId)}&limit=1`);
+    const ass = assRows?.[0];
+    if (!ass) {
+      res.status(404).json({ error: "الاختبار غير موجود" });
+      return;
+    }
+    const rich = unpackAssessmentRow(ass);
+    const rawScore = Number(b.score);
+    const score = Number.isFinite(rawScore) ? Math.max(0, Math.min(100, Math.round(rawScore))) : 0;
+    const attemptId = b.attemptId ? String(b.attemptId) : null;
+    const answerMeta = [{
+      source: String(b.source || "smart-bridge"),
+      rawScore: b.rawScore ?? null,
+      maxScore: b.maxScore ?? null,
+      matchedText: b.matchedText ? String(b.matchedText).slice(0, 200) : "",
+      submittedAt: new Date().toISOString(),
+    }];
+
+    if (attemptId) {
+      await supabaseQuery(`assessment_attempts?id=eq.${enc(attemptId)}&user_id=eq.${enc(sid)}`, {
+        method: "PATCH",
+        body: {
+          score,
+          status: b.status || "مكتمل",
+          answers: answerMeta,
+          completed_at: new Date().toISOString(),
+        },
+      });
+      res.json({ success: true, score, attemptId });
+      return;
+    }
+
+    const { data: existing } = await supabaseQuery<any[]>(
+      `assessment_attempts?assessment_id=eq.${enc(assessmentId)}&user_id=eq.${enc(sid)}&order=completed_at.desc&limit=1`,
+    );
+    if (existing?.[0]) {
+      if (!rich.allowRetake && existing[0].status === "مكتمل" && Number(existing[0].score) >= score) {
+        res.json({ success: true, score: Number(existing[0].score) || score, attemptId: existing[0].id });
+        return;
+      }
+      await supabaseQuery(`assessment_attempts?id=eq.${enc(existing[0].id)}`, {
+        method: "PATCH",
+        body: {
+          score,
+          status: b.status || "مكتمل",
+          answers: answerMeta,
+          completed_at: new Date().toISOString(),
+        },
+      });
+      res.json({ success: true, score, attemptId: existing[0].id });
+      return;
+    }
+
+    const created = await supabaseQuery<any[]>("assessment_attempts?select=id", {
+      method: "POST",
+      body: [{
+        assessment_id: assessmentId,
+        user_id: sid,
+        status: b.status || "مكتمل",
+        score,
+        answers: answerMeta,
+        completed_at: new Date().toISOString(),
+      }],
+    });
+    res.json({ success: true, score, attemptId: Array.isArray(created.data) ? created.data[0]?.id : null });
+  } catch (err: any) {
+    logger.error({ err }, "POST /curriculum/assessments/:id/submit-rich failed");
+    res.status(500).json({ error: "تعذر حفظ نتيجة الاختبار" });
+  }
+});
+
+/** إعادة فتح محاولة لطالب محدد من لوحة الأستاذ */
+router.delete("/teacher/curriculum/assessments/:id/attempts/:userId", requireAdmin, async (req, res) => {
+  try {
+    await supabaseQuery(
+      `assessment_attempts?assessment_id=eq.${enc(req.params.id)}&user_id=eq.${enc(req.params.userId)}`,
+      { method: "DELETE" },
+    );
+    res.json({ success: true, message: "تمت إعادة فتح الاختبار للطالب بنجاح" });
+  } catch (err: any) {
+    logger.error({ err }, "DELETE assessment attempt failed");
+    res.status(500).json({ error: "تعذر إعادة فتح المحاولة" });
   }
 });
 

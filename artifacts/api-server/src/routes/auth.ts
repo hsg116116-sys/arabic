@@ -11,10 +11,30 @@ import {
 } from "@workspace/api-zod";
 import { logger } from "../lib/logger";
 import { getSupabaseUser, supabaseQuery } from "../lib/supabase";
-import { checkEmailAllowed } from "../lib/email-policy";
+import { checkEmailAllowed, checkFullNameAllowed } from "../lib/email-policy";
 import { getAdminEmails, getOwnerEmail } from "./platform";
 
 const router: IRouter = Router();
+
+/** محدّد معدل بسيط لحماية مسارات الدخول والتسجيل واستعادة كلمة المرور */
+const authAttempts = new Map<string, { count: number; resetAt: number }>();
+function rateLimitAuth(req: any, res: any, next: () => void) {
+  const ip = String(req.ip || req.headers["x-forwarded-for"] || "unknown").split(",")[0].trim();
+  const key = `${req.path}:${ip}`;
+  const now = Date.now();
+  const entry = authAttempts.get(key);
+  if (!entry || now > entry.resetAt) {
+    authAttempts.set(key, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    next();
+    return;
+  }
+  if (entry.count >= 25) {
+    res.status(429).json({ error: "محاولات كثيرة متتالية؛ انتظر قليلاً ثم أعد المحاولة." });
+    return;
+  }
+  entry.count += 1;
+  next();
+}
 const authUnavailableMessage = "خدمة المصادقة غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.";
 
 const SUPABASE_URL = process.env.SUPABASE_URL || "https://zjxotgcsbsfwrfqtximw.supabase.co";
@@ -118,8 +138,10 @@ function callbackUrlFromRequest(req: { headers: Record<string, unknown> }): stri
   }
   if (origin) return `${origin}/auth/callback`;
   const forwardedProto = headers["x-forwarded-proto"];
-  const proto = typeof forwardedProto === "string" ? forwardedProto.split(",")[0].trim() : "http";
-  const host = headers.host || "localhost:5173";
+  const proto = typeof forwardedProto === "string"
+    ? forwardedProto.split(",")[0].trim()
+    : (process.env.NODE_ENV === "production" ? "https" : "http");
+  const host = headers.host || (process.env.NODE_ENV === "production" ? "www.dalilek.online" : "localhost:5173");
   return `${proto}://${host}/auth/callback`;
 }
 
@@ -287,14 +309,20 @@ async function confirmEmailAndOpenSession(
   }
 }
 
-router.post("/auth/register", async (req, res): Promise<void> => {
+router.post("/auth/register", rateLimitAuth, async (req, res): Promise<void> => {
   const parsed = RegisterAccountBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
 
-  // ── القيد الوحيد: نطاق بريد مسموح + بريد واحد لكل حساب ──
+  // ── القيد الأمني: منع أسماء الإدارة أو البريد المحجوز + نطاق بريد مسموح ──
+  const nameCheck = checkFullNameAllowed(parsed.data.fullName);
+  if (!nameCheck.ok) {
+    res.status(400).json({ error: nameCheck.error });
+    return;
+  }
+
   const emailCheck = checkEmailAllowed(parsed.data.email);
   if (!emailCheck.ok) {
     res.status(400).json({ error: emailCheck.error });
@@ -402,7 +430,7 @@ router.post("/auth/register", async (req, res): Promise<void> => {
   );
 });
 
-router.post("/auth/login", async (req, res): Promise<void> => {
+router.post("/auth/login", rateLimitAuth, async (req, res): Promise<void> => {
   const parsed = LoginAccountBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -439,7 +467,7 @@ router.post("/auth/login", async (req, res): Promise<void> => {
   );
 });
 
-router.post("/auth/forgot-password", async (req, res): Promise<void> => {
+router.post("/auth/forgot-password", rateLimitAuth, async (req, res): Promise<void> => {
   const parsed = RequestPasswordResetBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -654,6 +682,13 @@ router.post("/auth/complete-profile", async (req, res): Promise<void> => {
     return;
   }
 
+  const nameCheck = checkFullNameAllowed(profile.full_name);
+  if (!nameCheck.ok) {
+    res.status(400).json({ error: nameCheck.error });
+    return;
+  }
+  profile.full_name = nameCheck.fullName;
+
   const { error } = await supabaseQuery("profiles", {
     method: "POST",
     body: [profile],
@@ -705,6 +740,55 @@ router.post("/auth/refresh", async (req, res): Promise<void> => {
     return;
   }
   res.json({ authenticated: true });
+});
+
+/** تغيير كلمة المرور للمستخدم المسجّل */
+router.post("/auth/change-password", async (req, res): Promise<void> => {
+  const accessToken = (req.cookies?.supabase_access_token as string | undefined) || (await trySilentRefresh(req, res));
+  if (!accessToken) {
+    res.status(401).json({ error: "انتهت الجلسة. سجل الدخول من جديد." });
+    return;
+  }
+  const user = await getSupabaseUser(accessToken);
+  if (!user?.email) {
+    res.status(401).json({ error: "تعذر التحقق من الجلسة." });
+    return;
+  }
+  const currentPassword = String(req.body?.currentPassword ?? "");
+  const newPassword = String(req.body?.newPassword ?? "");
+  if (newPassword.length < 8) {
+    res.status(400).json({ error: "كلمة السر الجديدة يجب أن تكون 8 أحرف على الأقل." });
+    return;
+  }
+
+  // التحقق من كلمة السر الحالية أولاً (إن وُجدت)
+  if (currentPassword) {
+    const verify = await supabaseRequest("token?grant_type=password", {
+      email: user.email,
+      password: currentPassword,
+    });
+    if (!verify.response.ok) {
+      res.status(400).json({ error: "كلمة السر الحالية غير صحيحة." });
+      return;
+    }
+  }
+
+  const targetUrl = `${SUPABASE_URL.replace(/\/+$/, "")}/auth/v1/user`;
+  const upd = await fetch(targetUrl, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ password: newPassword }),
+  });
+  if (!upd.ok) {
+    const errBody = (await upd.json().catch(() => ({}))) as Record<string, unknown>;
+    res.status(400).json({ error: String(errBody.msg ?? errBody.message ?? "تعذر تغيير كلمة السر.") });
+    return;
+  }
+  res.json({ ok: true, message: "تم تحديث كلمة السر بنجاح." });
 });
 
 router.post("/auth/logout", (_req, res) => {

@@ -123,6 +123,7 @@ function toStudentShape(profile: any, progress: number): any {
     email: profile.email || "",
     school: profile.school || "",
     branch: profile.branch || "",
+    curriculum: String(profile.branch || "").includes("خليجي") ? "المنهج الخليجي" : "المنهج الفلسطيني",
     grade: profile.grade || "",
     section: profile.section || "",
     gender: profile.gender || "",
@@ -402,14 +403,29 @@ router.get("/student/dashboard", requireAuth, async (req, res) => {
         icon: c.icon || "book-open",
       }));
 
-    const announcements = (announcementsData || []).map((a) => ({
+    const { getStudentProfile, getSplitMap, itemVisible } = await import('./curriculum');
+    const [studentProfile, splitMap] = await Promise.all([
+      getStudentProfile(activeStudent.id),
+      getSplitMap(),
+    ]);
+    const announcements = (announcementsData || [])
+      .filter((a) => studentProfile && itemVisible(
+        a.grade,
+        a.section,
+        studentProfile.grade,
+        studentProfile.gender,
+        splitMap,
+        a.school,
+        studentProfile.school,
+      ))
+      .map((a) => ({
       id: a.id,
       title: a.title,
       body: a.body,
       date: new Date(a.published_at || a.created_at).toLocaleDateString("ar-EG", { month: "short", day: "numeric" }),
       type: a.announcement_type || "إرشاد",
       audience: a.audience || "الجميع",
-    }));
+      }));
 
     const studentDashboard = {
       student: { ...toStudentShape(activeStudent, progressPercent), book: studentBook },
@@ -552,11 +568,20 @@ router.post("/lessons/:id/complete", requireAuth, async (req, res) => {
       return;
     }
 
-    await supabaseQuery("lesson_progress", {
-      method: "POST",
-      body: [{ user_id: userId, lesson_id: lessonId, completed_at: new Date().toISOString() }],
-      headers: { Prefer: "resolution=merge-duplicates" },
-    });
+    const nowIso = new Date().toISOString();
+    try {
+      await supabaseQuery("lesson_progress?on_conflict=user_id,lesson_id", {
+        method: "POST",
+        body: [{ user_id: userId, lesson_id: lessonId, progress_percent: 100, completed: true, completed_at: nowIso, updated_at: nowIso }],
+        headers: { Prefer: "resolution=merge-duplicates" },
+      });
+    } catch {
+      await supabaseQuery("lesson_progress", {
+        method: "POST",
+        body: [{ user_id: userId, lesson_id: lessonId, completed_at: nowIso }],
+        headers: { Prefer: "resolution=merge-duplicates" },
+      });
+    }
 
     res.json({ success: true, message: "تم تسجيل إكمال الدرس بنجاح!" });
   } catch (err: any) {
@@ -856,6 +881,30 @@ router.post("/assessments/:id/attempt", requireAuth, async (req, res) => {
         return;
       }
     } catch { /* أعمدة غير موجودة: لا نمنع */ }
+
+    try {
+      const { data: assMetaRows } = await supabaseQuery<any[]>(`assessments?id=eq.${encodeURIComponent(assessmentId)}&limit=1`);
+      const assRow = assMetaRows?.[0];
+      const rawDesc = String(assRow?.description || "");
+      const metaMatch = rawDesc.match(/\n?<!--ARD_EXAM_META:([\s\S]*?)-->\s*$/);
+      let metaAllowRetake = false;
+      if (metaMatch?.[1]) {
+        try { metaAllowRetake = Boolean(JSON.parse(metaMatch[1])?.allowRetake); } catch { /* ignore */ }
+      }
+      const allowRetake = assRow?.allow_retake !== undefined ? Boolean(assRow.allow_retake) : metaAllowRetake;
+      if (!allowRetake) {
+        const { data: prevAtt } = await supabaseQuery<any[]>(
+          `assessment_attempts?assessment_id=eq.${encodeURIComponent(assessmentId)}&user_id=eq.${encodeURIComponent(studentId)}&limit=1`,
+        );
+        if (prevAtt?.length) {
+          res.status(403).json({
+            error: "تم أداء هذا الاختبار مسبقاً — ممنوع فتح أو إعادة الاختبار مرتين إلا بإذن الأستاذ.",
+            code: "ALREADY_ATTEMPTED",
+          });
+          return;
+        }
+      }
+    } catch { /* ignore */ }
 
     const questions = await getAssessmentQuestions(assessmentId);
     if (!questions.length) {
@@ -1179,6 +1228,7 @@ router.get("/teacher/students/report", requireAdmin, async (req, res) => {
         phone: p.phone || "",
         school: p.school || "",
         branch: p.branch || "",
+        curriculum: String(p.branch || "").includes("خليجي") ? "المنهج الخليجي" : "المنهج الفلسطيني",
         grade: p.grade || "",
         section: p.section || "",
         gender: p.gender || "",

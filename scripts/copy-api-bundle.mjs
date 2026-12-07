@@ -14,7 +14,7 @@ const outDir = resolve(root, "api");
 // ننسخ ملف الدالة وحده: Vercel considers كل ملف داخل api/ كدالة مستقلة،
 // وعمال pino (pino-pretty/worker) لا تُستخدم في الإنتاج أصلاً لأن Logger
 // يعطّل الـ transport عند NODE_ENV=production.
-const files = ["index.mjs"];
+const files = [{ from: "vercel.mjs", to: "index.mjs" }];
 
 if (!existsSync(dist)) {
   console.error("[copy-api] مجلد البناء غير موجود — شغّل pnpm run build:api أولاً");
@@ -24,16 +24,16 @@ if (!existsSync(dist)) {
 mkdirSync(outDir, { recursive: true });
 
 let copied = 0;
-for (const name of files) {
-  const from = resolve(dist, name);
-  if (!existsSync(from)) continue; // ملفات workers اختيارية (لا تُستخدم في الإنتاج)
-  const to = resolve(outDir, name);
+for (const file of files) {
+  const from = resolve(dist, file.from);
+  if (!existsSync(from)) continue;
+  const to = resolve(outDir, file.to);
   try {
     copyFileSync(from, to);
     copied++;
-    console.log(`[copy-api] ${name} → api/${name} (${Math.round(statSync(to).size / 1024)}KB)`);
+    console.log(`[copy-api] ${file.from} → api/${file.to} (${Math.round(statSync(to).size / 1024)}KB)`);
   } catch (err) {
-    console.warn(`[copy-api] تعذّر نسخ ${name}: ${err?.message || err}`);
+    console.warn(`[copy-api] تعذّر نسخ ${file.from}: ${err?.message || err}`);
   }
 }
 

@@ -439,3 +439,88 @@
 .ro-mode input[type='file'] {
   display: none !important;
 }
+
+.student-entry-loading {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: #164e63;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(234, 179, 8, .13), transparent 42%),
+    linear-gradient(145deg, #f5fcfb, #eaf7f8);
+}
+
+.student-entry-loading__card {
+  width: min(100%, 390px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 34px 28px 30px;
+  border: 1px solid rgba(22, 78, 99, .1);
+  border-radius: 28px;
+  background: rgba(255, 255, 255, .82);
+  box-shadow: 0 22px 60px -32px rgba(8, 51, 68, .35);
+  text-align: center;
+}
+
+.student-entry-loading__mark {
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 24px;
+  border-radius: 19px;
+  color: #f5d77e;
+  background: linear-gradient(145deg, #164e63, #1c625f);
+  box-shadow: 0 10px 24px -12px rgba(8, 51, 68, .65);
+}
+
+.student-entry-loading__spinner {
+  width: 30px;
+  height: 30px;
+  margin-bottom: 14px;
+  border: 3px solid rgba(22, 78, 99, .14);
+  border-top-color: #d5a915;
+  border-radius: 50%;
+  animation: student-entry-spin .75s linear infinite;
+}
+
+.student-entry-loading__eyebrow {
+  margin: 0;
+  color: #64818a;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.student-entry-loading h1 {
+  margin: 5px 0 0;
+  color: #164e63;
+  font: 800 21px/1.5 'Noto Kufi Arabic', 'Tajawal', sans-serif;
+}
+
+.student-entry-loading__message {
+  margin: 5px 0 18px;
+  color: #69838b;
+  font-size: 13px;
+}
+
+.student-entry-loading__track {
+  width: 100%;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #e7f0ee;
+}
+
+.student-entry-loading__track span {
+  display: block;
+  width: 38%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #d5a915, #1c625f);
+  animation: student-entry-progress 1.35s ease-in-out infinite alternate;
+}
+
+@keyframes student-entry-spin { to { transform: rotate(360deg); } }
+@keyframes student-entry-progress { to { transform: translateX(165%); } }
