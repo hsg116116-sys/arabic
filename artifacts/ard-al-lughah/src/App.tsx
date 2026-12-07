@@ -4165,12 +4165,23 @@ function StudentRichExamViewer({
   onSubmitted: () => void;
 }) {
   const [detected, setDetected] = useState<{ score: number; rawScore?: number | null; maxScore?: number | null; matchedText?: string; source?: string } | null>(null);
+  const [telemetry, setTelemetry] = useState<{
+    answerDetails: any[];
+    answeredCount: number;
+    totalQuestions: number;
+    correctCount: number;
+    elapsedSeconds: number;
+    tabSwitches: number;
+  }>({ answerDetails: [], answeredCount: 0, totalQuestions: Number(exam?.questions || exam?.questionsList?.length || 0), correctCount: 0, elapsedSeconds: 0, tabSwitches: 0 });
   const [saving, setSaving] = useState(false);
   const [savedScore, setSavedScore] = useState<number | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
   const [zoom, setZoom] = useState(1);
   const [readingTheme, setReadingTheme] = useState<'light' | 'sepia' | 'dark'>('light');
   const viewerRef = useRef<HTMLDivElement>(null);
   const lastSavedRef = useRef<number | null>(null);
+  const telemetryRef = useRef(telemetry);
+  telemetryRef.current = telemetry;
 
   useEffect(() => {
     const iframe = viewerRef.current?.querySelector('iframe');
@@ -4182,11 +4193,16 @@ function StudentRichExamViewer({
     try { iframe?.contentWindow?.postMessage({ type: 'ARD_SET_THEME', theme: readingTheme }, '*'); } catch { /* ignore */ }
   }, [readingTheme]);
 
-  const submitScoreToServer = useCallback(async (payload: { score: number; rawScore?: number | null; maxScore?: number | null; matchedText?: string; source?: string }, finish = false) => {
+  const submitScoreToServer = useCallback(async (
+    payload: { score: number; rawScore?: number | null; maxScore?: number | null; matchedText?: string; source?: string },
+    finish = false,
+    statusOverride?: string,
+  ) => {
     if (!exam?.id) return;
-    if (!finish && lastSavedRef.current === payload.score) return;
-    lastSavedRef.current = payload.score;
+    if (!finish && statusOverride !== 'قيد الحل' && lastSavedRef.current === payload.score) return;
+    if (statusOverride !== 'قيد الحل') lastSavedRef.current = payload.score;
     setSaving(true);
+    const t = telemetryRef.current;
     try {
       await jsonFetch(`/api/curriculum/assessments/${exam.id}/submit-rich`, {
         method: 'POST',
@@ -4194,32 +4210,70 @@ function StudentRichExamViewer({
           studentId,
           attemptId,
           score: payload.score,
-          rawScore: payload.rawScore ?? null,
-          maxScore: payload.maxScore ?? null,
+          rawScore: payload.rawScore ?? (t.totalQuestions ? t.correctCount : null),
+          maxScore: payload.maxScore ?? (t.totalQuestions || null),
+          correctCount: t.correctCount,
+          totalQuestions: t.totalQuestions || exam?.questions || null,
+          elapsedSeconds: t.elapsedSeconds,
+          tabSwitches: t.tabSwitches,
+          answerDetails: t.answerDetails,
           matchedText: payload.matchedText || '',
           source: payload.source || 'smart-bridge',
-          status: 'مكتمل',
+          status: statusOverride || 'مكتمل',
         },
       });
-      setSavedScore(payload.score);
-      onSubmitted();
+      setLastSyncedAt(new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }));
+      if (statusOverride !== 'قيد الحل') {
+        setSavedScore(payload.score);
+        onSubmitted();
+      }
       if (finish) onClose();
     } catch {
       /* ignore transient network error */
     } finally {
       setSaving(false);
     }
-  }, [exam?.id, studentId, attemptId, onSubmitted, onClose]);
+  }, [exam?.id, exam?.questions, studentId, attemptId, onSubmitted, onClose]);
 
   const handleScoreDetected = useCallback((payload: { score: number; rawScore?: number | null; maxScore?: number | null; matchedText?: string; source?: string }) => {
     setDetected(payload);
-    void submitScoreToServer(payload, false);
+    void submitScoreToServer(payload, false, 'مكتمل');
   }, [submitScoreToServer]);
 
+  const lastAutoSyncLenRef = useRef(0);
+  const handleTelemetry = useCallback((t: any) => {
+    const next = {
+      answerDetails: Array.isArray(t?.answerDetails) ? t.answerDetails : [],
+      answeredCount: Number(t?.answeredCount || 0),
+      totalQuestions: Number(t?.totalQuestions || exam?.questions || 0),
+      correctCount: Number(t?.correctCount || 0),
+      elapsedSeconds: Number(t?.elapsedSeconds || 0),
+      tabSwitches: Number(t?.tabSwitches || 0),
+    };
+    setTelemetry(next);
+    if (next.answerDetails.length > lastAutoSyncLenRef.current) {
+      lastAutoSyncLenRef.current = next.answerDetails.length;
+      const livePct = next.totalQuestions > 0 ? Math.round((next.correctCount / next.totalQuestions) * 100) : 0;
+      void submitScoreToServer({ score: detected?.score ?? livePct, source: 'live-monitor' }, false, 'قيد الحل');
+    }
+  }, [exam?.questions, detected?.score, submitScoreToServer]);
+
   const finishExam = () => {
-    const finalPayload = detected || { score: savedScore ?? 100, source: exam?.examKind === 'document' ? 'document-completed' : 'manual-finish' };
-    void submitScoreToServer(finalPayload, true);
+    const t = telemetryRef.current;
+    const computedFromAnswers = t.totalQuestions > 0 && t.answerDetails.some((d) => typeof d.isCorrect === 'boolean')
+      ? Math.round((t.correctCount / t.totalQuestions) * 100)
+      : null;
+    const finalPayload = detected || {
+      score: savedScore ?? computedFromAnswers ?? (exam?.examKind === 'document' ? 100 : 0),
+      rawScore: t.totalQuestions ? t.correctCount : null,
+      maxScore: t.totalQuestions || null,
+      source: exam?.examKind === 'document' ? 'document-completed' : 'manual-finish',
+    };
+    void submitScoreToServer(finalPayload, true, 'مكتمل');
   };
+
+  const mm = String(Math.floor(telemetry.elapsedSeconds / 60)).padStart(2, '0');
+  const ss = String(telemetry.elapsedSeconds % 60).padStart(2, '0');
 
   return (
     <div ref={viewerRef} className="fixed inset-0 z-50 flex flex-col bg-[#f0fdff]" dir="rtl">
@@ -4237,12 +4291,22 @@ function StudentRichExamViewer({
             <div className="flex flex-wrap items-center gap-2 text-[10px] text-white/85 sm:text-[11px]">
               {exam.unitTitle ? <span>{exam.unitTitle}</span> : null}
               {exam.lessonTitle ? <span>· {exam.lessonTitle}</span> : null}
+              {telemetry.answeredCount > 0 || telemetry.totalQuestions > 0 ? (
+                <span className="rounded-full bg-white/15 px-2 py-0.5 font-extrabold text-white">
+                  📝 الإجابات: {telemetry.answeredCount}{telemetry.totalQuestions ? `/${telemetry.totalQuestions}` : ''}
+                </span>
+              ) : null}
+              <span className="rounded-full bg-white/15 px-2 py-0.5 font-extrabold tabular-nums text-white">
+                ⏱ {mm}:{ss}
+              </span>
               <span className={`rounded-full px-2 py-0.5 font-extrabold ${savedScore !== null ? 'bg-[#16a34a] text-white' : 'bg-white/15 text-[#fde68a]'}`}>
                 {savedScore !== null
                   ? `🎯 العلامة المسجلة: ${savedScore}%${detected?.rawScore != null && detected?.maxScore != null ? ` (${detected.rawScore}/${detected.maxScore})` : ''}`
-                  : exam.examKind === 'document'
-                    ? '📄 مستند اختبار'
-                    : '⏳ يتتبع علامتك تلقائياً...'}
+                  : lastSyncedAt
+                    ? `✓ مراقبة ذكية نشطة (آخر حفظ ${lastSyncedAt})`
+                    : exam.examKind === 'document'
+                      ? '📄 مستند اختبار'
+                      : '🛡️ مراقبة الإجابات والعلامة نشطة...'}
               </span>
             </div>
           </div>
@@ -4277,7 +4341,7 @@ function StudentRichExamViewer({
         <LessonInteractiveContent
           lesson={{ ...exam, htmlFileUrl: exam.htmlFileUrl || exam.documentUrl }}
           isStandalone
-          examMode={{ examId: exam.id, onScoreDetected: handleScoreDetected }}
+          examMode={{ examId: exam.id, knownQuestions: exam.questionsList || [], onScoreDetected: handleScoreDetected, onTelemetry: handleTelemetry }}
         />
       </div>
       <StandaloneFocusDock />
@@ -4313,68 +4377,142 @@ function AssessmentsPage() {
 
   // gradeExams أولاً دائماً (ولو فارغة) — ولا نعرض query.data الناقصة إذا كان صف الطالب معروفاً
   const examList = gradeExams ?? (studentGrade ? [] : query.data);
-  const [activeQuiz, setActiveQuiz] = useState<any | null>(null);
-  const [activeRichExam, setActiveRichExam] = useState<{ exam: any; attemptId?: string | null } | null>(null);
-  const [openingId, setOpeningId] = useState<string>('');
+  const [directExam, setDirectExam] = useState<{ exam: any; attemptId?: string | null } | null>(null);
+  const [directQuiz, setDirectQuiz] = useState<any | null>(null);
+  const [directLoading, setDirectLoading] = useState(false);
+  const [directError, setDirectError] = useState('');
   const [lockNotice, setLockNotice] = useState<string>('');
   const { assessmentId = '' } = useParams();
-  const quizOpened = useRef(false);
+  const [, setLocation] = useLocation();
 
-  const openAssessment = useCallback(async (assessment: any) => {
+  // فتح الاختبار دائماً في رابط مستقل (تبويب جديد) وليس في نافذة منبثقة
+  const openAssessmentInNewLink = useCallback((assessment: any) => {
     if (!assessment) return;
     if (deadlineInfo(assessment.date)?.passed) return;
     if (assessment.lockedByAttempt) {
       setLockNotice(`تم أداء اختبار «${assessment.title}» مسبقاً (${assessment.myScore ?? 0}%) — لا يمكن فتحه مرة أخرى إلا بإذن الأستاذ.`);
       return;
     }
-    const isRich = Boolean(assessment.htmlFileUrl || assessment.htmlContent || assessment.documentUrl);
-    if (!isRich) {
-      setActiveQuiz(assessment);
+    const targetUrl = `/student/assessments/${assessment.id}`;
+    const win = window.open(targetUrl, '_blank', 'noopener');
+    if (!win) {
+      setLocation(targetUrl);
+    }
+  }, [setLocation]);
+
+  // رابط مباشر: /student/assessments/:id يفتح الاختبار في صفحة كاملة مستقلة بدون أي نافذة منبثقة
+  useEffect(() => {
+    if (!assessmentId) {
+      setDirectExam(null);
+      setDirectQuiz(null);
+      setDirectError('');
       return;
     }
-    setLockNotice('');
-    setOpeningId(assessment.id);
-    try {
-      const res: any = await jsonFetch(`/api/curriculum/assessments/${assessment.id}/open`, {
-        method: 'POST',
-        body: { studentId: examsStudentId },
-      });
-      setActiveRichExam({ exam: assessment, attemptId: res?.attemptId || null });
-      loadGradeExams();
-    } catch (err: any) {
-      setLockNotice(err?.message || 'لا يمكن فتح هذا الاختبار مرة أخرى.');
-      loadGradeExams();
-    } finally {
-      setOpeningId('');
-    }
-  }, [examsStudentId, loadGradeExams]);
+    let live = true;
+    setDirectLoading(true);
+    setDirectError('');
+    (async () => {
+      try {
+        const qs = examsStudentId ? `?student_id=${encodeURIComponent(examsStudentId)}` : '';
+        const assessment: any = await jsonFetch(`/api/curriculum/assessments/${assessmentId}${qs}`);
+        if (!live) return;
+        if (deadlineInfo(assessment?.date)?.passed) {
+          setDirectError('انتهت مهلة هذا الاختبار — لم يعد متاحاً للتقديم.');
+          return;
+        }
+        if (assessment?.lockedByAttempt) {
+          setDirectError(`تم أداء اختبار «${assessment.title}» مسبقاً (${assessment.myScore ?? 0}%) — لا يمكن فتحه مرة أخرى إلا بإذن الأستاذ.`);
+          return;
+        }
+        const isRich = Boolean(assessment?.htmlFileUrl || assessment?.htmlContent || assessment?.documentUrl);
+        if (isRich) {
+          const res: any = await jsonFetch(`/api/curriculum/assessments/${assessment.id}/open`, {
+            method: 'POST',
+            body: { studentId: examsStudentId },
+          });
+          if (!live) return;
+          setDirectExam({ exam: assessment, attemptId: res?.attemptId || assessment.activeAttemptId || null });
+        } else {
+          setDirectQuiz(assessment);
+        }
+      } catch (err: any) {
+        if (live) setDirectError(err?.message || 'تعذر فتح الاختبار.');
+      } finally {
+        if (live) setDirectLoading(false);
+      }
+    })();
+    return () => { live = false; };
+  }, [assessmentId, examsStudentId]);
 
-  // رابط مباشر: /student/assessments/:id يفتح الاختبار بوجه الطالب فوراً
-  useEffect(() => {
-    if (!assessmentId || quizOpened.current || !examList?.length) return;
-    const hit = examList.find((a: any) => String(a.id) === assessmentId);
-    if (hit) {
-      quizOpened.current = true;
-      void openAssessment(hit);
+  if (assessmentId) {
+    if (directExam) {
+      return (
+        <StudentRichExamViewer
+          exam={directExam.exam}
+          attemptId={directExam.attemptId}
+          studentId={examsStudentId}
+          onClose={() => {
+            setLocation('/student/assessments');
+            loadGradeExams();
+            void query.refetch();
+          }}
+          onSubmitted={() => {
+            loadGradeExams();
+            void query.refetch();
+          }}
+        />
+      );
     }
-  }, [assessmentId, examList, openAssessment]);
-
-  if (activeRichExam) {
+    if (directQuiz) {
+      return (
+        <div className="min-h-screen bg-[#f6fbfb]" dir="rtl">
+          <div className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-border bg-gradient-to-l from-[#164E63] via-[#0E7490] to-[#164E63] px-4 py-3 text-white shadow-md sm:px-6">
+            <button
+              type="button"
+              onClick={() => setLocation('/student/assessments')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-extrabold text-white ring-1 ring-white/25 hover:bg-white/25"
+            >
+              <ChevronRight size={15} /> العودة للتقييمات
+            </button>
+            <div className="min-w-0 flex-1 text-center">
+              <p className="text-[11px] font-bold text-white/80">اختبار تفاعلي مباشر</p>
+              <h1 className="truncate font-display text-base font-extrabold">{directQuiz.title}</h1>
+            </div>
+            <span className="rounded-xl bg-white/15 px-3 py-1 text-xs font-bold">{directQuiz.duration || '20 دقيقة'}</span>
+          </div>
+          <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+            <div className="rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-8">
+              <QuizRunner
+                key={directQuiz.id}
+                assessment={directQuiz}
+                onClose={() => setLocation('/student/assessments')}
+                onFinished={() => { loadGradeExams(); void query.refetch(); }}
+              />
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
-      <StudentRichExamViewer
-        exam={activeRichExam.exam}
-        attemptId={activeRichExam.attemptId}
-        studentId={examsStudentId}
-        onClose={() => {
-          setActiveRichExam(null);
-          loadGradeExams();
-          void query.refetch();
-        }}
-        onSubmitted={() => {
-          loadGradeExams();
-          void query.refetch();
-        }}
-      />
+      <div className="grid min-h-screen place-items-center bg-[#f6fbfb] p-6" dir="rtl">
+        <div className="w-full max-w-md rounded-3xl border border-border bg-card p-8 text-center shadow-lg">
+          {directLoading ? (
+            <>
+              <RefreshCw size={32} className="mx-auto animate-spin text-primary" />
+              <p className="mt-4 font-display text-lg font-extrabold text-primary">جاري فتح الاختبار...</p>
+              <p className="mt-1 text-xs text-muted-foreground">يتم تجهيز بيئة المراقبة الذكية وتسجيل الإجابات</p>
+            </>
+          ) : (
+            <>
+              <Lock size={34} className="mx-auto text-amber-600" />
+              <p className="mt-4 font-display text-lg font-extrabold text-primary">{directError || 'تعذر تحميل الاختبار'}</p>
+              <Button onClick={() => setLocation('/student/assessments')} variant="primary" className="mt-6 w-full py-3">
+                العودة إلى صفحة التقييمات
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
     );
   }
 
@@ -4441,35 +4579,21 @@ function AssessmentsPage() {
                   {d.passed ? <Lock size={14} /> : <Clock3 size={14} />} {d.label}
                 </p>
               ) : null; })()}
-              <Button onClick={() => void openAssessment(assessment)} disabled={isLocked || openingId === assessment.id} variant="primary" className="mt-5 w-full py-3.5 shadow-md disabled:opacity-60" data-testid={`button-assessment-${assessment.id}`}>
+              <Button onClick={() => openAssessmentInNewLink(assessment)} disabled={isLocked} variant="primary" className="mt-5 w-full py-3.5 shadow-md disabled:opacity-60" data-testid={`button-assessment-${assessment.id}`}>
                 {deadlineInfo(assessment.date)?.passed ? (
                   <><Lock size={16} /> انتهت المهلة — مغلق</>
                 ) : assessment.lockedByAttempt ? (
                   <><Lock size={16} /> تم أداء الاختبار ({effectiveScore}%) — مغلق</>
-                ) : openingId === assessment.id ? (
-                  <><RefreshCw size={16} className="animate-spin" /> جاري فتح الاختبار...</>
                 ) : done ? (
-                  <>إعادة الاختبار وتحسين النتيجة <ArrowLeft size={16} /></>
+                  <>إعادة الاختبار في صفحة مستقلة <ArrowLeft size={16} /></>
                 ) : (
-                  <>{isRich ? 'بدء الاختبار التفاعلي الآن' : 'ابدأ الاختبار التفاعلي الآن'} <ArrowLeft size={16} /></>
+                  <>{isRich ? 'بدء الاختبار التفاعلي (رابط مستقل)' : 'ابدأ الاختبار التفاعلي (رابط مستقل)'} <ArrowLeft size={16} /></>
                 )}
               </Button>
             </div>
             );
           })}
         </div>
-      )}
-
-      {/* Quiz Modal — مشغّل تفاعلي متحرك */}
-      {activeQuiz && (
-        <Modal title={activeQuiz.title} eyebrow="اختبار تفاعلي مباشر" onClose={() => setActiveQuiz(null)} maxWidth="max-w-2xl">
-          <QuizRunner
-            key={activeQuiz.id}
-            assessment={activeQuiz}
-            onClose={() => setActiveQuiz(null)}
-            onFinished={() => { loadGradeExams(); void query.refetch(); }}
-          />
-        </Modal>
       )}
     </Shell>
   );
@@ -7943,7 +8067,7 @@ function isExternalWebSite(url?: string): boolean {
 /** العارض المتكامل لجميع أنواع المحتوى التفاعلي (مواقع خارجية، صفحات HTML، أكواد، حزم برمجية) */
 function LessonInteractiveContent({ lesson, exam, onStartExam, onReachEnd, isStandalone = false, examMode }: {
   lesson: any; exam?: any; onStartExam?: () => void; onReachEnd?: () => void; isStandalone?: boolean;
-  examMode?: { examId: string; onScoreDetected?: (payload: { score: number; rawScore?: number | null; maxScore?: number | null; matchedText?: string; source?: string }) => void };
+  examMode?: { examId: string; knownQuestions?: any[]; onScoreDetected?: (payload: { score: number; rawScore?: number | null; maxScore?: number | null; matchedText?: string; source?: string }) => void; onTelemetry?: (telemetry: any) => void };
 }) {
   const fileUrl = String(lesson?.htmlFileUrl || '').trim();
   const isDirectWeb = isExternalWebSite(fileUrl);
@@ -8035,6 +8159,10 @@ function LessonInteractiveContent({ lesson, exam, onStartExam, onReachEnd, isSta
         });
         return;
       }
+      if (examMode && ev.data.type === 'ARD_EXAM_TELEMETRY' && String(ev.data.examId || '') === String(examMode.examId || '')) {
+        examMode.onTelemetry?.(ev.data);
+        return;
+      }
       if (ev.data.type === 'ARD_LESSON_PROGRESS' && String(ev.data.lessonId || '') === String(lesson?.id || '')) {
         const pct = Math.max(0, Math.min(100, Math.round(Number(ev.data.progressPercent || 0))));
         const comp = Boolean(ev.data.completed) || pct >= 95;
@@ -8119,7 +8247,7 @@ function LessonInteractiveContent({ lesson, exam, onStartExam, onReachEnd, isSta
   const rawHtml: string | null = inline && resolved.mode === 'inline' ? resolved.inline : sourceUrl ? source.srcdoc : bundleUrl ? bundle.html : extHtml;
   const html: string | null = useMemo(() => {
     if (!rawHtml) return null;
-    if (examMode) return injectExamScoreBridge(rawHtml, examMode.examId);
+    if (examMode) return injectExamScoreBridge(rawHtml, examMode.examId, examMode.knownQuestions || []);
     return injectHtmlProgressBridge(rawHtml, String(lesson?.id || ''), Number(lesson?.progressPercent || 0), lesson?.htmlState || {});
   }, [rawHtml, lesson?.id, lesson?.progressPercent, lesson?.htmlState, examMode]);
   const bundleMeta = bundleUrl ? bundle.meta : null;
@@ -9470,9 +9598,38 @@ function CurriculumManagerPage({ onlyTab, hero }: {
   const [examModal, setExamModal] = useState(false);
   const [examForm, setExamForm] = useState<any>({ title: '', description: '', courseId: '', lessonId: '', duration: '20 دقيقة', published: true, isVisible: true, htmlContent: '', htmlFileUrl: '', documentUrl: '', documentName: '', examKind: 'quiz', allowRetake: false });
   const [examUploadingHtml, setExamUploadingHtml] = useState(false);
+  const [examParsingHtml, setExamParsingHtml] = useState(false);
+  const [examParsedSummary, setExamParsedSummary] = useState<any>(null);
   const [examUploadingBundle, setExamUploadingBundle] = useState<number | false>(false);
   const [examBundleStage, setExamBundleStage] = useState('');
   const [examBundleInfo, setExamBundleInfo] = useState<any>(null);
+  const analyzeUploadedHtmlExam = async (htmlText: string, fileName?: string) => {
+    if (!htmlText?.trim()) return;
+    setExamParsingHtml(true);
+    try {
+      const parsed: any = await jsonFetch('/api/teacher/curriculum/assessments/parse-html', {
+        method: 'POST',
+        body: { html: htmlText, fileName: fileName || '' },
+      });
+      if (parsed) {
+        setExamForm((ef: any) => ({
+          ...ef,
+          title: ef.title?.trim() ? ef.title : (parsed.title || ef.title),
+          description: ef.description?.trim() ? ef.description : (parsed.description || ef.description),
+          duration: parsed.duration || ef.duration,
+        }));
+        if (Array.isArray(parsed.questions) && parsed.questions.length) {
+          setExamQuestions(parsed.questions);
+        }
+        setExamParsedSummary(parsed);
+        flash(`🤖 تم التعرف على الاختبار بالكامل: ${parsed.questionsCount || 0} سؤالاً`);
+      }
+    } catch {
+      /* ignore silent AI fallback */
+    } finally {
+      setExamParsingHtml(false);
+    }
+  };
   const [examLessons, setExamLessons] = useState<any[]>([]);
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiLevel, setAiLevel] = useState('متوسط');
@@ -9823,6 +9980,8 @@ function CurriculumManagerPage({ onlyTab, hero }: {
   const openExamCreate = () => {
     setExamForm({ id: '', title: '', description: '', courseId: selectedCourseId || courses[0]?.id || '', lessonId: '', duration: '20 دقيقة', published: true, isVisible: true, section: 'الجميع', school: '', htmlContent: '', htmlFileUrl: '', documentUrl: '', documentName: '', examKind: 'quiz', allowRetake: false });
     setExamUploadingHtml(false);
+    setExamParsingHtml(false);
+    setExamParsedSummary(null);
     setExamUploadingBundle(false);
     setExamBundleStage('');
     setExamBundleInfo(null);
@@ -9850,6 +10009,8 @@ function CurriculumManagerPage({ onlyTab, hero }: {
       allowRetake: Boolean(exam.allowRetake),
     });
     setExamUploadingHtml(false);
+    setExamParsingHtml(false);
+    setExamParsedSummary(null);
     setExamUploadingBundle(false);
     setExamBundleStage('');
     setExamBundleInfo(null);
@@ -11035,6 +11196,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
                       readTextFile(f)
                         .then(async (text) => {
                           const kb = htmlKb(text);
+                          void analyzeUploadedHtmlExam(text, f.name);
                           try {
                             const encoded = 'ARDB64\n' + btoa(unescape(encodeURIComponent(text)));
                             const txt = new File([encoded], f.name.replace(/\.html?$/i, '') + '.txt', { type: 'text/plain' });
@@ -11042,7 +11204,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
                             if (res?.url) {
                               setExamForm((ef: any) => ({ ...ef, htmlFileUrl: res.url, documentUrl: '', documentName: f.name, htmlContent: '', examKind: 'html' }));
                               setExamBundleInfo(null);
-                              flash(`تم رفع اختبار HTML (${kb} ك.ب) بنجاح ✓`);
+                              flash(`تم رفع اختبار HTML (${kb} ك.ب) وجاري تحليله بالذكاء الاصطناعي ✓`);
                               return;
                             }
                           } catch {
@@ -11050,7 +11212,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
                           }
                           setExamForm((ef: any) => ({ ...ef, htmlFileUrl: '', documentUrl: '', documentName: f.name, htmlContent: text, examKind: 'html' }));
                           setExamBundleInfo(null);
-                          flash(`تم تحميل اختبار HTML (${kb} ك.ب) بنجاح ✓`);
+                          flash(`تم تحميل اختبار HTML (${kb} ك.ب) وجاري تحليله بالذكاء الاصطناعي ✓`);
                         })
                         .catch((err: Error) => flash(err?.message || 'تعذر قراءة ملف HTML'))
                         .finally(() => { setExamUploadingHtml(false); target.value = ''; });
@@ -11163,8 +11325,42 @@ function CurriculumManagerPage({ onlyTab, hero }: {
                     className={`${inputCls} resize-none font-mono text-[11px]`}
                     data-testid="input-exam-html-code"
                   />
+                  {examForm.htmlContent?.trim() ? (
+                    <button
+                      type="button"
+                      disabled={examParsingHtml}
+                      onClick={() => void analyzeUploadedHtmlExam(examForm.htmlContent, examForm.documentName || 'exam.html')}
+                      className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-primary/10 px-2.5 py-1 text-[11px] font-extrabold text-primary hover:bg-primary/20 disabled:opacity-60"
+                    >
+                      {examParsingHtml ? <RefreshCw size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                      {examParsingHtml ? 'جاري التحليل بالذكاء الاصطناعي...' : 'تحليل الكود والتعرف على الأسئلة بالذكاء الاصطناعي'}
+                    </button>
+                  ) : null}
                 </div>
               </div>
+
+              {(examParsingHtml || examParsedSummary) && (
+                <div className="mt-3 rounded-2xl border border-primary/30 bg-primary/[0.06] p-4 text-xs">
+                  {examParsingHtml ? (
+                    <div className="flex items-center gap-2 font-extrabold text-primary">
+                      <RefreshCw size={15} className="animate-spin" />
+                      <span>🤖 جاري تحليل ملف HTML بالذكاء الاصطناعي للتعرف على العنوان والوصف وعدد الأسئلة والإجابات...</span>
+                    </div>
+                  ) : examParsedSummary ? (
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-extrabold text-primary">🤖 نتائج التعرف الذكي على الاختبار</span>
+                        <span className="rounded-full bg-green-600/15 px-2.5 py-0.5 text-[10px] font-extrabold text-green-800">
+                          {examParsedSummary.questionsCount || 0} أسئلة · {examParsedSummary.duration || ''}
+                        </span>
+                      </div>
+                      <p className="text-muted-foreground"><strong className="text-primary">العنوان:</strong> {examParsedSummary.title}</p>
+                      {examParsedSummary.description ? <p className="text-muted-foreground"><strong className="text-primary">الوصف:</strong> {examParsedSummary.description}</p> : null}
+                      <p className="text-[11px] font-bold text-green-800">✓ تم استخراج الأسئلة وخياراتها وإجاباتها الصحيحة وتعبئتها في النموذج بالأسفل للمراقبة الدقيقة للطالب.</p>
+                    </div>
+                  ) : null}
+                </div>
+              )}
 
               {(examForm.htmlFileUrl || examForm.htmlContent || examForm.documentUrl) && (
                 <div className="mt-3 space-y-3">
@@ -13272,6 +13468,7 @@ function HwReviewModal({ hw, subs, grading, setGrading, saveGrade, onClose, onRe
   const [rosterTab, setRosterTab] = useState<'done' | 'missing'>('done');
   const [recordingId, setRecordingId] = useState('');
   const [search, setSearch] = useState('');
+  const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
 
   const normId = (x: any) => String(x ?? '').trim().toLowerCase();
   // طالب «حلّ» الواجب فعلاً = له إجابة مكتوبة أو صورة مرفوعة — لا مجرد سطر تسليم.
@@ -13546,6 +13743,7 @@ function ExamReviewModal({ exam, attempts, onClose, onReload }: {
   const [rosterTab, setRosterTab] = useState<'done' | 'missing'>('done');
   const [recordingId, setRecordingId] = useState('');
   const [search, setSearch] = useState('');
+  const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
 
   const { students: roster, loading: rosterLoading } = useGradeRoster(exam?.grade, exam?.school);
   const attemptedIds = useMemo(() => new Set(attempts.map((a) => a.userId || a.student?.id).filter(Boolean)), [attempts]);
@@ -13653,39 +13851,85 @@ function ExamReviewModal({ exam, attempts, onClose, onReload }: {
         </p>
       ) : (
         <div className="space-y-2.5">
-          {attempts.map((a) => (
-            <div key={a.userId || a.student?.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-background p-4">
-              <Avatar name={a.student?.name} src={a.student?.avatarUrl} size="sm" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold text-primary">{a.student?.name || 'طالب'}</p>
-                <p className="text-xs text-muted-foreground">{[a.student?.grade, a.student?.school].filter(Boolean).join(' · ')}{a.completedAt ? ` · ${String(a.completedAt).slice(0, 10)}` : ''}</p>
+          {attempts.map((a) => {
+            const uid = a.userId || a.student?.id;
+            const details = Array.isArray(a.answerDetails) ? a.answerDetails : [];
+            const isExpanded = expandedUserId === uid;
+            const mins = a.elapsedSeconds ? Math.floor(a.elapsedSeconds / 60) : 0;
+            const secs = a.elapsedSeconds ? a.elapsedSeconds % 60 : 0;
+            return (
+            <div key={uid} className="rounded-2xl border border-border bg-background p-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <Avatar name={a.student?.name} src={a.student?.avatarUrl} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-bold text-primary">{a.student?.name || 'طالب'}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {[a.student?.grade, a.student?.school].filter(Boolean).join(' · ')}
+                    {a.completedAt ? ` · ${String(a.completedAt).slice(0, 10)}` : ''}
+                    {a.elapsedSeconds ? ` · ⏱ ${mins}د ${secs}ث` : ''}
+                    {a.tabSwitches > 0 ? ` · ⚠️ تبديل التبويب: ${a.tabSwitches}` : ''}
+                  </p>
+                </div>
+                <span className={`rounded-xl px-3.5 py-1.5 font-display text-sm font-extrabold tabular-nums ${
+                  (Number(a.score) || 0) >= 70
+                    ? 'bg-green-500/15 text-green-800'
+                    : (Number(a.score) || 0) >= 50
+                      ? 'bg-amber-500/15 text-amber-900'
+                      : 'bg-destructive/12 text-destructive'
+                }`}>
+                  {a.score ?? 0}%{a.rawScore != null && a.maxScore != null ? ` (${a.rawScore}/${a.maxScore})` : a.correctCount != null && a.totalQuestions ? ` (${a.correctCount}/${a.totalQuestions})` : ''}
+                </span>
+                {details.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setExpandedUserId(isExpanded ? null : uid)}
+                    className="rounded-xl border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-extrabold text-primary hover:bg-primary/20"
+                  >
+                    {isExpanded ? 'إخفاء الإجابات' : `تفاصيل الإجابات (${details.length})`}
+                  </button>
+                )}
+                {a.attempts > 1 && <span className="rounded-full bg-secondary px-2.5 py-1 text-[10px] font-extrabold text-muted-foreground">{a.attempts} محاولات</span>}
+                <span className={`rounded-full px-3 py-1 text-[11px] font-bold ${a.status === 'مكتمل' ? 'bg-green-500/15 text-green-800' : 'bg-accent/25 text-accent-foreground'}`}>{a.status}</span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!exam?.id || !uid) return;
+                    await jsonFetch(`/api/teacher/curriculum/assessments/${exam.id}/attempts/${uid}`, { method: 'DELETE' });
+                    onReload?.();
+                  }}
+                  title="إعادة فتح الاختبار لهذا الطالب"
+                  className="rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-bold text-primary hover:bg-secondary"
+                >
+                  إعادة فتح
+                </button>
               </div>
-              <span className={`rounded-xl px-3.5 py-1.5 font-display text-sm font-extrabold tabular-nums ${
-                (Number(a.score) || 0) >= 70
-                  ? 'bg-green-500/15 text-green-800'
-                  : (Number(a.score) || 0) >= 50
-                    ? 'bg-amber-500/15 text-amber-900'
-                    : 'bg-destructive/12 text-destructive'
-              }`}>
-                {a.score ?? 0}%{a.rawScore != null && a.maxScore != null ? ` (${a.rawScore}/${a.maxScore})` : ''}
-              </span>
-              {a.attempts > 1 && <span className="rounded-full bg-secondary px-2.5 py-1 text-[10px] font-extrabold text-muted-foreground">{a.attempts} محاولات</span>}
-              <span className={`rounded-full px-3 py-1 text-[11px] font-bold ${a.status === 'مكتمل' ? 'bg-green-500/15 text-green-800' : 'bg-accent/25 text-accent-foreground'}`}>{a.status}</span>
-              <button
-                type="button"
-                onClick={async () => {
-                  const uid = a.userId || a.student?.id;
-                  if (!exam?.id || !uid) return;
-                  await jsonFetch(`/api/teacher/curriculum/assessments/${exam.id}/attempts/${uid}`, { method: 'DELETE' });
-                  onReload?.();
-                }}
-                title="إعادة فتح الاختبار لهذا الطالب"
-                className="rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-bold text-primary hover:bg-secondary"
-              >
-                إعادة فتح
-              </button>
+              {isExpanded && details.length > 0 && (
+                <div className="mt-3 space-y-2 border-t border-border pt-3 text-xs">
+                  {details.map((d: any, idx: number) => (
+                    <div key={idx} className={`rounded-xl border p-3 ${d.isCorrect === true ? 'border-green-500/35 bg-green-500/[0.06]' : d.isCorrect === false ? 'border-red-500/30 bg-red-500/[0.05]' : 'border-border bg-card'}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="font-bold text-primary">{d.questionIndex || idx + 1}. {d.question || `سؤال ${idx + 1}`}</p>
+                        {d.isCorrect === true ? (
+                          <span className="shrink-0 rounded-full bg-green-600/15 px-2 py-0.5 text-[10px] font-extrabold text-green-800">✓ صحيح</span>
+                        ) : d.isCorrect === false ? (
+                          <span className="shrink-0 rounded-full bg-red-600/15 px-2 py-0.5 text-[10px] font-extrabold text-red-800">✗ خطأ</span>
+                        ) : (
+                          <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold text-muted-foreground">مسجل</span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-muted-foreground">
+                        <strong className="text-foreground">إجابة الطالب:</strong> {d.selectedAnswer || '—'}
+                      </p>
+                      {d.isCorrect === false && d.correctAnswer ? (
+                        <p className="mt-0.5 font-bold text-green-800">الإجابة الصحيحة: {d.correctAnswer}</p>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </Modal>

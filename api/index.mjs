@@ -29329,6 +29329,7 @@ var ai_exports = {};
 __export(ai_exports, {
   PRESET_DURATIONS: () => PRESET_DURATIONS,
   generateQuestions: () => generateQuestions,
+  parseHtmlExam: () => parseHtmlExam,
   suggestExamMeta: () => suggestExamMeta
 });
 function buildPrompt(opts) {
@@ -29598,6 +29599,204 @@ async function generateQuestions(opts) {
     provider: [...new Set(providers)].join("+") || "batch"
   };
 }
+function stripTags(s) {
+  return String(s || "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/\s+/g, " ").trim();
+}
+function tryRelaxedJsonArray(raw) {
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed;
+  } catch {
+  }
+  try {
+    const normalized = raw.replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/([{,]\s*)([a-zA-Z_$][\w$]*)\s*:/g, '$1"$2":').replace(/'([^'\\]*(?:\\.[^'\\]*)*)'/g, (_, inner) => `"${inner.replace(/"/g, '\\"')}"`).replace(/,\s*([}\]])/g, "$1");
+    const parsed = JSON.parse(normalized);
+    if (Array.isArray(parsed)) return parsed;
+  } catch {
+  }
+  return null;
+}
+function normalizeExtractedQuestions(items) {
+  const out = [];
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const qText = String(item.question ?? item.q ?? item.text ?? item.title ?? item.prompt ?? "").trim();
+    const rawOpts = item.options ?? item.choices ?? item.answers ?? item.opts ?? [];
+    if (!qText || !Array.isArray(rawOpts) || rawOpts.length < 2) continue;
+    const options = rawOpts.slice(0, 6).map((o) => typeof o === "object" && o !== null ? String(o.text ?? o.label ?? o.value ?? "") : String(o ?? "")).map((s) => s.trim()).filter(Boolean);
+    if (options.length < 2) continue;
+    let correctAnswer = 0;
+    const rawCorrect = item.correctAnswer ?? item.correct_answer ?? item.correct ?? item.answer ?? item.ans ?? item.right ?? 0;
+    if (typeof rawCorrect === "number" && Number.isFinite(rawCorrect)) {
+      correctAnswer = Math.max(0, Math.min(options.length - 1, Math.round(rawCorrect)));
+    } else if (typeof rawCorrect === "string") {
+      const idxNum = Number(rawCorrect);
+      if (Number.isFinite(idxNum) && rawCorrect.trim() !== "") {
+        correctAnswer = Math.max(0, Math.min(options.length - 1, Math.round(idxNum)));
+      } else {
+        const matchIdx = options.findIndex((o) => o === rawCorrect.trim() || o.includes(rawCorrect.trim()));
+        if (matchIdx >= 0) correctAnswer = matchIdx;
+      }
+    } else if (typeof rawCorrect === "boolean") {
+      correctAnswer = rawCorrect ? 0 : 1;
+    }
+    out.push({
+      question: qText.slice(0, 500),
+      options: options.slice(0, 4),
+      correctAnswer: Math.min(correctAnswer, Math.max(0, options.slice(0, 4).length - 1)),
+      explanation: String(item.explanation ?? item.reason ?? item.hint ?? item.feedback ?? "").trim().slice(0, 500)
+    });
+  }
+  return out;
+}
+function extractHtmlExamDeterministic(html, fileName) {
+  const src = String(html || "");
+  const titleMatch = src.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const h1Match = src.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  const metaDescMatch = src.match(/<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["'][^>]*>/i) || src.match(/<meta[^>]+content=["']([\s\S]*?)["'][^>]+name=["']description["'][^>]*>/i);
+  const pDescMatch = src.match(/<p[^>]+class=["'][^"']*(?:desc|subtitle|lead|intro|description)[^"']*["'][^>]*>([\s\S]*?)<\/p>/i);
+  let title = stripTags(titleMatch?.[1] || "");
+  const h1Text = stripTags(h1Match?.[1] || "");
+  if (!title || /^(document|index|quiz|exam|test|اختبار|تقييم)$/i.test(title)) {
+    if (h1Text) title = h1Text;
+  }
+  if (!title && fileName) {
+    title = fileName.replace(/\.(html?|htm)$/i, "").replace(/[_-]+/g, " ").trim();
+  }
+  const description = stripTags(metaDescMatch?.[1] || pDescMatch?.[1] || "").slice(0, 300);
+  let durationMinutes = null;
+  const durMatch = src.match(/(?:المدة|الوقت|duration|time)\s*[:：\-]?\s*(\d{1,3})\s*(?:دقيقة|دقائق|د|min|minutes)/i);
+  if (durMatch?.[1]) {
+    const m = Number(durMatch[1]);
+    if (m >= 1 && m <= 180) durationMinutes = m;
+  }
+  let questions = [];
+  const scriptMatches = [...src.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+  for (const sm of scriptMatches) {
+    const code = sm[1] || "";
+    const arrayMatches = [...code.matchAll(/(?:const|let|var|window\.)?\s*(?:questions|quizData|quiz|examData|testData|items|bank|data)\s*[:=]\s*(\[[\s\S]*?\])\s*(?:;|\n|$)/gi)];
+    for (const am of arrayMatches) {
+      const arr = tryRelaxedJsonArray(am[1]);
+      if (arr) {
+        const norm = normalizeExtractedQuestions(arr);
+        if (norm.length > questions.length) questions = norm;
+      }
+    }
+  }
+  if (!questions.length) {
+    const blockMatches = [...src.matchAll(/<(?:div|section|li|fieldset)[^>]+(?:class=["'][^"']*\b(?:question|quiz-item|q-card|question-card)\b[^"']*["']|data-question)[^>]*>([\s\S]*?)<\/(?:div|section|li|fieldset)>/gi)];
+    const domQs = [];
+    for (const bm of blockMatches.slice(0, 50)) {
+      const inner = bm[1] || "";
+      const qHead = inner.match(/<(?:h2|h3|h4|p|legend|div)[^>]*>([\s\S]*?)<\/(?:h2|h3|h4|p|legend|div)>/i);
+      const qText = stripTags(qHead?.[1] || "");
+      const labels = [...inner.matchAll(/<label[^>]*>([\s\S]*?)<\/label>/gi)].map((m) => stripTags(m[1])).filter(Boolean);
+      const optBtns = labels.length >= 2 ? labels : [...inner.matchAll(/<(?:button|li)[^>]*>([\s\S]*?)<\/(?:button|li)>/gi)].map((m) => stripTags(m[1])).filter(Boolean);
+      if (qText && optBtns.length >= 2) {
+        let correctIdx = 0;
+        const ansAttr = bm[0].match(/data-(?:answer|correct)=["']([^"']+)["']/i);
+        if (ansAttr?.[1]) {
+          const n = Number(ansAttr[1]);
+          if (Number.isFinite(n)) correctIdx = Math.max(0, Math.min(optBtns.length - 1, n));
+        }
+        domQs.push({
+          question: qText.slice(0, 500),
+          options: optBtns.slice(0, 4),
+          correctAnswer: correctIdx,
+          explanation: ""
+        });
+      }
+    }
+    if (domQs.length) questions = domQs;
+  }
+  return { title, description, durationMinutes, questions };
+}
+async function runRawAiText(prompt) {
+  const keys = groqKeys();
+  for (let i = 0; i < keys.length; i++) {
+    try {
+      return { text: await viaGroq(prompt, keys[i]), provider: `GROQ #${i + 1}` };
+    } catch (err) {
+      logger.warn({ keyIndex: i + 1, err: err?.message }, "GROQ key failed during HTML exam parse");
+    }
+  }
+  if (process.env.AI_API_KEY) {
+    try {
+      return { text: await viaOpenAICompatible(prompt), provider: "custom" };
+    } catch (err) {
+      logger.warn({ err }, "custom AI failed during HTML exam parse");
+    }
+  }
+  return { text: await viaPollinations(prompt), provider: "free" };
+}
+async function parseHtmlExam(html, fileName) {
+  const det = extractHtmlExamDeterministic(html, fileName);
+  const compactHtml = String(html || "").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<svg[\s\S]*?<\/svg>/gi, " ").replace(/data:image\/[^"'\s)]+/gi, "[IMG]").replace(/\s+/g, " ").slice(0, 14e3);
+  let aiTitle = "";
+  let aiDesc = "";
+  let aiDurMinutes = null;
+  let aiQuestions = [];
+  let aiProvider = "";
+  try {
+    const prompt = `\u0623\u0646\u062A \u0646\u0638\u0627\u0645 \u0630\u0643\u064A \u0645\u062A\u062E\u0635\u0635 \u0641\u064A \u062A\u062D\u0644\u064A\u0644 \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0627\u0644\u062A\u0641\u0627\u0639\u0644\u064A\u0629 \u0628\u0635\u064A\u063A\u0629 HTML.
+\u062D\u0644\u0651\u0644 \u0643\u0648\u062F \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u062A\u0627\u0644\u064A \u0648\u0627\u0633\u062A\u062E\u0631\u062C \u0643\u0644 \u062A\u0641\u0627\u0635\u064A\u0644\u0647 \u0628\u062F\u0642\u0629 \u0645\u062A\u0646\u0627\u0647\u064A\u0629:
+1. title: \u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0627\u0644\u0643\u0627\u0645\u0644.
+2. description: \u0648\u0635\u0641 \u0645\u0648\u062C\u0632 \u0648\u0627\u0636\u062D \u0644\u0644\u0627\u062E\u062A\u0628\u0627\u0631 (\u0645\u0648\u0636\u0648\u0639\u0647 \u0648\u0623\u0647\u062F\u0627\u0641\u0647).
+3. durationMinutes: \u0627\u0644\u0645\u062F\u0629 \u0627\u0644\u0645\u0646\u0627\u0633\u0628\u0629 \u0628\u0627\u0644\u062F\u0642\u0627\u0626\u0642 (\u0631\u0642\u0645 \u0645\u062B\u0644 15 \u0623\u0648 20 \u0623\u0648 30).
+4. questions: \u0645\u0635\u0641\u0648\u0641\u0629 \u062A\u062D\u062A\u0648\u064A \u0639\u0644\u0649 \u0643\u0644 \u0627\u0644\u0623\u0633\u0626\u0644\u0629 \u0627\u0644\u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u060C \u0648\u0644\u0643\u0644 \u0633\u0624\u0627\u0644:
+   - question: \u0646\u0635 \u0627\u0644\u0633\u0624\u0627\u0644 \u0643\u0627\u0645\u0644\u0627\u064B
+   - options: \u0645\u0635\u0641\u0648\u0641\u0629 \u0627\u0644\u062E\u064A\u0627\u0631\u0627\u062A (2 \u0625\u0644\u0649 4 \u062E\u064A\u0627\u0631\u0627\u062A)
+   - correctAnswer: \u0631\u0642\u0645 \u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u0627\u0644\u0635\u062D\u064A\u062D\u0629 (\u064A\u0628\u062F\u0623 \u0645\u0646 0)
+   - explanation: \u0634\u0631\u062D \u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u0627\u0644\u0635\u062D\u064A\u062D\u0629 \u0625\u0646 \u0648\u062C\u062F \u0641\u064A \u0627\u0644\u0643\u0648\u062F \u0623\u0648 \u0634\u0631\u062D \u0645\u0648\u062C\u0632 \u0645\u0641\u064A\u062F
+
+\u0623\u0639\u062F JSON \u062E\u0627\u0645 \u0641\u0642\u0637 \u0628\u062F\u0648\u0646 \u0623\u064A \u0646\u0635 \u0625\u0636\u0627\u0641\u064A \u0623\u0648 markdown:
+{"title":"...","description":"...","durationMinutes":20,"questions":[{"question":"...","options":["...","..."],"correctAnswer":0,"explanation":"..."}]}
+
+\u0643\u0648\u062F HTML:
+${compactHtml}`;
+    const { text, provider } = await runRawAiText(prompt);
+    aiProvider = provider;
+    const candidates = [];
+    for (const m of text.matchAll(/```(?:json)?\s*([\s\S]*?)\s*```/g)) candidates.push(m[1]);
+    candidates.push(text);
+    const objMatch = text.match(/\{[\s\S]*\}/);
+    if (objMatch) candidates.push(objMatch[0]);
+    for (const c of candidates) {
+      try {
+        const parsed = JSON.parse(c.trim());
+        if (parsed && typeof parsed === "object") {
+          if (typeof parsed.title === "string" && parsed.title.trim()) aiTitle = parsed.title.trim().slice(0, 150);
+          if (typeof parsed.description === "string" && parsed.description.trim()) aiDesc = parsed.description.trim().slice(0, 350);
+          if (Number(parsed.durationMinutes) > 0) aiDurMinutes = Math.round(Number(parsed.durationMinutes));
+          if (Array.isArray(parsed.questions)) {
+            const norm = normalizeExtractedQuestions(parsed.questions);
+            if (norm.length) aiQuestions = norm;
+          }
+          if (aiTitle || aiQuestions.length) break;
+        }
+      } catch {
+      }
+    }
+  } catch (err) {
+    logger.warn({ err: err?.message }, "AI HTML exam parsing failed, using deterministic fallback");
+  }
+  const finalQuestions = det.questions.length >= aiQuestions.length && det.questions.length > 0 ? det.questions : aiQuestions.length > 0 ? aiQuestions : det.questions;
+  const finalTitle = aiTitle || det.title || (fileName ? fileName.replace(/\.(html?|htm)$/i, "") : "\u0627\u062E\u062A\u0628\u0627\u0631 \u062A\u0641\u0627\u0639\u0644\u064A");
+  const finalDesc = aiDesc || det.description || (finalQuestions.length ? `\u0627\u062E\u062A\u0628\u0627\u0631 \u062A\u0641\u0627\u0639\u0644\u064A \u0645\u0643\u0648\u0651\u0646 \u0645\u0646 ${finalQuestions.length} \u0633\u0624\u0627\u0644\u0627\u064B.` : "");
+  const durMin = det.durationMinutes || aiDurMinutes || Math.max(10, Math.min(60, (finalQuestions.length || 5) * 2));
+  const duration = durMin <= 10 ? "10 \u062F\u0642\u0627\u0626\u0642" : durMin <= 15 ? "15 \u062F\u0642\u064A\u0642\u0629" : durMin <= 20 ? "20 \u062F\u0642\u064A\u0642\u0629" : durMin <= 30 ? "30 \u062F\u0642\u064A\u0642\u0629" : durMin <= 45 ? "45 \u062F\u0642\u064A\u0642\u0629" : "60 \u062F\u0642\u064A\u0642\u0629";
+  const method = det.questions.length && aiQuestions.length ? "ai+dom" : aiQuestions.length ? "ai" : det.questions.length ? "dom" : "fallback";
+  return {
+    title: finalTitle,
+    description: finalDesc,
+    duration,
+    durationMinutes: durMin,
+    questionsCount: finalQuestions.length,
+    questions: finalQuestions,
+    method,
+    provider: aiProvider || void 0
+  };
+}
 var PRESET_DURATIONS, MAX_COUNT;
 var init_ai = __esm({
   "src/lib/ai.ts"() {
@@ -29627,6 +29826,7 @@ __export(curriculum_exports, {
   packCurriculumTag: () => packCurriculumTag,
   schoolVisible: () => schoolVisible,
   sectionVisible: () => sectionVisible,
+  unpackAssessmentRow: () => unpackAssessmentRow,
   unpackCurriculumTag: () => unpackCurriculumTag
 });
 async function getStudentGender(userId) {
@@ -30540,13 +30740,14 @@ var init_curriculum = __esm({
               const completed = arr.filter((x) => x.status === "\u0645\u0643\u062A\u0645\u0644" || Number(x.score) > 0);
               const bestScore = completed.length ? Math.max(...completed.map((x) => Number(x.score) || 0)) : Number(arr[0]?.score) || 0;
               const latestStatus = arr[0]?.status || "\u0645\u0643\u062A\u0645\u0644";
+              const hasCompleted = completed.length > 0;
               return {
                 ...a,
-                attempted: true,
+                attempted: hasCompleted,
                 attemptsCount: arr.length,
                 myScore: bestScore,
                 myStatus: latestStatus,
-                lockedByAttempt: !a.allowRetake
+                lockedByAttempt: hasCompleted && !a.allowRetake
               };
             });
           } catch {
@@ -30556,6 +30757,105 @@ var init_curriculum = __esm({
       } catch (err) {
         logger.error({ err }, "GET /curriculum/assessments failed");
         res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A" });
+      }
+    });
+    router2.get("/curriculum/assessments/:id", async (req, res) => {
+      try {
+        const assessmentId = String(req.params.id || "").trim();
+        if (!assessmentId) {
+          res.status(400).json({ error: "\u0645\u0639\u0631\u0641 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0645\u0637\u0644\u0648\u0628" });
+          return;
+        }
+        const { data: assRows } = await supabaseQuery(`assessments?id=eq.${enc(assessmentId)}&limit=1`);
+        const a = assRows?.[0];
+        if (!a) {
+          res.status(404).json({ error: "\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+          return;
+        }
+        const rich = unpackAssessmentRow(a);
+        let lessonTitle = "";
+        if (a.lesson_id) {
+          try {
+            const { data: ls } = await supabaseQuery(`lessons?id=eq.${enc(a.lesson_id)}&select=title&limit=1`);
+            lessonTitle = ls?.[0]?.title || "";
+          } catch {
+          }
+        }
+        let questionsList = [];
+        try {
+          const { data: qs } = await supabaseQuery(
+            `assessment_questions?assessment_id=eq.${enc(assessmentId)}&order=position.asc&limit=500`
+          );
+          questionsList = (qs || []).map((q) => ({
+            id: q.id,
+            question: q.question,
+            options: Array.isArray(q.options) ? q.options : [],
+            correctAnswer: Number(q.correct_answer ?? 0),
+            explanation: q.explanation || "",
+            position: q.position || 0
+          }));
+        } catch {
+        }
+        const sid = await resolveStudentIdFromRequest(req, res, req.query?.student_id);
+        let attempted = false;
+        let attemptsCount = 0;
+        let myScore = null;
+        let myStatus = "";
+        let lockedByAttempt = false;
+        let activeAttemptId = null;
+        if (sid) {
+          try {
+            const { data: attempts } = await supabaseQuery(
+              `assessment_attempts?assessment_id=eq.${enc(assessmentId)}&user_id=eq.${enc(sid)}&order=completed_at.desc&limit=10`
+            );
+            if (attempts?.length) {
+              attemptsCount = attempts.length;
+              const completed = attempts.filter((x) => x.status === "\u0645\u0643\u062A\u0645\u0644" || Number(x.score) > 0);
+              attempted = completed.length > 0;
+              myScore = completed.length ? Math.max(...completed.map((x) => Number(x.score) || 0)) : Number(attempts[0]?.score) || 0;
+              myStatus = attempts[0]?.status || "\u0645\u0643\u062A\u0645\u0644";
+              lockedByAttempt = attempted && !rich.allowRetake;
+              const openAttempt = attempts.find((x) => x.status === "\u0645\u0641\u062A\u0648\u062D" || x.status === "\u0642\u064A\u062F \u0627\u0644\u062D\u0644");
+              if (openAttempt) activeAttemptId = openAttempt.id;
+            }
+          } catch {
+          }
+        }
+        res.json({
+          id: a.id,
+          courseId: a.course_id || null,
+          lessonId: a.lesson_id || null,
+          lessonTitle,
+          title: a.title,
+          description: rich.description,
+          unitTitle: a.unit_title || "",
+          questions: questionsList.length || a.questions_count || 0,
+          questionsList,
+          duration: a.duration || "20 \u062F\u0642\u064A\u0642\u0629",
+          date: a.available_date || "",
+          grade: a.grade || "\u0627\u0644\u0635\u0641 \u0627\u0644\u0639\u0627\u0634\u0631",
+          term: a.term || "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644",
+          published: a.published !== false,
+          isVisible: a.is_visible !== false,
+          section: a.section || "\u0627\u0644\u062C\u0645\u064A\u0639",
+          school: String(a.school || "").trim(),
+          htmlContent: rich.htmlContent,
+          htmlFileUrl: rich.htmlFileUrl,
+          documentUrl: rich.documentUrl,
+          documentName: rich.documentName,
+          examKind: rich.examKind,
+          allowRetake: rich.allowRetake,
+          curriculum: rich.curriculum,
+          attempted,
+          attemptsCount,
+          myScore,
+          myStatus,
+          lockedByAttempt,
+          activeAttemptId
+        });
+      } catch (err) {
+        logger.error({ err }, "GET /curriculum/assessments/:id failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u062A\u0641\u0627\u0635\u064A\u0644 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631" });
       }
     });
     router2.post("/teacher/curriculum/assessments/generate", requireAdmin, async (req, res) => {
@@ -30593,6 +30893,22 @@ var init_curriculum = __esm({
       } catch (err) {
         logger.error({ err }, "POST curriculum assessments/generate failed");
         res.status(500).json({ error: err?.message || "\u062A\u0639\u0630\u0631 \u062A\u0648\u0644\u064A\u062F \u0627\u0644\u0623\u0633\u0626\u0644\u0629" });
+      }
+    });
+    router2.post("/teacher/curriculum/assessments/parse-html", requireAdmin, async (req, res) => {
+      try {
+        const html = String(req.body?.html || "");
+        const fileName = String(req.body?.fileName || "");
+        if (!html.trim()) {
+          res.status(400).json({ error: "\u0645\u062D\u062A\u0648\u0649 HTML \u0645\u0637\u0644\u0648\u0628 \u0644\u0644\u062A\u062D\u0644\u064A\u0644" });
+          return;
+        }
+        const { parseHtmlExam: parseHtmlExam2 } = await Promise.resolve().then(() => (init_ai(), ai_exports));
+        const parsed = await parseHtmlExam2(html, fileName);
+        res.json({ success: true, ...parsed });
+      } catch (err) {
+        logger.error({ err }, "POST curriculum assessments/parse-html failed");
+        res.status(500).json({ error: err?.message || "\u062A\u0639\u0630\u0631 \u062A\u062D\u0644\u064A\u0644 \u0645\u0644\u0641 HTML" });
       }
     });
     router2.post("/teacher/curriculum/assessments", requireAdmin, async (req, res) => {
@@ -30758,11 +31074,18 @@ var init_curriculum = __esm({
         res.json(
           Object.values(best).map((a) => {
             const meta0 = Array.isArray(a.answers) && a.answers[0] && typeof a.answers[0] === "object" ? a.answers[0] : null;
+            const answerDetails = Array.isArray(meta0?.answerDetails) ? meta0.answerDetails : Array.isArray(a.answers) ? a.answers.filter((x) => x && typeof x === "object" && (x.question || x.selectedAnswer !== void 0 || x.selectedOption !== void 0)) : [];
             return {
               userId: a.user_id,
               score: Number(a.score) || 0,
               rawScore: meta0?.rawScore ?? null,
               maxScore: meta0?.maxScore ?? null,
+              correctCount: meta0?.correctCount ?? null,
+              totalQuestions: meta0?.totalQuestions ?? (answerDetails.length || null),
+              elapsedSeconds: meta0?.elapsedSeconds ?? null,
+              tabSwitches: meta0?.tabSwitches ?? 0,
+              source: meta0?.source || "",
+              answerDetails,
               status: a.status || "\u0645\u0643\u062A\u0645\u0644",
               completedAt: a.completed_at || "",
               attempts: (data || []).filter((x) => x.user_id === a.user_id).length,
@@ -31290,12 +31613,18 @@ var init_curriculum = __esm({
         const { data: existing } = await supabaseQuery(
           `assessment_attempts?assessment_id=eq.${enc(assessmentId)}&user_id=eq.${enc(sid)}&order=completed_at.desc&limit=5`
         );
-        if (existing?.length && !rich.allowRetake) {
+        const completedExisting = (existing || []).filter((x) => x.status === "\u0645\u0643\u062A\u0645\u0644" || Number(x.score) > 0);
+        if (completedExisting.length && !rich.allowRetake) {
           res.status(403).json({
-            error: "\u062A\u0645 \u0641\u062A\u062D \u0647\u0630\u0627 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0645\u0633\u0628\u0642\u0627\u064B \u2014 \u0645\u0645\u0646\u0648\u0639 \u0641\u062A\u062D \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0623\u0643\u062B\u0631 \u0645\u0646 \u0645\u0631\u0629 \u0625\u0644\u0627 \u0628\u0625\u0630\u0646 \u0627\u0644\u0623\u0633\u062A\u0627\u0630.",
+            error: "\u062A\u0645 \u0623\u062F\u0627\u0621 \u0647\u0630\u0627 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0645\u0633\u0628\u0642\u0627\u064B \u2014 \u0645\u0645\u0646\u0648\u0639 \u0641\u062A\u062D \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0623\u0643\u062B\u0631 \u0645\u0646 \u0645\u0631\u0629 \u0625\u0644\u0627 \u0628\u0625\u0630\u0646 \u0627\u0644\u0623\u0633\u062A\u0627\u0630.",
             code: "ALREADY_ATTEMPTED",
-            score: Number(existing[0]?.score) || 0
+            score: Number(completedExisting[0]?.score) || 0
           });
+          return;
+        }
+        const openExisting = (existing || []).find((x) => x.status === "\u0645\u0641\u062A\u0648\u062D" || x.status === "\u0642\u064A\u062F \u0627\u0644\u062D\u0644");
+        if (openExisting?.id) {
+          res.json({ ok: true, attemptId: openExisting.id, allowRetake: rich.allowRetake, resumed: true });
           return;
         }
         const created = await supabaseQuery("assessment_attempts?select=id", {
@@ -31332,14 +31661,41 @@ var init_curriculum = __esm({
           return;
         }
         const rich = unpackAssessmentRow(ass);
-        const rawScore = Number(b.score);
+        const incomingDetails = Array.isArray(b.answerDetails) ? b.answerDetails.slice(0, 120).map((d, idx) => ({
+          questionIndex: Number(d?.questionIndex ?? idx + 1),
+          question: String(d?.question || "").slice(0, 400),
+          selectedAnswer: String(d?.selectedAnswer ?? d?.selectedText ?? "").slice(0, 300),
+          selectedOption: d?.selectedOption ?? null,
+          correctAnswer: d?.correctAnswer != null ? String(d.correctAnswer).slice(0, 300) : null,
+          isCorrect: typeof d?.isCorrect === "boolean" ? d.isCorrect : null,
+          answeredAt: d?.answeredAt || (/* @__PURE__ */ new Date()).toISOString()
+        })) : [];
+        let rawScore = Number(b.score);
+        let computedCorrect = b.correctCount != null ? Number(b.correctCount) : null;
+        let computedTotal = b.totalQuestions != null ? Number(b.totalQuestions) : incomingDetails.length || null;
+        if (incomingDetails.length) {
+          const graded = incomingDetails.filter((d) => typeof d.isCorrect === "boolean");
+          if (graded.length) {
+            const correctCnt = graded.filter((d) => d.isCorrect === true).length;
+            computedCorrect = correctCnt;
+            const denom = Math.max(computedTotal || 0, graded.length);
+            if (!Number.isFinite(rawScore) || rawScore === 0) {
+              rawScore = Math.round(correctCnt / denom * 100);
+            }
+          }
+        }
         const score = Number.isFinite(rawScore) ? Math.max(0, Math.min(100, Math.round(rawScore))) : 0;
         const attemptId = b.attemptId ? String(b.attemptId) : null;
         const answerMeta = [{
           source: String(b.source || "smart-bridge"),
-          rawScore: b.rawScore ?? null,
-          maxScore: b.maxScore ?? null,
+          rawScore: b.rawScore ?? computedCorrect ?? null,
+          maxScore: b.maxScore ?? computedTotal ?? null,
+          correctCount: computedCorrect,
+          totalQuestions: computedTotal,
+          elapsedSeconds: b.elapsedSeconds != null ? Math.max(0, Math.round(Number(b.elapsedSeconds))) : null,
+          tabSwitches: b.tabSwitches != null ? Math.max(0, Math.round(Number(b.tabSwitches))) : 0,
           matchedText: b.matchedText ? String(b.matchedText).slice(0, 200) : "",
+          answerDetails: incomingDetails,
           submittedAt: (/* @__PURE__ */ new Date()).toISOString()
         }];
         if (attemptId) {
@@ -42343,11 +42699,14 @@ router4.get("/assessments", async (req, res) => {
     for (const att of attempts) {
       if (!bestAttempt[att.assessment_id]) bestAttempt[att.assessment_id] = att;
     }
+    const { getStudentProfile: getStudentProfile2, getSplitMap: getSplitMap2, itemVisible: itemVisible2, unpackAssessmentRow: unpackAssessmentRow2 } = await Promise.resolve().then(() => (init_curriculum(), curriculum_exports));
     const parsed = (data || []).map((ass) => {
       const attempt = bestAttempt[ass.id];
+      const rich = unpackAssessmentRow2(ass);
       return {
         id: ass.id,
         title: ass.title,
+        description: rich.description,
         questions: ass.questions_count || 0,
         duration: ass.duration || "",
         score: attempt?.score || 0,
@@ -42355,18 +42714,23 @@ router4.get("/assessments", async (req, res) => {
         date: ass.available_date || "",
         grade: ass.grade || "",
         section: ass.section || "",
-        school: ass.school || ""
+        school: ass.school || "",
+        htmlContent: rich.htmlContent,
+        htmlFileUrl: rich.htmlFileUrl,
+        documentUrl: rich.documentUrl,
+        documentName: rich.documentName,
+        examKind: rich.examKind,
+        allowRetake: rich.allowRetake
       };
     });
     let visible = parsed;
     {
-      const { getStudentProfile: getStudentProfile2, getSplitMap: getSplitMap2, itemVisible: itemVisible2 } = await Promise.resolve().then(() => (init_curriculum(), curriculum_exports));
       const [profile, splitMap] = await Promise.all([
         activeStudent ? getStudentProfile2(activeStudent.id) : Promise.resolve(null),
         getSplitMap2()
       ]);
       if (!profile) {
-        res.json(ListAssessmentsResponse.parse([]));
+        res.json([]);
         return;
       }
       if (!isStaffRole(activeStudent.role)) {
@@ -42375,7 +42739,7 @@ router4.get("/assessments", async (req, res) => {
         );
       }
     }
-    res.json(ListAssessmentsResponse.parse(visible));
+    res.json(visible);
   } catch (err) {
     logger.error({ err }, "Error in GET /assessments");
     res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0627\u0644\u062A\u0642\u064A\u064A\u0645\u0627\u062A" });

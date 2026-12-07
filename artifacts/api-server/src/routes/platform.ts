@@ -798,11 +798,15 @@ router.get("/assessments", async (req, res) => {
       if (!bestAttempt[att.assessment_id]) bestAttempt[att.assessment_id] = att;
     }
 
+    const { getStudentProfile, getSplitMap, itemVisible, unpackAssessmentRow } = await import("./curriculum");
+
     const parsed = (data || []).map((ass) => {
       const attempt = bestAttempt[ass.id];
+      const rich = unpackAssessmentRow(ass);
       return {
         id: ass.id,
         title: ass.title,
+        description: rich.description,
         questions: ass.questions_count || 0,
         duration: ass.duration || "",
         score: attempt?.score || 0,
@@ -811,6 +815,12 @@ router.get("/assessments", async (req, res) => {
         grade: ass.grade || "",
         section: ass.section || "",
         school: ass.school || "",
+        htmlContent: rich.htmlContent,
+        htmlFileUrl: rich.htmlFileUrl,
+        documentUrl: rich.documentUrl,
+        documentName: rich.documentName,
+        examKind: rich.examKind,
+        allowRetake: rich.allowRetake,
       };
     });
 
@@ -818,13 +828,12 @@ router.get("/assessments", async (req, res) => {
     // بلا ملف طالب نشط لا نكشف شيئاً: القائمة تُفرَّغ بدل عرض بنود صف/مدرسة أخرى.
     let visible = parsed;
     {
-      const { getStudentProfile, getSplitMap, itemVisible } = await import("./curriculum");
       const [profile, splitMap] = await Promise.all([
         activeStudent ? getStudentProfile(activeStudent.id) : Promise.resolve(null),
         getSplitMap(),
       ]);
       if (!profile) {
-        res.json(ListAssessmentsResponse.parse([]));
+        res.json([]);
         return;
       }
       if (!isStaffRole(activeStudent.role)) {
@@ -834,7 +843,7 @@ router.get("/assessments", async (req, res) => {
       }
     }
 
-    res.json(ListAssessmentsResponse.parse(visible));
+    res.json(visible);
   } catch (err: any) {
     logger.error({ err }, "Error in GET /assessments");
     res.status(500).json({ error: "تعذر جلب التقييمات" });

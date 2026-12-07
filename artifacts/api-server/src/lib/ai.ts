@@ -371,3 +371,274 @@ export async function generateQuestions(opts: {
     provider: [...new Set(providers)].join("+") || "batch",
   };
 }
+
+export type ParsedHtmlExam = {
+  title: string;
+  description: string;
+  duration: string;
+  durationMinutes: number;
+  questionsCount: number;
+  questions: GeneratedQuestion[];
+  method: "ai+dom" | "dom" | "ai" | "fallback";
+  provider?: string;
+};
+
+function stripTags(s: string): string {
+  return String(s || "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function tryRelaxedJsonArray(raw: string): any[] | null {
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed;
+  } catch { /* try normalizing JS object literal */ }
+  try {
+    const normalized = raw
+      .replace(/\/\/[^\n]*/g, "")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/([{,]\s*)([a-zA-Z_$][\w$]*)\s*:/g, '$1"$2":')
+      .replace(/'([^'\\]*(?:\\.[^'\\]*)*)'/g, (_, inner) => `"${inner.replace(/"/g, '\\"')}"`)
+      .replace(/,\s*([}\]])/g, "$1");
+    const parsed = JSON.parse(normalized);
+    if (Array.isArray(parsed)) return parsed;
+  } catch { /* ignore */ }
+  return null;
+}
+
+function normalizeExtractedQuestions(items: any[]): GeneratedQuestion[] {
+  const out: GeneratedQuestion[] = [];
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const qText = String(item.question ?? item.q ?? item.text ?? item.title ?? item.prompt ?? "").trim();
+    const rawOpts = item.options ?? item.choices ?? item.answers ?? item.opts ?? [];
+    if (!qText || !Array.isArray(rawOpts) || rawOpts.length < 2) continue;
+    const options = rawOpts.slice(0, 6).map((o: any) => (typeof o === "object" && o !== null ? String(o.text ?? o.label ?? o.value ?? "") : String(o ?? ""))).map((s) => s.trim()).filter(Boolean);
+    if (options.length < 2) continue;
+    let correctAnswer = 0;
+    const rawCorrect = item.correctAnswer ?? item.correct_answer ?? item.correct ?? item.answer ?? item.ans ?? item.right ?? 0;
+    if (typeof rawCorrect === "number" && Number.isFinite(rawCorrect)) {
+      correctAnswer = Math.max(0, Math.min(options.length - 1, Math.round(rawCorrect)));
+    } else if (typeof rawCorrect === "string") {
+      const idxNum = Number(rawCorrect);
+      if (Number.isFinite(idxNum) && rawCorrect.trim() !== "") {
+        correctAnswer = Math.max(0, Math.min(options.length - 1, Math.round(idxNum)));
+      } else {
+        const matchIdx = options.findIndex((o) => o === rawCorrect.trim() || o.includes(rawCorrect.trim()));
+        if (matchIdx >= 0) correctAnswer = matchIdx;
+      }
+    } else if (typeof rawCorrect === "boolean") {
+      correctAnswer = rawCorrect ? 0 : 1;
+    }
+    out.push({
+      question: qText.slice(0, 500),
+      options: options.slice(0, 4),
+      correctAnswer: Math.min(correctAnswer, Math.max(0, options.slice(0, 4).length - 1)),
+      explanation: String(item.explanation ?? item.reason ?? item.hint ?? item.feedback ?? "").trim().slice(0, 500),
+    });
+  }
+  return out;
+}
+
+function extractHtmlExamDeterministic(html: string, fileName?: string): {
+  title: string;
+  description: string;
+  durationMinutes: number | null;
+  questions: GeneratedQuestion[];
+} {
+  const src = String(html || "");
+  const titleMatch = src.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const h1Match = src.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  const metaDescMatch = src.match(/<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["'][^>]*>/i)
+    || src.match(/<meta[^>]+content=["']([\s\S]*?)["'][^>]+name=["']description["'][^>]*>/i);
+  const pDescMatch = src.match(/<p[^>]+class=["'][^"']*(?:desc|subtitle|lead|intro|description)[^"']*["'][^>]*>([\s\S]*?)<\/p>/i);
+
+  let title = stripTags(titleMatch?.[1] || "");
+  const h1Text = stripTags(h1Match?.[1] || "");
+  if (!title || /^(document|index|quiz|exam|test|اختبار|تقييم)$/i.test(title)) {
+    if (h1Text) title = h1Text;
+  }
+  if (!title && fileName) {
+    title = fileName.replace(/\.(html?|htm)$/i, "").replace(/[_-]+/g, " ").trim();
+  }
+
+  const description = stripTags(metaDescMatch?.[1] || pDescMatch?.[1] || "").slice(0, 300);
+
+  let durationMinutes: number | null = null;
+  const durMatch = src.match(/(?:المدة|الوقت|duration|time)\s*[:：\-]?\s*(\d{1,3})\s*(?:دقيقة|دقائق|د|min|minutes)/i);
+  if (durMatch?.[1]) {
+    const m = Number(durMatch[1]);
+    if (m >= 1 && m <= 180) durationMinutes = m;
+  }
+
+  // 1) Try extracting JS arrays of questions from <script> tags
+  let questions: GeneratedQuestion[] = [];
+  const scriptMatches = [...src.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+  for (const sm of scriptMatches) {
+    const code = sm[1] || "";
+    const arrayMatches = [...code.matchAll(/(?:const|let|var|window\.)?\s*(?:questions|quizData|quiz|examData|testData|items|bank|data)\s*[:=]\s*(\[[\s\S]*?\])\s*(?:;|\n|$)/gi)];
+    for (const am of arrayMatches) {
+      const arr = tryRelaxedJsonArray(am[1]);
+      if (arr) {
+        const norm = normalizeExtractedQuestions(arr);
+        if (norm.length > questions.length) questions = norm;
+      }
+    }
+  }
+
+  // 2) Fallback: extract DOM-based question blocks (<div class="question"> or <fieldset>)
+  if (!questions.length) {
+    const blockMatches = [...src.matchAll(/<(?:div|section|li|fieldset)[^>]+(?:class=["'][^"']*\b(?:question|quiz-item|q-card|question-card)\b[^"']*["']|data-question)[^>]*>([\s\S]*?)<\/(?:div|section|li|fieldset)>/gi)];
+    const domQs: GeneratedQuestion[] = [];
+    for (const bm of blockMatches.slice(0, 50)) {
+      const inner = bm[1] || "";
+      const qHead = inner.match(/<(?:h2|h3|h4|p|legend|div)[^>]*>([\s\S]*?)<\/(?:h2|h3|h4|p|legend|div)>/i);
+      const qText = stripTags(qHead?.[1] || "");
+      const labels = [...inner.matchAll(/<label[^>]*>([\s\S]*?)<\/label>/gi)].map((m) => stripTags(m[1])).filter(Boolean);
+      const optBtns = labels.length >= 2
+        ? labels
+        : [...inner.matchAll(/<(?:button|li)[^>]*>([\s\S]*?)<\/(?:button|li)>/gi)].map((m) => stripTags(m[1])).filter(Boolean);
+      if (qText && optBtns.length >= 2) {
+        let correctIdx = 0;
+        const ansAttr = bm[0].match(/data-(?:answer|correct)=["']([^"']+)["']/i);
+        if (ansAttr?.[1]) {
+          const n = Number(ansAttr[1]);
+          if (Number.isFinite(n)) correctIdx = Math.max(0, Math.min(optBtns.length - 1, n));
+        }
+        domQs.push({
+          question: qText.slice(0, 500),
+          options: optBtns.slice(0, 4),
+          correctAnswer: correctIdx,
+          explanation: "",
+        });
+      }
+    }
+    if (domQs.length) questions = domQs;
+  }
+
+  return { title, description, durationMinutes, questions };
+}
+
+async function runRawAiText(prompt: string): Promise<{ text: string; provider: string }> {
+  const keys = groqKeys();
+  for (let i = 0; i < keys.length; i++) {
+    try {
+      return { text: await viaGroq(prompt, keys[i]), provider: `GROQ #${i + 1}` };
+    } catch (err: any) {
+      logger.warn({ keyIndex: i + 1, err: err?.message }, "GROQ key failed during HTML exam parse");
+    }
+  }
+  if (process.env.AI_API_KEY) {
+    try {
+      return { text: await viaOpenAICompatible(prompt), provider: "custom" };
+    } catch (err: any) {
+      logger.warn({ err }, "custom AI failed during HTML exam parse");
+    }
+  }
+  return { text: await viaPollinations(prompt), provider: "free" };
+}
+
+/**
+ * تحليل ملف اختبار HTML بالذكاء الاصطناعي + المحلل الحتمي لاستخراج:
+ * العنوان، الوصف، عدد الأسئلة، المدة، كل سؤال وخياراته والإجابة الصحيحة والشرح.
+ */
+export async function parseHtmlExam(html: string, fileName?: string): Promise<ParsedHtmlExam> {
+  const det = extractHtmlExamDeterministic(html, fileName);
+
+  // تجهيز نسخة مضغوطة ونظيفة من HTML لإرسالها للذكاء الاصطناعي
+  const compactHtml = String(html || "")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<svg[\s\S]*?<\/svg>/gi, " ")
+    .replace(/data:image\/[^"'\s)]+/gi, "[IMG]")
+    .replace(/\s+/g, " ")
+    .slice(0, 14000);
+
+  let aiTitle = "";
+  let aiDesc = "";
+  let aiDurMinutes: number | null = null;
+  let aiQuestions: GeneratedQuestion[] = [];
+  let aiProvider = "";
+
+  try {
+    const prompt = `أنت نظام ذكي متخصص في تحليل ملفات الاختبارات التفاعلية بصيغة HTML.
+حلّل كود الاختبار التالي واستخرج كل تفاصيله بدقة متناهية:
+1. title: عنوان الاختبار الكامل.
+2. description: وصف موجز واضح للاختبار (موضوعه وأهدافه).
+3. durationMinutes: المدة المناسبة بالدقائق (رقم مثل 15 أو 20 أو 30).
+4. questions: مصفوفة تحتوي على كل الأسئلة الموجودة في الاختبار، ولكل سؤال:
+   - question: نص السؤال كاملاً
+   - options: مصفوفة الخيارات (2 إلى 4 خيارات)
+   - correctAnswer: رقم الإجابة الصحيحة (يبدأ من 0)
+   - explanation: شرح الإجابة الصحيحة إن وجد في الكود أو شرح موجز مفيد
+
+أعد JSON خام فقط بدون أي نص إضافي أو markdown:
+{"title":"...","description":"...","durationMinutes":20,"questions":[{"question":"...","options":["...","..."],"correctAnswer":0,"explanation":"..."}]}
+
+كود HTML:
+${compactHtml}`;
+
+    const { text, provider } = await runRawAiText(prompt);
+    aiProvider = provider;
+
+    const candidates: string[] = [];
+    for (const m of text.matchAll(/```(?:json)?\s*([\s\S]*?)\s*```/g)) candidates.push(m[1]);
+    candidates.push(text);
+    const objMatch = text.match(/\{[\s\S]*\}/);
+    if (objMatch) candidates.push(objMatch[0]);
+
+    for (const c of candidates) {
+      try {
+        const parsed = JSON.parse(c.trim());
+        if (parsed && typeof parsed === "object") {
+          if (typeof parsed.title === "string" && parsed.title.trim()) aiTitle = parsed.title.trim().slice(0, 150);
+          if (typeof parsed.description === "string" && parsed.description.trim()) aiDesc = parsed.description.trim().slice(0, 350);
+          if (Number(parsed.durationMinutes) > 0) aiDurMinutes = Math.round(Number(parsed.durationMinutes));
+          if (Array.isArray(parsed.questions)) {
+            const norm = normalizeExtractedQuestions(parsed.questions);
+            if (norm.length) aiQuestions = norm;
+          }
+          if (aiTitle || aiQuestions.length) break;
+        }
+      } catch { /* try next candidate */ }
+    }
+  } catch (err: any) {
+    logger.warn({ err: err?.message }, "AI HTML exam parsing failed, using deterministic fallback");
+  }
+
+  const finalQuestions =
+    det.questions.length >= aiQuestions.length && det.questions.length > 0
+      ? det.questions
+      : aiQuestions.length > 0
+        ? aiQuestions
+        : det.questions;
+
+  const finalTitle = aiTitle || det.title || (fileName ? fileName.replace(/\.(html?|htm)$/i, "") : "اختبار تفاعلي");
+  const finalDesc = aiDesc || det.description || (finalQuestions.length ? `اختبار تفاعلي مكوّن من ${finalQuestions.length} سؤالاً.` : "");
+  const durMin = det.durationMinutes || aiDurMinutes || Math.max(10, Math.min(60, (finalQuestions.length || 5) * 2));
+  const duration = durMin <= 10 ? "10 دقائق" : durMin <= 15 ? "15 دقيقة" : durMin <= 20 ? "20 دقيقة" : durMin <= 30 ? "30 دقيقة" : durMin <= 45 ? "45 دقيقة" : "60 دقيقة";
+
+  const method: ParsedHtmlExam["method"] =
+    det.questions.length && aiQuestions.length ? "ai+dom"
+      : aiQuestions.length ? "ai"
+        : det.questions.length ? "dom"
+          : "fallback";
+
+  return {
+    title: finalTitle,
+    description: finalDesc,
+    duration,
+    durationMinutes: durMin,
+    questionsCount: finalQuestions.length,
+    questions: finalQuestions,
+    method,
+    provider: aiProvider || undefined,
+  };
+}

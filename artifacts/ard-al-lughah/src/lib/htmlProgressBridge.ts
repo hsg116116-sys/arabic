@@ -568,13 +568,31 @@ export function injectHtmlProgressBridge(
 }
 
 /**
- * الجسر الذكي لتتبع علامات الاختبارات التفاعلية (HTML / TAR / مواقع):
- * يلتقط الدرجة تلقائياً من DOM أو النصوص العربية/الإنجليزية أو localStorage أو postMessage
- * ويرسلها فوراً إلى النافذة الأب لحفظها في سجل الطالب.
+ * الجسر الذكي لتتبع علامات وإجابات الاختبارات التفاعلية (HTML / TAR / مواقع):
+ * 1) يلتقط الدرجة تلقائياً من DOM أو النصوص العربية/الإنجليزية أو localStorage أو postMessage
+ * 2) يراقب كل إجابة يختارها الطالب لحظة بلحظة ويسجل نص السؤال والإجابة المختارة وصحتها والوقت
+ * 3) يرسل تقريراً دقيقاً (ARD_EXAM_TELEMETRY و ARD_EXAM_SCORE) إلى النافذة الأب لحفظه للأستاذ.
  */
-export function injectExamScoreBridge(rawHtml: string, examId: string): string {
+export type KnownExamQuestion = {
+  question: string;
+  options?: string[];
+  correctAnswer?: number;
+};
+
+export function injectExamScoreBridge(
+  rawHtml: string,
+  examId: string,
+  knownQuestions: KnownExamQuestion[] = [],
+): string {
   if (!rawHtml || typeof rawHtml !== 'string') return rawHtml;
   const safeExamId = JSON.stringify(String(examId || ''));
+  const safeKnownQuestions = JSON.stringify(
+    (Array.isArray(knownQuestions) ? knownQuestions : []).slice(0, 100).map((q) => ({
+      q: String(q.question || '').slice(0, 400),
+      opts: Array.isArray(q.options) ? q.options.map((o) => String(o || '').slice(0, 250)) : [],
+      ans: typeof q.correctAnswer === 'number' ? q.correctAnswer : null,
+    })),
+  );
 
   const examBridgeScript = `
 <script data-ard-exam-bridge="1">
@@ -582,8 +600,24 @@ export function injectExamScoreBridge(rawHtml: string, examId: string): string {
   if (window.__ardExamBridgeLoaded) return;
   window.__ardExamBridgeLoaded = true;
   var EXAM_ID = ${safeExamId};
+  var KNOWN_QS = ${safeKnownQuestions};
   var lastKey = '';
   var userInteracted = false;
+  var startTs = Date.now();
+  var tabSwitches = 0;
+  var recordedAnswers = {}; // key -> { questionIndex, question, selectedAnswer, selectedOption, correctAnswer, isCorrect, answeredAt }
+  var lastTelemetryHash = '';
+
+  function normAr(s) {
+    return String(s || '')
+      .replace(/[\\u064B-\\u065F\\u0670]/g, '')
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .replace(/[\\s\\p{P}]+/gu, ' ')
+      .trim()
+      .toLowerCase();
+  }
 
   function toLatinDigits(s) {
     return String(s || '').replace(/[\\u0660-\\u0669]/g, function(d) {
@@ -609,6 +643,172 @@ export function injectExamScoreBridge(rawHtml: string, examId: string): string {
         matchedText: String(matchedText || '').slice(0, 180),
         source: source || 'smart-bridge'
       }, '*');
+    } catch (_) {}
+  }
+
+  function emitTelemetry(force) {
+    try {
+      var list = Object.keys(recordedAnswers).map(function(k) { return recordedAnswers[k]; });
+      list.sort(function(a, b) { return (a.questionIndex || 0) - (b.questionIndex || 0); });
+      var correctCount = list.filter(function(x) { return x.isCorrect === true; }).length;
+      var totalQ = Math.max(KNOWN_QS.length || 0, list.length);
+      var elapsed = Math.max(1, Math.round((Date.now() - startTs) / 1000));
+      var hash = list.length + ':' + correctCount + ':' + tabSwitches + ':' + list.map(function(x){ return x.selectedAnswer + ':' + x.isCorrect; }).join('|');
+      if (!force && hash === lastTelemetryHash) return;
+      lastTelemetryHash = hash;
+      window.parent.postMessage({
+        type: 'ARD_EXAM_TELEMETRY',
+        examId: EXAM_ID,
+        answerDetails: list,
+        answeredCount: list.length,
+        totalQuestions: totalQ,
+        correctCount: correctCount,
+        elapsedSeconds: elapsed,
+        tabSwitches: tabSwitches
+      }, '*');
+    } catch (_) {}
+  }
+
+  function findQuestionContext(target) {
+    var cur = target;
+    var depth = 0;
+    while (cur && cur !== document.body && depth < 10) {
+      var cls = String(cur.className || '');
+      if (/question|quiz-item|q-card|question-card|card|exercise|step|slide|fieldset/i.test(cls) || cur.tagName === 'FIELDSET' || cur.hasAttribute('data-question')) {
+        var head = cur.querySelector('h1,h2,h3,h4,legend,.question-text,.q-text,[data-question-text],p');
+        if (head && head !== target && !head.contains(target)) {
+          var ht = (head.innerText || head.textContent || '').trim();
+          if (ht && ht.length >= 4 && ht.length <= 400) return { container: cur, questionText: ht };
+        }
+      }
+      cur = cur.parentElement;
+      depth++;
+    }
+    // Fallback: search visible headings in document
+    var hs = document.querySelectorAll('h1,h2,h3,h4,.question-text,.q-text,legend');
+    for (var i = hs.length - 1; i >= 0; i--) {
+      var h = hs[i];
+      if (!h.offsetParent) continue;
+      var t = (h.innerText || h.textContent || '').trim();
+      if (t && t.length >= 6 && t.length <= 350 && !/^(الاختبار|التقييم|النتيجة|مرحبا)/.test(t)) {
+        return { container: h.parentElement || document.body, questionText: t };
+      }
+    }
+    return { container: target.parentElement || document.body, questionText: '' };
+  }
+
+  function detectDomCorrectness(el, container) {
+    var checkEl = function(node) {
+      if (!node) return null;
+      var cls = String(node.className || '') + ' ' + String(node.getAttribute && (node.getAttribute('data-status') || node.getAttribute('data-correct') || '') || '');
+      if (/\\b(correct|right|is-correct|success|valid|bg-green|text-green)\\b|true/i.test(cls)) return true;
+      if (/\\b(wrong|incorrect|error|invalid|fail|bg-red|text-red)\\b|false/i.test(cls)) return false;
+      var txt = (node.innerText || node.textContent || '').trim();
+      if (/✓|✔|إجابة صحيحة|أحسنت|صحيح!/i.test(txt)) return true;
+      if (/✗|✘|إجابة خاطئة|خطأ!/i.test(txt)) return false;
+      return null;
+    };
+    var r = checkEl(el);
+    if (r !== null) return r;
+    if (container) {
+      var fb = container.querySelector('.feedback,.result,.explanation,.msg,[class*="feedback"],[class*="result"]');
+      if (fb) {
+        var r2 = checkEl(fb);
+        if (r2 !== null) return r2;
+      }
+    }
+    return null;
+  }
+
+  function matchKnownQuestion(qText, selText) {
+    if (!KNOWN_QS.length) return null;
+    var nq = normAr(qText);
+    var ns = normAr(selText);
+    for (var i = 0; i < KNOWN_QS.length; i++) {
+      var kq = KNOWN_QS[i];
+      var nkq = normAr(kq.q);
+      if (nq && nkq && (nq.indexOf(nkq) !== -1 || nkq.indexOf(nq) !== -1)) {
+        var optIdx = -1;
+        for (var j = 0; j < kq.opts.length; j++) {
+          var no = normAr(kq.opts[j]);
+          if (no && (ns === no || ns.indexOf(no) !== -1 || no.indexOf(ns) !== -1)) {
+            optIdx = j;
+            break;
+          }
+        }
+        var correctTxt = (kq.ans != null && kq.opts[kq.ans]) ? kq.opts[kq.ans] : null;
+        return {
+          index: i + 1,
+          question: kq.q,
+          optIdx: optIdx >= 0 ? optIdx : null,
+          correctAnswer: correctTxt,
+          isCorrect: (optIdx >= 0 && kq.ans != null) ? (optIdx === kq.ans) : null
+        };
+      }
+    }
+    // Fallback: match by option text alone if question header wasn't captured
+    if (ns && ns.length >= 2) {
+      for (var i2 = 0; i2 < KNOWN_QS.length; i2++) {
+        var kq2 = KNOWN_QS[i2];
+        for (var j2 = 0; j2 < kq2.opts.length; j2++) {
+          var no2 = normAr(kq2.opts[j2]);
+          if (no2 && no2 === ns) {
+            var correctTxt2 = (kq2.ans != null && kq2.opts[kq2.ans]) ? kq2.opts[kq2.ans] : null;
+            return {
+              index: i2 + 1,
+              question: kq2.q,
+              optIdx: j2,
+              correctAnswer: correctTxt2,
+              isCorrect: kq2.ans != null ? (j2 === kq2.ans) : null
+            };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  function recordInteraction(target) {
+    try {
+      if (!target || !target.closest) return;
+      var optEl = target.closest('label, button, [role="radio"], [role="option"], .option, .choice, [data-option], [data-choice], input[type="radio"], input[type="checkbox"], select');
+      if (!optEl) return;
+      var selText = '';
+      if (optEl.tagName === 'INPUT') {
+        var lbl = optEl.id ? document.querySelector('label[for="' + optEl.id + '"]') : optEl.closest('label');
+        selText = lbl ? (lbl.innerText || lbl.textContent || '') : (optEl.value || '');
+      } else if (optEl.tagName === 'SELECT') {
+        selText = optEl.options && optEl.selectedIndex >= 0 ? optEl.options[optEl.selectedIndex].text : optEl.value;
+      } else {
+        selText = optEl.innerText || optEl.textContent || '';
+      }
+      selText = String(selText || '').replace(/\\s+/g, ' ').trim();
+      if (!selText || selText.length > 250) return;
+      if (/^(التالي|السابق|ابدأ|بدء|إنهاء|تسليم|إعادة|إغلاق|رجوع|next|prev|previous|start|submit|finish|retry|close)$/i.test(selText)) return;
+
+      var ctx = findQuestionContext(optEl);
+      var matched = matchKnownQuestion(ctx.questionText, selText);
+      var qKey = matched ? ('kq_' + matched.index) : (ctx.questionText ? ('dq_' + normAr(ctx.questionText).slice(0, 60)) : ('opt_' + Object.keys(recordedAnswers).length));
+      var qIdx = matched ? matched.index : (recordedAnswers[qKey] ? recordedAnswers[qKey].questionIndex : Object.keys(recordedAnswers).length + 1);
+      var qLabel = matched ? matched.question : (ctx.questionText || ('سؤال ' + qIdx));
+
+      var updateRecord = function() {
+        var domCorrect = detectDomCorrectness(optEl, ctx.container);
+        var isCorrect = domCorrect !== null ? domCorrect : (matched ? matched.isCorrect : null);
+        recordedAnswers[qKey] = {
+          questionIndex: qIdx,
+          question: qLabel,
+          selectedAnswer: selText,
+          selectedOption: matched ? matched.optIdx : null,
+          correctAnswer: matched ? matched.correctAnswer : null,
+          isCorrect: isCorrect,
+          answeredAt: new Date().toISOString()
+        };
+        emitTelemetry(true);
+      };
+      updateRecord();
+      setTimeout(updateRecord, 180);
+      setTimeout(updateRecord, 500);
     } catch (_) {}
   }
 
@@ -725,9 +925,12 @@ export function injectExamScoreBridge(rawHtml: string, examId: string): string {
     };
   } catch (_) {}
 
-  document.addEventListener('click', function() { userInteracted = true; setTimeout(scanDom, 250); setTimeout(scanDom, 900); }, true);
-  document.addEventListener('submit', function() { userInteracted = true; setTimeout(scanDom, 250); setTimeout(scanDom, 900); }, true);
-  document.addEventListener('change', function() { userInteracted = true; setTimeout(scanDom, 250); }, true);
+  document.addEventListener('click', function(ev) { userInteracted = true; recordInteraction(ev.target); setTimeout(scanDom, 250); setTimeout(scanDom, 900); }, true);
+  document.addEventListener('submit', function() { userInteracted = true; emitTelemetry(true); setTimeout(scanDom, 250); setTimeout(scanDom, 900); }, true);
+  document.addEventListener('change', function(ev) { userInteracted = true; recordInteraction(ev.target); setTimeout(scanDom, 250); }, true);
+  document.addEventListener('visibilitychange', function() {
+    if (document.hidden) { tabSwitches++; emitTelemetry(true); }
+  });
 
   if (typeof MutationObserver !== 'undefined') {
     var mo = new MutationObserver(function() { setTimeout(scanDom, 150); });
@@ -746,7 +949,7 @@ export function injectExamScoreBridge(rawHtml: string, examId: string): string {
     }
   });
 
-  setInterval(scanDom, 1000);
+  setInterval(function() { scanDom(); emitTelemetry(false); }, 1000);
 })();
 </script>`;
 

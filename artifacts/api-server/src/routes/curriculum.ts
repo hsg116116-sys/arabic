@@ -883,7 +883,7 @@ function packAssessmentDescription(desc: string, meta: RichExamMeta): string {
   return `${cleanDesc}\n<!--ARD_EXAM_META:${JSON.stringify(compact)}-->`;
 }
 
-function unpackAssessmentRow(a: any): {
+export function unpackAssessmentRow(a: any): {
   description: string;
   htmlContent: string;
   htmlFileUrl: string;
@@ -1031,13 +1031,14 @@ router.get("/curriculum/assessments", async (req, res) => {
             ? Math.max(...completed.map((x) => Number(x.score) || 0))
             : Number(arr[0]?.score) || 0;
           const latestStatus = arr[0]?.status || "مكتمل";
+          const hasCompleted = completed.length > 0;
           return {
             ...a,
-            attempted: true,
+            attempted: hasCompleted,
             attemptsCount: arr.length,
             myScore: bestScore,
             myStatus: latestStatus,
-            lockedByAttempt: !a.allowRetake,
+            lockedByAttempt: hasCompleted && !a.allowRetake,
           };
         });
       } catch { /* تجاهل */ }
@@ -1046,6 +1047,108 @@ router.get("/curriculum/assessments", async (req, res) => {
   } catch (err: any) {
     logger.error({ err }, "GET /curriculum/assessments failed");
     res.status(500).json({ error: "تعذر جلب الاختبارات" });
+  }
+});
+
+/** جلب اختبار واحد بكامل تفاصيله وملفاته وأسئلته للفتح في رابط مستقل */
+router.get("/curriculum/assessments/:id", async (req, res) => {
+  try {
+    const assessmentId = String(req.params.id || "").trim();
+    if (!assessmentId) {
+      res.status(400).json({ error: "معرف الاختبار مطلوب" });
+      return;
+    }
+    const { data: assRows } = await supabaseQuery<any[]>(`assessments?id=eq.${enc(assessmentId)}&limit=1`);
+    const a = assRows?.[0];
+    if (!a) {
+      res.status(404).json({ error: "الاختبار غير موجود" });
+      return;
+    }
+    const rich = unpackAssessmentRow(a);
+    let lessonTitle = "";
+    if (a.lesson_id) {
+      try {
+        const { data: ls } = await supabaseQuery<any[]>(`lessons?id=eq.${enc(a.lesson_id)}&select=title&limit=1`);
+        lessonTitle = ls?.[0]?.title || "";
+      } catch { /* تجاهل */ }
+    }
+    let questionsList: any[] = [];
+    try {
+      const { data: qs } = await supabaseQuery<any[]>(
+        `assessment_questions?assessment_id=eq.${enc(assessmentId)}&order=position.asc&limit=500`,
+      );
+      questionsList = (qs || []).map((q) => ({
+        id: q.id,
+        question: q.question,
+        options: Array.isArray(q.options) ? q.options : [],
+        correctAnswer: Number(q.correct_answer ?? 0),
+        explanation: q.explanation || "",
+        position: q.position || 0,
+      }));
+    } catch { /* تجاهل */ }
+
+    const sid = await resolveStudentIdFromRequest(req, res, req.query?.student_id as string);
+    let attempted = false;
+    let attemptsCount = 0;
+    let myScore: number | null = null;
+    let myStatus = "";
+    let lockedByAttempt = false;
+    let activeAttemptId: string | null = null;
+    if (sid) {
+      try {
+        const { data: attempts } = await supabaseQuery<any[]>(
+          `assessment_attempts?assessment_id=eq.${enc(assessmentId)}&user_id=eq.${enc(sid)}&order=completed_at.desc&limit=10`,
+        );
+        if (attempts?.length) {
+          attemptsCount = attempts.length;
+          const completed = attempts.filter((x) => x.status === "مكتمل" || Number(x.score) > 0);
+          attempted = completed.length > 0;
+          myScore = completed.length
+            ? Math.max(...completed.map((x) => Number(x.score) || 0))
+            : Number(attempts[0]?.score) || 0;
+          myStatus = attempts[0]?.status || "مكتمل";
+          lockedByAttempt = attempted && !rich.allowRetake;
+          const openAttempt = attempts.find((x) => x.status === "مفتوح" || x.status === "قيد الحل");
+          if (openAttempt) activeAttemptId = openAttempt.id;
+        }
+      } catch { /* تجاهل */ }
+    }
+
+    res.json({
+      id: a.id,
+      courseId: a.course_id || null,
+      lessonId: a.lesson_id || null,
+      lessonTitle,
+      title: a.title,
+      description: rich.description,
+      unitTitle: a.unit_title || "",
+      questions: questionsList.length || a.questions_count || 0,
+      questionsList,
+      duration: a.duration || "20 دقيقة",
+      date: a.available_date || "",
+      grade: a.grade || "الصف العاشر",
+      term: a.term || "الفصل الأول",
+      published: a.published !== false,
+      isVisible: a.is_visible !== false,
+      section: a.section || "الجميع",
+      school: String(a.school || "").trim(),
+      htmlContent: rich.htmlContent,
+      htmlFileUrl: rich.htmlFileUrl,
+      documentUrl: rich.documentUrl,
+      documentName: rich.documentName,
+      examKind: rich.examKind,
+      allowRetake: rich.allowRetake,
+      curriculum: rich.curriculum,
+      attempted,
+      attemptsCount,
+      myScore,
+      myStatus,
+      lockedByAttempt,
+      activeAttemptId,
+    });
+  } catch (err: any) {
+    logger.error({ err }, "GET /curriculum/assessments/:id failed");
+    res.status(500).json({ error: "تعذر جلب تفاصيل الاختبار" });
   }
 });
 
@@ -1088,6 +1191,24 @@ router.post("/teacher/curriculum/assessments/generate", requireAdmin, async (req
   } catch (err: any) {
     logger.error({ err }, "POST curriculum assessments/generate failed");
     res.status(500).json({ error: err?.message || "تعذر توليد الأسئلة" });
+  }
+});
+
+/** تحليل ملف HTML بالذكاء الاصطناعي والمحلل الحتمي لاستخراج العنوان والوصف والأسئلة والإجابات */
+router.post("/teacher/curriculum/assessments/parse-html", requireAdmin, async (req, res) => {
+  try {
+    const html = String(req.body?.html || "");
+    const fileName = String(req.body?.fileName || "");
+    if (!html.trim()) {
+      res.status(400).json({ error: "محتوى HTML مطلوب للتحليل" });
+      return;
+    }
+    const { parseHtmlExam } = await import("../lib/ai");
+    const parsed = await parseHtmlExam(html, fileName);
+    res.json({ success: true, ...parsed });
+  } catch (err: any) {
+    logger.error({ err }, "POST curriculum assessments/parse-html failed");
+    res.status(500).json({ error: err?.message || "تعذر تحليل ملف HTML" });
   }
 });
 
@@ -1282,11 +1403,22 @@ router.get("/teacher/curriculum/assessments/:id/attempts", requireAdmin, async (
     res.json(
       Object.values(best).map((a: any) => {
         const meta0 = Array.isArray(a.answers) && a.answers[0] && typeof a.answers[0] === "object" ? a.answers[0] : null;
+        const answerDetails = Array.isArray(meta0?.answerDetails)
+          ? meta0.answerDetails
+          : Array.isArray(a.answers)
+            ? a.answers.filter((x: any) => x && typeof x === "object" && (x.question || x.selectedAnswer !== undefined || x.selectedOption !== undefined))
+            : [];
         return {
           userId: a.user_id,
           score: Number(a.score) || 0,
           rawScore: meta0?.rawScore ?? null,
           maxScore: meta0?.maxScore ?? null,
+          correctCount: meta0?.correctCount ?? null,
+          totalQuestions: meta0?.totalQuestions ?? (answerDetails.length || null),
+          elapsedSeconds: meta0?.elapsedSeconds ?? null,
+          tabSwitches: meta0?.tabSwitches ?? 0,
+          source: meta0?.source || "",
+          answerDetails,
           status: a.status || "مكتمل",
           completedAt: a.completed_at || "",
           attempts: (data || []).filter((x: any) => x.user_id === a.user_id).length,
@@ -1959,12 +2091,18 @@ router.post("/curriculum/assessments/:id/open", requireAuth, async (req, res) =>
     const { data: existing } = await supabaseQuery<any[]>(
       `assessment_attempts?assessment_id=eq.${enc(assessmentId)}&user_id=eq.${enc(sid)}&order=completed_at.desc&limit=5`,
     );
-    if (existing?.length && !rich.allowRetake) {
+    const completedExisting = (existing || []).filter((x) => x.status === "مكتمل" || Number(x.score) > 0);
+    if (completedExisting.length && !rich.allowRetake) {
       res.status(403).json({
-        error: "تم فتح هذا الاختبار مسبقاً — ممنوع فتح الاختبار أكثر من مرة إلا بإذن الأستاذ.",
+        error: "تم أداء هذا الاختبار مسبقاً — ممنوع فتح الاختبار أكثر من مرة إلا بإذن الأستاذ.",
         code: "ALREADY_ATTEMPTED",
-        score: Number(existing[0]?.score) || 0,
+        score: Number(completedExisting[0]?.score) || 0,
       });
+      return;
+    }
+    const openExisting = (existing || []).find((x) => x.status === "مفتوح" || x.status === "قيد الحل");
+    if (openExisting?.id) {
+      res.json({ ok: true, attemptId: openExisting.id, allowRetake: rich.allowRetake, resumed: true });
       return;
     }
     const created = await supabaseQuery<any[]>("assessment_attempts?select=id", {
@@ -2003,14 +2141,43 @@ router.post("/curriculum/assessments/:id/submit-rich", requireAuth, async (req, 
       return;
     }
     const rich = unpackAssessmentRow(ass);
-    const rawScore = Number(b.score);
+    const incomingDetails = Array.isArray(b.answerDetails)
+      ? b.answerDetails.slice(0, 120).map((d: any, idx: number) => ({
+          questionIndex: Number(d?.questionIndex ?? idx + 1),
+          question: String(d?.question || "").slice(0, 400),
+          selectedAnswer: String(d?.selectedAnswer ?? d?.selectedText ?? "").slice(0, 300),
+          selectedOption: d?.selectedOption ?? null,
+          correctAnswer: d?.correctAnswer != null ? String(d.correctAnswer).slice(0, 300) : null,
+          isCorrect: typeof d?.isCorrect === "boolean" ? d.isCorrect : null,
+          answeredAt: d?.answeredAt || new Date().toISOString(),
+        }))
+      : [];
+    let rawScore = Number(b.score);
+    let computedCorrect = b.correctCount != null ? Number(b.correctCount) : null;
+    let computedTotal = b.totalQuestions != null ? Number(b.totalQuestions) : (incomingDetails.length || null);
+    if (incomingDetails.length) {
+      const graded = incomingDetails.filter((d: any) => typeof d.isCorrect === "boolean");
+      if (graded.length) {
+        const correctCnt = graded.filter((d: any) => d.isCorrect === true).length;
+        computedCorrect = correctCnt;
+        const denom = Math.max(computedTotal || 0, graded.length);
+        if (!Number.isFinite(rawScore) || rawScore === 0) {
+          rawScore = Math.round((correctCnt / denom) * 100);
+        }
+      }
+    }
     const score = Number.isFinite(rawScore) ? Math.max(0, Math.min(100, Math.round(rawScore))) : 0;
     const attemptId = b.attemptId ? String(b.attemptId) : null;
     const answerMeta = [{
       source: String(b.source || "smart-bridge"),
-      rawScore: b.rawScore ?? null,
-      maxScore: b.maxScore ?? null,
+      rawScore: b.rawScore ?? computedCorrect ?? null,
+      maxScore: b.maxScore ?? computedTotal ?? null,
+      correctCount: computedCorrect,
+      totalQuestions: computedTotal,
+      elapsedSeconds: b.elapsedSeconds != null ? Math.max(0, Math.round(Number(b.elapsedSeconds))) : null,
+      tabSwitches: b.tabSwitches != null ? Math.max(0, Math.round(Number(b.tabSwitches))) : 0,
       matchedText: b.matchedText ? String(b.matchedText).slice(0, 200) : "",
+      answerDetails: incomingDetails,
       submittedAt: new Date().toISOString(),
     }];
 
