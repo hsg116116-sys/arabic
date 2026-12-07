@@ -921,13 +921,13 @@ export function unpackAssessmentRow(a: any): {
     .replace(EXAM_META_B64_RE, "")
     .replace(EXAM_META_LEGACY_RE, "")
     .trim();
-  const htmlContent = String(a?.html_content ?? meta.htmlContent ?? "");
-  const htmlFileUrl = String(a?.html_file_url ?? meta.htmlFileUrl ?? "");
-  const documentUrl = String(a?.document_url ?? meta.documentUrl ?? "");
-  const documentName = String(a?.document_name ?? meta.documentName ?? "");
-  const allowRetake = a?.allow_retake !== undefined ? Boolean(a.allow_retake) : Boolean(meta.allowRetake);
-  const curriculum = normalizeCurriculumName(a?.curriculum ?? meta.curriculum);
-  let examKind = String(a?.exam_kind ?? meta.examKind ?? "") as any;
+  const htmlContent = String(a?.html_content || meta.htmlContent || "");
+  const htmlFileUrl = String(a?.html_file_url || meta.htmlFileUrl || "");
+  const documentUrl = String(a?.document_url || meta.documentUrl || "");
+  const documentName = String(a?.document_name || meta.documentName || "");
+  const allowRetake = a?.allow_retake !== undefined && a?.allow_retake !== null ? Boolean(a.allow_retake) : Boolean(meta.allowRetake);
+  const curriculum = normalizeCurriculumName(a?.curriculum || meta.curriculum);
+  let examKind = String(a?.exam_kind || meta.examKind || "") as any;
   if (!["quiz", "html", "bundle", "document"].includes(examKind)) {
     const urlLower = (htmlFileUrl || documentUrl).toLowerCase();
     if (documentUrl || /\.(pdf|docx?|pptx?)(\?|$)/i.test(urlLower)) examKind = "document";
