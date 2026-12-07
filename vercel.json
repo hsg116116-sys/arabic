@@ -11,7 +11,7 @@
   "crons": [
     {
       "path": "/api/student-portal/reminders/dispatch",
-      "schedule": "* * * * *"
+      "schedule": "0 15 * * *"
     }
   ],
   "rewrites": [
