@@ -4272,8 +4272,29 @@ function StudentRichExamViewer({
     void submitScoreToServer(finalPayload, true, 'مكتمل');
   };
 
-  const mm = String(Math.floor(telemetry.elapsedSeconds / 60)).padStart(2, '0');
-  const ss = String(telemetry.elapsedSeconds % 60).padStart(2, '0');
+  const [elapsedClock, setElapsedClock] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => setElapsedClock((s) => s + 1), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const examLessonObj = useMemo(
+    () => ({ ...exam, htmlFileUrl: exam.htmlFileUrl || exam.documentUrl }),
+    [exam],
+  );
+  const examModeObj = useMemo(
+    () => ({
+      examId: exam.id,
+      knownQuestions: exam.questionsList || [],
+      onScoreDetected: handleScoreDetected,
+      onTelemetry: handleTelemetry,
+    }),
+    [exam?.id, exam?.questionsList, handleScoreDetected, handleTelemetry],
+  );
+
+  const displaySeconds = Math.max(elapsedClock, telemetry.elapsedSeconds);
+  const mm = String(Math.floor(displaySeconds / 60)).padStart(2, '0');
+  const ss = String(displaySeconds % 60).padStart(2, '0');
 
   return (
     <div ref={viewerRef} className="fixed inset-0 z-50 flex flex-col bg-[#f0fdff]" dir="rtl">
@@ -4339,9 +4360,9 @@ function StudentRichExamViewer({
 
       <div className="min-h-0 flex-1 bg-white">
         <LessonInteractiveContent
-          lesson={{ ...exam, htmlFileUrl: exam.htmlFileUrl || exam.documentUrl }}
+          lesson={examLessonObj}
           isStandalone
-          examMode={{ examId: exam.id, knownQuestions: exam.questionsList || [], onScoreDetected: handleScoreDetected, onTelemetry: handleTelemetry }}
+          examMode={examModeObj}
         />
       </div>
       <StandaloneFocusDock />
@@ -8242,14 +8263,16 @@ function LessonInteractiveContent({ lesson, exam, onStartExam, onReachEnd, isSta
         setUseIframeSrcFallback(true);
       });
     return () => { live = false; window.clearTimeout(timer); ctrl.abort(); };
-  }, [lesson, inline, bundleUrl, sourceUrl, fileUrl, isDirectWeb, attempt]);
+  }, [lesson?.id, lesson?.htmlContent, inline, bundleUrl, sourceUrl, fileUrl, isDirectWeb, attempt]);
 
   const rawHtml: string | null = inline && resolved.mode === 'inline' ? resolved.inline : sourceUrl ? source.srcdoc : bundleUrl ? bundle.html : extHtml;
+  const knownExamQs = examMode?.knownQuestions;
+  const examModeId = examMode?.examId;
   const html: string | null = useMemo(() => {
     if (!rawHtml) return null;
-    if (examMode) return injectExamScoreBridge(rawHtml, examMode.examId, examMode.knownQuestions || []);
+    if (examModeId) return injectExamScoreBridge(rawHtml, examModeId, knownExamQs || []);
     return injectHtmlProgressBridge(rawHtml, String(lesson?.id || ''), Number(lesson?.progressPercent || 0), lesson?.htmlState || {});
-  }, [rawHtml, lesson?.id, lesson?.progressPercent, lesson?.htmlState, examMode]);
+  }, [rawHtml, lesson?.id, lesson?.progressPercent, lesson?.htmlState, examModeId, knownExamQs]);
   const bundleMeta = bundleUrl ? bundle.meta : null;
   const sourceMeta = sourceUrl ? source.meta : null;
 

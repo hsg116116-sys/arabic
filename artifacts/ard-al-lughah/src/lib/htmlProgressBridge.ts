@@ -863,6 +863,8 @@ export function injectExamScoreBridge(
         if (isFinite(p)) emitScore(p, r.score, r.maxScore, 'ARD_EXAM_RESULT', 'explicit-var');
       }
 
+      if (!userInteracted) return;
+
       var attrEls = document.querySelectorAll('[data-score],[data-result],[data-grade],[data-percentage]');
       for (var i = 0; i < attrEls.length; i++) {
         var el = attrEls[i];
@@ -895,7 +897,7 @@ export function injectExamScoreBridge(
         var txt = (node.innerText || node.textContent || '').trim();
         if (!txt) continue;
         var parsed = parseScoreFromText(txt, false);
-        if (parsed && (userInteracted || /(النتيجة|الدرجة|العلامة|score|grade|result|%|\\/)/i.test(txt))) {
+        if (parsed && userInteracted) {
           emitScore(parsed.pct, parsed.raw, parsed.max, txt, 'dom-selector');
           return;
         }
