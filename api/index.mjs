@@ -31009,6 +31009,22 @@ var init_curriculum = __esm({
         }
         const r = await tolerantWrite("assessments", "PATCH", `assessments?id=eq.${enc(req.params.id)}`, full, [...ASSESSMENT_BASE]);
         if (r.error) throw new Error(String(r.error));
+        const cleanQuestions = Array.isArray(b.questions) ? b.questions.filter((q) => q?.question?.trim() && Array.isArray(q.options) && q.options.filter((o) => String(o || "").trim()).length >= 2) : [];
+        if (cleanQuestions.length) {
+          await supabaseQuery(`assessment_questions?assessment_id=eq.${enc(req.params.id)}`, { method: "DELETE" });
+          const rows = cleanQuestions.map((q, i) => ({
+            assessment_id: req.params.id,
+            question: q.question,
+            options: q.options || [],
+            correct_answer: Number(q.correctAnswer ?? q.correct_answer ?? 0),
+            explanation: q.explanation || "",
+            position: Number(q.position) || i + 1
+          }));
+          const qr = await supabaseQuery("assessment_questions", { method: "POST", body: rows });
+          if (!qr.error) {
+            await supabaseQuery(`assessments?id=eq.${enc(req.params.id)}`, { method: "PATCH", body: { questions_count: rows.length } });
+          }
+        }
         res.json({ success: true, message: "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631!" });
       } catch (err) {
         logger.error({ err }, "PATCH curriculum assessment failed");

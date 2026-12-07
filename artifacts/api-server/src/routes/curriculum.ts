@@ -1333,6 +1333,26 @@ router.patch("/teacher/curriculum/assessments/:id", requireAdmin, async (req, re
     }
     const r = await tolerantWrite("assessments", "PATCH", `assessments?id=eq.${enc(req.params.id)}`, full, [...ASSESSMENT_BASE]);
     if (r.error) throw new Error(String(r.error));
+
+    const cleanQuestions = Array.isArray(b.questions)
+      ? b.questions.filter((q: any) => q?.question?.trim() && Array.isArray(q.options) && q.options.filter((o: string) => String(o || "").trim()).length >= 2)
+      : [];
+    if (cleanQuestions.length) {
+      await supabaseQuery(`assessment_questions?assessment_id=eq.${enc(req.params.id)}`, { method: "DELETE" });
+      const rows = cleanQuestions.map((q: any, i: number) => ({
+        assessment_id: req.params.id,
+        question: q.question,
+        options: q.options || [],
+        correct_answer: Number(q.correctAnswer ?? q.correct_answer ?? 0),
+        explanation: q.explanation || "",
+        position: Number(q.position) || i + 1,
+      }));
+      const qr = await supabaseQuery("assessment_questions", { method: "POST", body: rows });
+      if (!qr.error) {
+        await supabaseQuery(`assessments?id=eq.${enc(req.params.id)}`, { method: "PATCH", body: { questions_count: rows.length } });
+      }
+    }
+
     res.json({ success: true, message: "تم حفظ الاختبار!" });
   } catch (err: any) {
     logger.error({ err }, "PATCH curriculum assessment failed");

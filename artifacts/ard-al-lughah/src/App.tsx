@@ -10014,10 +10014,29 @@ function CurriculumManagerPage({ onlyTab, hero }: {
     setExamUploadingBundle(false);
     setExamBundleStage('');
     setExamBundleInfo(null);
+    setExamQuestions([{ question: '', options: ['', '', '', ''], correctAnswer: 0, explanation: '' }]);
     setExamModal(true);
+    if (exam?.id) {
+      jsonFetch(`/api/curriculum/assessments/${exam.id}/questions`)
+        .then((qs) => {
+          if (Array.isArray(qs) && qs.length) {
+            setExamQuestions(qs.map((q: any) => ({
+              question: q.question || '',
+              options: Array.isArray(q.options) && q.options.length ? q.options : ['', '', '', ''],
+              correctAnswer: Number(q.correctAnswer ?? 0),
+              explanation: q.explanation || '',
+            })));
+          }
+        })
+        .catch(() => {});
+    }
   };
   const saveExam = async (e: FormEvent) => {
     e.preventDefault();
+    if (examUploadingHtml || examUploadingBundle !== false) {
+      flash('انتظر قليلاً حتى يكتمل رفع ملف الاختبار...');
+      return;
+    }
     const clean = examQuestions.filter((q) => q.question.trim() && q.options.filter((o: string) => o.trim()).length >= 2);
     const hasRichMedia = Boolean(examForm.htmlFileUrl || examForm.htmlContent || examForm.documentUrl);
     if (!examForm.title.trim()) { flash('عنوان الاختبار مطلوب'); return; }
@@ -10027,9 +10046,9 @@ function CurriculumManagerPage({ onlyTab, hero }: {
       if (examForm.id) {
         await jsonFetch(`/api/teacher/curriculum/assessments/${examForm.id}`, {
           method: 'PATCH',
-          body: { ...examForm, grade, term, curriculum: curriculumFilter, section: gradeSplit ? (examForm.section || 'الجميع') : 'الجميع', school: examForm.school || '' },
+          body: { ...examForm, grade, term, curriculum: curriculumFilter, section: gradeSplit ? (examForm.section || 'الجميع') : 'الجميع', school: examForm.school || '', questions: clean },
         });
-        flash('تم تحديث الاختبار بنجاح!');
+        flash('تم تحديث الاختبار وحفظ مرفقاته بنجاح!');
       } else {
         await jsonFetch('/api/teacher/curriculum/assessments', { method: 'POST', body: { ...examForm, grade, term, curriculum: curriculumFilter, section: gradeSplit ? (examForm.section || 'الجميع') : 'الجميع', school: examForm.school || '', questions: clean } });
         flash('تم إنشاء الاختبار وحفظه بنجاح!');
@@ -11196,6 +11215,9 @@ function CurriculumManagerPage({ onlyTab, hero }: {
                       readTextFile(f)
                         .then(async (text) => {
                           const kb = htmlKb(text);
+                          // احفظ المحتوى فوراً في الحالة حتى لا يضيع إن ضغط الأستاذ حفظ بسرعة
+                          setExamForm((ef: any) => ({ ...ef, htmlFileUrl: '', documentUrl: '', documentName: f.name, htmlContent: text, examKind: 'html' }));
+                          setExamBundleInfo(null);
                           void analyzeUploadedHtmlExam(text, f.name);
                           try {
                             const encoded = 'ARDB64\n' + btoa(unescape(encodeURIComponent(text)));
@@ -11203,16 +11225,13 @@ function CurriculumManagerPage({ onlyTab, hero }: {
                             const res = await uploadFileToCloud(txt, '/ard-al-lughah/html');
                             if (res?.url) {
                               setExamForm((ef: any) => ({ ...ef, htmlFileUrl: res.url, documentUrl: '', documentName: f.name, htmlContent: '', examKind: 'html' }));
-                              setExamBundleInfo(null);
-                              flash(`تم رفع اختبار HTML (${kb} ك.ب) وجاري تحليله بالذكاء الاصطناعي ✓`);
+                              flash(`تم رفع اختبار HTML (${kb} ك.ب) وحفظه بنجاح ✓`);
                               return;
                             }
                           } catch {
-                            /* fallback to inline htmlContent below */
+                            /* fallback to inline htmlContent already set above */
                           }
-                          setExamForm((ef: any) => ({ ...ef, htmlFileUrl: '', documentUrl: '', documentName: f.name, htmlContent: text, examKind: 'html' }));
-                          setExamBundleInfo(null);
-                          flash(`تم تحميل اختبار HTML (${kb} ك.ب) وجاري تحليله بالذكاء الاصطناعي ✓`);
+                          flash(`تم تحميل اختبار HTML (${kb} ك.ب) محلياً بنجاح ✓`);
                         })
                         .catch((err: Error) => flash(err?.message || 'تعذر قراءة ملف HTML'))
                         .finally(() => { setExamUploadingHtml(false); target.value = ''; });
@@ -11489,7 +11508,9 @@ function CurriculumManagerPage({ onlyTab, hero }: {
             )}
             <div className="flex items-center justify-end gap-3 pt-2">
               <Button onClick={() => setExamModal(false)} variant="ghost">إلغاء</Button>
-              <Button type="submit" disabled={savingExam} variant="primary" data-testid="button-save-exam">{savingExam ? 'جارٍ الحفظ...' : examForm.id ? 'حفظ التعديلات' : 'إنشاء الاختبار'}</Button>
+              <Button type="submit" disabled={savingExam || examUploadingHtml || examUploadingBundle !== false} variant="primary" data-testid="button-save-exam">
+                {examUploadingHtml || examUploadingBundle !== false ? 'جارٍ رفع الملف...' : savingExam ? 'جارٍ الحفظ...' : examForm.id ? 'حفظ التعديلات' : 'إنشاء الاختبار'}
+              </Button>
             </div>
           </form>
         </Modal>
