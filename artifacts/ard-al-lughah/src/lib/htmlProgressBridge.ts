@@ -768,6 +768,15 @@ export function injectExamScoreBridge(
     return null;
   }
 
+  function isControlOrNavText(raw) {
+    var noEmoji = String(raw || '')
+      .replace(/[\\u{1F300}-\\u{1FAFF}\\u2600-\\u27BF⬅️➡️⬆️⬇️◀️▶️🔄🔊🔇🔉🔈]/gu, ' ')
+      .replace(/\\s+/g, ' ')
+      .trim();
+    if (!noEmoji) return true;
+    return /^(?:السؤال\\s+التالي|السؤال\\s+السابق|التالي|السابق|تخطي|أكمل|متابعة|ابدأ|ابدا|بدء\\s*الاختبار|انطلق(?:\\s+في\\s+الأعماق)?|هيا\\s+نبدأ|إنهاء|تسليم|اعتماد|إغلاق|رجوع|عودة|تحقق|تأكيد|عرض\\s+النتيجة(?:\\s+النهائية)?|النتيجة\\s+النهائية|خوض\\s+مرة\\s+أخرى|إعادة\\s+المحاولة|إعادة\\s+الاختبار|أعد\\s+الاختبار|حاول\\s+مجدداً|مرة\\s+أخرى|الصوت\\s*:.*|تلميح|مساعدة|next|prev|previous|skip|continue|start|begin|submit|finish|result|show\\s+result|retry|try\\s+again|restart|close|back|check|confirm|sound|mute|audio|hint)$/i.test(noEmoji);
+  }
+
   function recordInteraction(target) {
     try {
       if (!target || !target.closest) return;
@@ -775,6 +784,7 @@ export function injectExamScoreBridge(
         'label, button, [role="radio"], [role="option"], [role="button"], .option, .opt, .choice, .answer, .quiz-option, .option-btn, .choice-btn, .answer-btn, .card-option, [data-option], [data-choice], [data-answer], [data-idx], [data-index], [onclick], input[type="radio"], input[type="checkbox"], input[type="text"], textarea, select, li'
       );
       if (!optEl) return;
+      if (optEl.closest && optEl.closest('header, nav, footer, .nav-buttons, .audio-toggle, .sound-toggle, #start-screen, #result-screen, .start-screen, .result-screen')) return;
       var selText = '';
       if (optEl.tagName === 'INPUT' && (optEl.type === 'radio' || optEl.type === 'checkbox')) {
         var lbl = optEl.id ? document.querySelector('label[for="' + optEl.id + '"]') : optEl.closest('label');
@@ -788,14 +798,25 @@ export function injectExamScoreBridge(
       }
       selText = String(selText || '').replace(/\\s+/g, ' ').trim();
       if (!selText || selText.length > 260) return;
-      if (/^(التالي|السابق|ابدأ|بدء|إنهاء|تسليم|إعادة|إغلاق|رجوع|تحقق|تأكيد|عرض النتيجة|next|prev|previous|start|submit|finish|retry|close|check)$/i.test(selText)) return;
+      if (isControlOrNavText(selText)) return;
       // تجاهل نقر الحاوية الكبيرة إذا كان بداخلها عدة خيارات
       if (optEl.querySelectorAll && optEl.querySelectorAll('button, input, .option, .choice, li').length > 1) return;
 
       var ctx = findQuestionContext(optEl);
-      var cleanSel = selText.replace(/^(?:[أبجدهـ]|\\d{1,2})\\s*[).\\-:]\\s*/, '').trim() || selText;
+      var cleanSel = selText.replace(/^(?:[أبجدهـ]|\\d{1,2})(?:\\s*[).\\-:]|\\s+)\\s*/, '').trim() || selText;
       var matched = matchKnownQuestion(ctx.questionText, cleanSel) || matchKnownQuestion(ctx.questionText, selText);
+
+      // إذا كانت لدينا أسئلة معروفة ولم يتطابق النقر مع أي سؤال أو خيار معروف وكان زر تحكم منفرد، نتجاهله
+      if (KNOWN_QS.length && !matched) {
+        var isFormInput = optEl.tagName === 'INPUT' || optEl.tagName === 'SELECT' || optEl.tagName === 'TEXTAREA' || optEl.tagName === 'LABEL';
+        var sibs = optEl.parentElement ? optEl.parentElement.querySelectorAll('button, .option, .choice, .answer, [role="radio"], [role="option"], li') : [];
+        if (!isFormInput && (!sibs || sibs.length < 2)) return;
+      }
+
       var qKey = matched ? ('kq_' + matched.index) : (ctx.questionText ? ('dq_' + normAr(ctx.questionText).slice(0, 60)) : ('opt_' + Object.keys(recordedAnswers).length));
+      // لا نسمح أبداً لزر غير معروف بالكتابة فوق إجابة معروفة مسجلة لنفس السؤال
+      if (recordedAnswers[qKey] && recordedAnswers[qKey].selectedOption != null && (!matched || matched.optIdx == null)) return;
+
       var qIdx = matched ? matched.index : (recordedAnswers[qKey] ? recordedAnswers[qKey].questionIndex : Object.keys(recordedAnswers).length + 1);
       var qLabel = matched ? matched.question : (ctx.questionText || ('سؤال ' + qIdx));
 
