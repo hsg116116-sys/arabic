@@ -500,12 +500,12 @@ function useIdentityHead() {
         ? ''
         : (modeOfPath(location) ? ` | ${modeOfPath(location)}` : '');
       const pageTitle = isHome
-        ? `${id.platformName} | موقع لتعليم اللغة العربية أونلاين`
+        ? `${id.platformName} | تعليم اللغة العربية من الصفر وتأسيسها أونلاين`
         : `${id.platformName}${seg}`;
       document.title = pageTitle;
 
       const desc = isHome
-        ? `موقع ${id.platformName} لتعليم اللغة العربية أونلاين بإشراف ${id.teacherName}: دروس تفاعلية، كتب مدرسية PDF، تأسيس في النحو والبلاغة والإملاء، واجبات واختبارات للمنهج الفلسطيني والخليجي في فلسطين والسعودية والأردن والخليج.`
+        ? `${id.platformName} (Dalilek) موقع لتعليم اللغة العربية من الصفر وتأسيسها أونلاين بإشراف ${id.teacherName}: 10 مستويات و124 درساً من الحروف إلى النحو والبلاغة والإملاء، وكتب مدرسية PDF واختبارات لطلاب فلسطين والسعودية والإمارات والكويت وقطر والبحرين وعُمان والأردن وسوريا ولبنان والعراق.`
         : `${seg.replace(/^ \| /, '')} — ${id.platformName} بإشراف ${id.teacherName} للمنهج الفلسطيني والمنهج الخليجي.`;
       setMeta('name', 'description', desc);
 

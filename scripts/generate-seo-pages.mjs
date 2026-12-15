@@ -7,6 +7,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LEARNING_PAGES } from './seo-learning-pages.mjs';
+import { COUNTRY_PAGES } from './seo-country-pages.mjs';
+import { FOUNDATION_LEVELS, TOTAL_FOUNDATION_LESSONS, ARABIC_NUM } from './seo-foundation-data.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'artifacts', 'ard-al-lughah', 'public');
@@ -56,10 +59,19 @@ const PAGES = [
         html: `<div class="seo-table-wrap"><table class="seo-table">
           <thead><tr><th>المسار</th><th>المحتوى</th><th>الرابط</th></tr></thead>
           <tbody>
+            <tr><td><strong>تأسيس اللغة العربية من الصفر</strong></td><td>10 مستويات و124 درساً: الحروف والحركات، الجملة، النحو، الصرف، الإملاء، القراءة والتعبير، البلاغة، العروض، الأدب</td><td><a href="/arabic-foundation.html">التفاصيل</a></td></tr>
             <tr><td><strong>المنهج الفلسطيني</strong></td><td>اللغة العربية للصفوف السابع حتى الحادي عشر + القرآن الكريم</td><td><a href="/arabic-palestine.html">التفاصيل</a></td></tr>
-            <tr><td><strong>المنهج الخليجي</strong></td><td>دروس وشروحات لطلاب السعودية ودول الخليج مع كتب الخليج قريباً</td><td><a href="/arabic-gulf.html">التفاصيل</a></td></tr>
+            <tr><td><strong>المنهج الخليجي</strong></td><td>السعودية والإمارات والكويت وقطر والبحرين وعُمان مع كتب الخليج قريباً</td><td><a href="/arabic-gulf.html">التفاصيل</a></td></tr>
             <tr><td><strong>السعودية</strong></td><td>دعم اللغة العربية والقراءة والنحو لطلاب السعودية</td><td><a href="/arabic-saudi.html">التفاصيل</a></td></tr>
+            <tr><td><strong>الإمارات</strong></td><td>تأسيس ودعم للحلقة الأولى والثانية والثالثة</td><td><a href="/arabic-uae.html">التفاصيل</a></td></tr>
+            <tr><td><strong>الكويت</strong></td><td>تأسيس وقواعد وإملاء وتعبير للمراحل الثلاث</td><td><a href="/arabic-kuwait.html">التفاصيل</a></td></tr>
+            <tr><td><strong>قطر</strong></td><td>نحو وبلاغة ونصوص وتأسيس من الصفر</td><td><a href="/arabic-qatar.html">التفاصيل</a></td></tr>
+            <tr><td><strong>البحرين</strong></td><td>قراءة وكتابة ونحو وبلاغة لجميع المراحل</td><td><a href="/arabic-bahrain.html">التفاصيل</a></td></tr>
+            <tr><td><strong>سلطنة عُمان</strong></td><td>تأسيس ودعم للتعليم الأساسي وما بعد الأساسي</td><td><a href="/arabic-oman.html">التفاصيل</a></td></tr>
             <tr><td><strong>الأردن</strong></td><td>تأسيس ومهارات لغوية ومنهج فلسطيني مشابه لمنهاج الأردن</td><td><a href="/arabic-jordan.html">التفاصيل</a></td></tr>
+            <tr><td><strong>سوريا</strong></td><td>تأسيس ونحو وبلاغة وأدب ودعم للثانوية العامة</td><td><a href="/arabic-syria.html">التفاصيل</a></td></tr>
+            <tr><td><strong>لبنان</strong></td><td>تأسيس ودعم للمراحل الثلاث والبكالوريا اللبنانية</td><td><a href="/arabic-lebanon.html">التفاصيل</a></td></tr>
+            <tr><td><strong>العراق</strong></td><td>تأسيس ودعم للمراحل الثلاث والسادس الإعدادي</td><td><a href="/arabic-iraq.html">التفاصيل</a></td></tr>
             <tr><td><strong>التأسيس والنحو والبلاغة</strong></td><td>برنامج متكامل في النحو والصرف والإملاء والبلاغة</td><td><a href="/arabic-grammar.html">التفاصيل</a></td></tr>
           </tbody>
         </table></div>`,
@@ -92,7 +104,7 @@ const PAGES = [
       { q: 'هل يوجد تعليم للقرآن الكريم؟', a: 'نعم، يتضمن المسار الفلسطيني محتوى القرآن الكريم والتربية الإسلامية إلى جانب اللغة العربية بإشراف المعلم أحمد يحيى الأسطل.' },
       { q: 'هل يناسب الموقع الطلاب في السعودية والخليج والأردن؟', a: 'نعم، يوفر الموقع تأسيساً قوياً في النحو والبلاغة والإملاء والقراءة، إضافة إلى دروس المنهج الخليجي، ويمكن لطلاب السعودية والخليج والأردن ومصر الاستفادة منه مباشرة.' },
     ],
-    related: ['arabic-palestine.html', 'arabic-saudi.html', 'arabic-jordan.html', 'arabic-gulf.html', 'arabic-grammar.html'],
+    related: ['arabic-foundation.html', 'arabic-reading-writing.html', 'arabic-nahw.html', 'arabic-kids.html', 'arabic-palestine.html'],
   },
   {
     file: 'arabic-palestine.html',
@@ -159,7 +171,7 @@ const PAGES = [
       { q: 'هل يمكن استخدام المنصة لطلاب التوجيهي؟', a: 'نعم، محتوى الصف الحادي عشر الأدبي والعلمي والنصوص والقواعد والبلاغة يساعد طالب الثانوية العامة على المراجعة والاستعداد للامتحانات.' },
       { q: 'من يشرف على المحتوى؟', a: 'يشرف على المحتوى وطريقة الشرح المعلم أحمد يحيى الأسطل، معلم اللغة العربية والتربية الإسلامية والقرآن الكريم.' },
     ],
-    related: ['learn-arabic.html', 'arabic-jordan.html', 'arabic-grammar.html', 'arabic-gulf.html', 'arabic-saudi.html'],
+    related: ['arabic-foundation.html', 'arabic-grammar.html', 'arabic-reading-writing.html', 'arabic-saudi.html', 'arabic-jordan.html'],
   },
   {
     file: 'arabic-saudi.html',
@@ -210,7 +222,7 @@ const PAGES = [
       { q: 'هل يمكن للطالب الدراسة من الجوال؟', a: 'نعم، الواجهة متجاوبة بالكامل مع الجوال واللوحي، ويمكن للطالب متابعة الدروس وحل الاختبارات من هاتفه.' },
       { q: 'كيف أبدأ؟', a: 'أنشئ حساباً مجانياً، اختر المنهج ثم الصف الدراسي، وابدأ الدروس والكتب والاختبارات مباشرة.' },
     ],
-    related: ['arabic-gulf.html', 'learn-arabic.html', 'arabic-grammar.html', 'arabic-jordan.html', 'arabic-palestine.html'],
+    related: ['arabic-foundation.html', 'arabic-gulf.html', 'arabic-uae.html', 'arabic-kuwait.html', 'arabic-qatar.html', 'arabic-bahrain.html', 'arabic-oman.html'],
   },
   {
     file: 'arabic-jordan.html',
@@ -268,7 +280,7 @@ const PAGES = [
       { q: 'هل يمكن التعلم من الجوال؟', a: 'نعم، المنصة تعمل بكفاءة على الجوال واللوحي والحاسوب مع واجهة تدعم اللمس والتمرير السلس.' },
       { q: 'كيف أبدأ الدراسة؟', a: 'سجّل حساباً مجانياً، اختر المنهج وصفك الدراسي، ثم ابدأ الدروس والكتب والاختبارات.' },
     ],
-    related: ['arabic-palestine.html', 'learn-arabic.html', 'arabic-grammar.html', 'arabic-saudi.html', 'arabic-gulf.html'],
+    related: ['arabic-foundation.html', 'arabic-syria.html', 'arabic-lebanon.html', 'arabic-palestine.html', 'arabic-grammar.html'],
   },
   {
     file: 'arabic-gulf.html',
@@ -313,12 +325,12 @@ const PAGES = [
         html: `<div class="seo-table-wrap"><table class="seo-table">
           <thead><tr><th>الدولة</th><th>المسار المقترح للبدء</th></tr></thead>
           <tbody>
-            <tr><td><strong>المملكة العربية السعودية</strong></td><td>التأسيس والنحو والبلاغة + <a href="/arabic-saudi.html">صفحة السعودية</a></td></tr>
-            <tr><td><strong>الإمارات العربية المتحدة</strong></td><td>التأسيس والقراءة والنصوص + <a href="/arabic-grammar.html">النحو والبلاغة</a></td></tr>
-            <tr><td><strong>الكويت</strong></td><td>قواعد وإملاء وتعبير + <a href="/learn-arabic.html">دليل التعليم أونلاين</a></td></tr>
-            <tr><td><strong>قطر</strong></td><td>بلاغة ونصوص وتأسيس لغوي</td></tr>
-            <tr><td><strong>البحرين</strong></td><td>مهارات القراءة والكتابة والنحو</td></tr>
-            <tr><td><strong>سلطنة عُمان</strong></td><td>المنهج الفلسطيني + دروس التأسيس</td></tr>
+            <tr><td><strong>المملكة العربية السعودية</strong></td><td>التأسيس من الصفر والنحو والبلاغة + <a href="/arabic-saudi.html">صفحة السعودية</a></td></tr>
+            <tr><td><strong>الإمارات العربية المتحدة</strong></td><td>التأسيس والقراءة والنصوص للحلقات الثلاث + <a href="/arabic-uae.html">صفحة الإمارات</a></td></tr>
+            <tr><td><strong>الكويت</strong></td><td>تأسيس وقواعد وإملاء وتعبير + <a href="/arabic-kuwait.html">صفحة الكويت</a></td></tr>
+            <tr><td><strong>قطر</strong></td><td>بلاغة ونصوص وتأسيس لغوي + <a href="/arabic-qatar.html">صفحة قطر</a></td></tr>
+            <tr><td><strong>البحرين</strong></td><td>مهارات القراءة والكتابة والنحو + <a href="/arabic-bahrain.html">صفحة البحرين</a></td></tr>
+            <tr><td><strong>سلطنة عُمان</strong></td><td>تأسيس ودعم التعليم الأساسي وما بعده + <a href="/arabic-oman.html">صفحة عُمان</a></td></tr>
           </tbody>
         </table></div>`,
       },
@@ -329,7 +341,7 @@ const PAGES = [
       { q: 'هل يمكن لولي الأمر متابعة تقدّم الطالب؟', a: 'نعم، تتضمن المنصة لوحة متابعة للطالب تعرض الدروس والواجبات والاختبارات والنتائج.' },
       { q: 'هل الموقع يعمل على الجوال في دول الخليج؟', a: 'نعم، الواجهة متجاوبة وسريعة وتعمل على الجوال واللوحي والحاسوب.' },
     ],
-    related: ['arabic-saudi.html', 'learn-arabic.html', 'arabic-grammar.html', 'arabic-jordan.html', 'arabic-palestine.html'],
+    related: ['arabic-saudi.html', 'arabic-uae.html', 'arabic-kuwait.html', 'arabic-qatar.html', 'arabic-bahrain.html', 'arabic-oman.html', 'arabic-foundation.html'],
   },
   {
     file: 'arabic-grammar.html',
@@ -404,26 +416,46 @@ const PAGES = [
       { q: 'ما أهم قواعد الإملاء التي يجب إتقانها؟', a: 'الهمزات المتوسطة والمتطرفة، التاء المربوطة والمفتوحة، الألف اللينة، اللام الشمسية والقمرية، وعلامات الترقيم، ثم التدريب على الكتابة السليمة.' },
       { q: 'هل توجد تدريبات تفاعلية على القواعد؟', a: 'نعم، تتضمن منصة أرض اللغة اختبارات وواجبات تفاعلية في النحو والبلاغة والإملاء مع تصحيح فوري.' },
     ],
-    related: ['learn-arabic.html', 'arabic-palestine.html', 'arabic-saudi.html', 'arabic-jordan.html', 'arabic-gulf.html'],
+    related: ['arabic-foundation.html', 'arabic-nahw.html', 'learn-arabic.html', 'arabic-palestine.html', 'arabic-saudi.html'],
   },
 ];
 
+// إضافة صفحات التأسيس والمهارات وصفحات الدول (الخليج + الشام + العراق)
+PAGES.push(...LEARNING_PAGES, ...COUNTRY_PAGES);
+
 const ALL_LINKS = [
-  { file: 'index.html', href: '/', label: 'الرئيسية' },
-  { file: 'learn-arabic.html', href: '/learn-arabic.html', label: 'تعليم أونلاين' },
-  { file: 'arabic-palestine.html', href: '/arabic-palestine.html', label: 'المنهج الفلسطيني' },
-  { file: 'arabic-saudi.html', href: '/arabic-saudi.html', label: 'السعودية' },
-  { file: 'arabic-jordan.html', href: '/arabic-jordan.html', label: 'الأردن' },
-  { file: 'arabic-gulf.html', href: '/arabic-gulf.html', label: 'الخليج' },
-  { file: 'arabic-grammar.html', href: '/arabic-grammar.html', label: 'النحو والبلاغة' },
+  { file: 'index.html', href: '/', label: 'الرئيسية', group: 'home' },
+  { file: 'arabic-foundation.html', href: '/arabic-foundation.html', label: 'تأسيس اللغة العربية من الصفر', short: 'التأسيس من الصفر', group: 'learn' },
+  { file: 'arabic-reading-writing.html', href: '/arabic-reading-writing.html', label: 'تعليم القراءة والكتابة من الصفر', group: 'learn' },
+  { file: 'arabic-nahw.html', href: '/arabic-nahw.html', label: 'تعلم النحو والإعراب من الصفر', group: 'learn' },
+  { file: 'arabic-kids.html', href: '/arabic-kids.html', label: 'تعليم اللغة العربية للأطفال', group: 'learn' },
+  { file: 'arabic-grammar.html', href: '/arabic-grammar.html', label: 'النحو والبلاغة والإملاء', group: 'learn' },
+  { file: 'learn-arabic.html', href: '/learn-arabic.html', label: 'تعليم اللغة العربية أونلاين', group: 'learn' },
+  { file: 'arabic-palestine.html', href: '/arabic-palestine.html', label: 'المنهج الفلسطيني — فلسطين', group: 'countries' },
+  { file: 'arabic-jordan.html', href: '/arabic-jordan.html', label: 'تعليم العربية في الأردن', group: 'countries' },
+  { file: 'arabic-syria.html', href: '/arabic-syria.html', label: 'تعليم العربية في سوريا', group: 'countries' },
+  { file: 'arabic-lebanon.html', href: '/arabic-lebanon.html', label: 'تعليم العربية في لبنان', group: 'countries' },
+  { file: 'arabic-iraq.html', href: '/arabic-iraq.html', label: 'تعليم العربية في العراق', group: 'countries' },
+  { file: 'arabic-saudi.html', href: '/arabic-saudi.html', label: 'تعليم العربية في السعودية', group: 'countries' },
+  { file: 'arabic-uae.html', href: '/arabic-uae.html', label: 'تعليم العربية في الإمارات', group: 'countries' },
+  { file: 'arabic-kuwait.html', href: '/arabic-kuwait.html', label: 'تعليم العربية في الكويت', group: 'countries' },
+  { file: 'arabic-qatar.html', href: '/arabic-qatar.html', label: 'تعليم العربية في قطر', group: 'countries' },
+  { file: 'arabic-bahrain.html', href: '/arabic-bahrain.html', label: 'تعليم العربية في البحرين', group: 'countries' },
+  { file: 'arabic-oman.html', href: '/arabic-oman.html', label: 'تعليم العربية في سلطنة عُمان', group: 'countries' },
+  { file: 'arabic-gulf.html', href: '/arabic-gulf.html', label: 'دليل الخليج العربي', group: 'countries' },
 ];
+
+const PRIMARY_FILES = ['index.html', 'arabic-foundation.html', 'learn-arabic.html', 'arabic-palestine.html', 'arabic-saudi.html', 'arabic-gulf.html', 'arabic-grammar.html'];
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 function navHtml(currentFile) {
-  return ALL_LINKS.map(
-    (l) => `<a href="${l.href}"${l.file === currentFile ? ' class="is-active" aria-current="page"' : ''}>${esc(l.label)}</a>`,
-  ).join('\n          ');
+  return PRIMARY_FILES.map((file) => ALL_LINKS.find((l) => l.file === file))
+    .filter(Boolean)
+    .map(
+      (l) => `<a href="${l.href}"${l.file === currentFile ? ' class="is-active" aria-current="page"' : ''}>${esc(l.short || l.label)}</a>`,
+    )
+    .join('\n          ');
 }
 
 function headerHtml(currentFile) {
@@ -451,9 +483,17 @@ function footerHtml() {
             <a class="seo-cta" href="/register">سجّل مجاناً</a>
           </div>
           <div>
-            <h4>صفحات المعلومات</h4>
+            <h4>التأسيس والمهارات</h4>
             <ul>
-              ${ALL_LINKS.filter((l) => l.href !== '/')
+              ${ALL_LINKS.filter((l) => l.group === 'learn')
+                .map((l) => `<li><a href="${l.href}">${esc(l.label)}</a></li>`)
+                .join('\n              ')}
+            </ul>
+          </div>
+          <div>
+            <h4>تعليم العربية في الدول</h4>
+            <ul class="seo-foot-countries">
+              ${ALL_LINKS.filter((l) => l.group === 'countries')
                 .map((l) => `<li><a href="${l.href}">${esc(l.label)}</a></li>`)
                 .join('\n              ')}
             </ul>
@@ -462,7 +502,9 @@ function footerHtml() {
             <h4>روابط سريعة</h4>
             <ul>
               <li><a href="/#books">الكتب المدرسية</a></li>
+              <li><a href="/#foundation">برنامج التأسيس من الصفر</a></li>
               <li><a href="/#curricula">المناهج والمسارات</a></li>
+              <li><a href="/#countries">الدول</a></li>
               <li><a href="/#faq">الأسئلة الشائعة</a></li>
               <li><a href="/login">تسجيل الدخول</a></li>
               <li><a href="/register">إنشاء حساب جديد</a></li>
@@ -471,7 +513,7 @@ function footerHtml() {
         </div>
         <div class="seo-foot-bottom">
           <span>© ${new Date().getFullYear()} منصة أرض اللغة — جميع الحقوق محفوظة.</span>
-          <span>تعليم اللغة العربية أونلاين في فلسطين والسعودية والأردن والخليج.</span>
+          <span>تعليم اللغة العربية أونلاين وتأسيسها من الصفر — فلسطين والسعودية والإمارات والكويت وقطر والبحرين وعُمان والأردن وسوريا ولبنان والعراق.</span>
         </div>
       </div>
     </footer>`;
@@ -499,43 +541,64 @@ function relatedHtml(page) {
 
 function jsonLdFor(page) {
   const url = `${ORIGIN}/${page.file}`;
-  return JSON.stringify(
+  const graph = [
     {
-      '@context': 'https://schema.org',
-      '@graph': [
-        {
-          '@type': 'WebPage',
-          '@id': `${url}#webpage`,
-          url,
-          name: page.title,
-          description: page.desc,
-          inLanguage: 'ar',
-          isPartOf: { '@id': `${ORIGIN}/#website` },
-          about: { '@id': `${ORIGIN}/#organization` },
-          primaryImageOfPage: { '@type': 'ImageObject', url: `${ORIGIN}/arad-allugha-og-1200x630.webp`, width: 1200, height: 630 },
-        },
-        {
-          '@type': 'BreadcrumbList',
-          '@id': `${url}#breadcrumb`,
-          itemListElement: [
-            { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: `${ORIGIN}/` },
-            { '@type': 'ListItem', position: 2, name: page.h1.split('—')[0].trim(), item: url },
-          ],
-        },
-        {
-          '@type': 'FAQPage',
-          '@id': `${url}#faq`,
-          mainEntity: page.faqs.map((f) => ({
-            '@type': 'Question',
-            name: f.q,
-            acceptedAnswer: { '@type': 'Answer', text: f.a },
-          })),
-        },
+      '@type': 'WebPage',
+      '@id': `${url}#webpage`,
+      url,
+      name: page.title,
+      description: page.desc,
+      inLanguage: 'ar',
+      isPartOf: { '@id': `${ORIGIN}/#website` },
+      about: { '@id': `${ORIGIN}/#organization` },
+      primaryImageOfPage: { '@type': 'ImageObject', url: `${ORIGIN}/arad-allugha-og-1200x630.webp`, width: 1200, height: 630 },
+    },
+    {
+      '@type': 'BreadcrumbList',
+      '@id': `${url}#breadcrumb`,
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: `${ORIGIN}/` },
+        { '@type': 'ListItem', position: 2, name: page.h1.split('—')[0].trim(), item: url },
       ],
     },
-    null,
-    2,
-  );
+    {
+      '@type': 'FAQPage',
+      '@id': `${url}#faq`,
+      mainEntity: page.faqs.map((f) => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a },
+      })),
+    },
+  ];
+  if (page.file === 'arabic-foundation.html' || page.file === 'arabic-reading-writing.html' || page.file === 'arabic-nahw.html' || page.file === 'arabic-kids.html') {
+    graph.push({
+      '@type': 'Course',
+      '@id': `${url}#course`,
+      name: page.file === 'arabic-foundation.html' ? 'تأسيس اللغة العربية من الصفر' : page.h1.split('—')[0].trim(),
+      description: page.desc,
+      inLanguage: 'ar',
+      url,
+      provider: { '@type': 'EducationalOrganization', '@id': `${ORIGIN}/#organization`, name: 'أرض اللغة', url: `${ORIGIN}/` },
+      hasCourseInstance: [{ '@type': 'CourseInstance', courseMode: 'online', courseWorkload: 'PT20M' }],
+    });
+  }
+  if (page.file === 'arabic-foundation.html') {
+    graph.push({
+      '@type': 'ItemList',
+      '@id': `${url}#levels`,
+      name: 'مستويات تأسيس اللغة العربية من الصفر',
+      numberOfItems: FOUNDATION_LEVELS.length,
+      itemListElement: FOUNDATION_LEVELS.map((lvl, i) => ({
+        '@type': 'ListItem',
+        position: i + 1,
+        name: `المستوى ${lvl.n}: ${lvl.title}`,
+        description: lvl.desc,
+        url: `${url}#level-${lvl.n}`,
+      })),
+    });
+  }
+  return JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }, null, 2);
 }
 
 function renderBlocks(sections) {
@@ -544,7 +607,7 @@ function renderBlocks(sections) {
       let inner = '';
       if (sec.html) inner = sec.html;
       if (sec.cards) {
-        inner = `<div class="seo-grid seo-grid-3">
+        inner = `<div class="${sec.cls || 'seo-grid seo-grid-3'}">
           ${sec.cards
             .map(
               (c) => `<article class="seo-card">
@@ -574,6 +637,22 @@ function renderBlocks(sections) {
       </section>`;
     })
     .join('\n      ');
+}
+
+function foundationPromoHtml() {
+  return `<section class="seo-section seo-foundation-promo" aria-labelledby="foundation-promo-h">
+        <div class="seo-promo-box">
+          <span class="seo-kicker">التأسيس من الصفر</span>
+          <h2 id="foundation-promo-h">تأسيس اللغة العربية من جذورها — ${ARABIC_NUM(FOUNDATION_LEVELS.length)} مستويات و${ARABIC_NUM(TOTAL_FOUNDATION_LESSONS)} درساً</h2>
+          <p>هل تريد بناء لغتك العربية من الصفر؟ يبدأ برنامج التأسيس في أرض اللغة بالحروف والحركات والتنوين والمدود، ثم الجملة والنحو والصرف والإملاء والقراءة والتعبير والبلاغة والعروض والأدب — بشرح مبسّط وتدريبات متدرّجة.</p>
+          <div class="seo-promo-links">
+            <a class="seo-cta" href="/arabic-foundation.html">خريطة التأسيس الكاملة</a>
+            <a class="seo-cta seo-cta-ghost" href="/arabic-reading-writing.html">القراءة والكتابة</a>
+            <a class="seo-cta seo-cta-ghost" href="/arabic-nahw.html">النحو من الصفر</a>
+            <a class="seo-cta seo-cta-ghost" href="/arabic-kids.html">العربية للأطفال</a>
+          </div>
+        </div>
+      </section>`;
 }
 
 function renderPage(page) {
@@ -643,6 +722,7 @@ ${jsonLdFor(page)}
     <main id="seo-main" class="seo-main">
       <div class="seo-wrap">
       ${renderBlocks(page.sections)}
+      ${page.file === 'arabic-foundation.html' ? '' : foundationPromoHtml()}
       <section class="seo-section" id="faq">
         <h2>الأسئلة الشائعة</h2>
         <div class="seo-faq">
@@ -669,7 +749,14 @@ function renderSitemap() {
     { loc: `${ORIGIN}/`, priority: '1.0', changefreq: 'daily', lastmod: HOME_LAST_MOD },
     ...PAGES.map((p) => ({
       loc: `${ORIGIN}/${p.file}`,
-      priority: p.file === 'learn-arabic.html' ? '0.95' : '0.9',
+      priority:
+        p.file === 'arabic-foundation.html'
+          ? '0.98'
+          : p.file === 'learn-arabic.html'
+            ? '0.95'
+            : p.file === 'arabic-reading-writing.html' || p.file === 'arabic-nahw.html' || p.file === 'arabic-kids.html'
+              ? '0.92'
+              : '0.9',
       changefreq: 'monthly',
       lastmod: LAST_MOD,
     })),

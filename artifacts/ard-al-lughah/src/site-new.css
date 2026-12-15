@@ -278,3 +278,45 @@
   .sn-root .sn-steps{grid-template-columns:1fr}
   .sn-root .sn-section-lead{margin-bottom:20px}
 }
+
+/* =====================================================================
+   قسم التأسيس من الصفر + شبكة الدول + فوتر موسّع
+   ===================================================================== */
+.sn-root #foundation .head,
+.sn-root #curricula .head,
+.sn-root #countries .head{max-width:920px}
+.sn-root .sn-levels-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px}
+.sn-root .sn-level-card{position:relative;display:flex;flex-direction:column;gap:6px;background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--primary);border-radius:20px;padding:18px 18px 16px;box-shadow:0 16px 30px -28px rgba(8,51,68,.55)}
+.sn-root .sn-level-card:nth-child(3n+1){border-top-color:#EAB308}
+.sn-root .sn-level-num{align-self:flex-start;font-size:.78rem;font-weight:900;color:var(--primary-dark);background:var(--soft);border-radius:999px;padding:2px 10px}
+.sn-root .sn-level-card h3{margin:2px 0 0;font-size:1.02rem;font-weight:900;color:var(--primary-dark);line-height:1.4}
+.sn-root .sn-level-card p{margin:0;font-size:.88rem;color:var(--muted);flex:1}
+.sn-root .sn-level-count{font-size:.8rem;font-weight:900;color:var(--primary)}
+.sn-root .sn-foundation-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;margin-top:22px}
+.sn-root .sn-foundation-actions .btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.sn-root .sn-inline-link{font-weight:800;color:var(--primary);font-size:.94rem;text-decoration:underline;text-underline-offset:4px}
+.sn-root .sn-country-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
+.sn-root .sn-country-card{display:flex;flex-direction:column;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px 16px 14px;transition:transform .2s,border-color .2s,box-shadow .2s;box-shadow:0 14px 28px -26px rgba(8,51,68,.55)}
+.sn-root .sn-rich.alt .sn-country-card{background:var(--bg)}
+.sn-root .sn-country-card:hover{transform:translateY(-3px);border-color:var(--accent);box-shadow:0 20px 34px -24px rgba(14,116,144,.45)}
+.sn-root .sn-c-ico{font-size:1.45rem;line-height:1}
+.sn-root .sn-country-card strong{color:var(--primary-dark);font-size:1rem;font-weight:900}
+.sn-root .sn-country-card small{color:var(--muted);font-size:.82rem;line-height:1.6}
+.sn-root .sn-footer-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:22px;text-align:start;width:100%;max-width:760px}
+.sn-root .sn-footer-col{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.sn-root .sn-footer-col strong{color:var(--ink);font-size:.9rem}
+.sn-root .sn-footer-col a{font-size:.84rem;font-weight:700}
+@media(prefers-color-scheme:dark){
+  .sn-root:not([data-theme="light"]) .sn-level-card h3,
+  .sn-root:not([data-theme="light"]) .sn-country-card strong,
+  .sn-root:not([data-theme="light"]) .sn-footer-col strong{color:var(--ink)}
+  .sn-root:not([data-theme="light"]) .sn-level-num{color:var(--ink)}
+  .sn-root:not([data-theme="light"]) .sn-level-count,
+  .sn-root:not([data-theme="light"]) .sn-inline-link{color:var(--link)}
+}
+.sn-root[data-theme="dark"] .sn-level-card h3,
+.sn-root[data-theme="dark"] .sn-country-card strong,
+.sn-root[data-theme="dark"] .sn-footer-col strong{color:var(--ink)}
+.sn-root[data-theme="dark"] .sn-level-num{color:var(--ink)}
+.sn-root[data-theme="dark"] .sn-level-count,
+.sn-root[data-theme="dark"] .sn-inline-link{color:var(--link)}
