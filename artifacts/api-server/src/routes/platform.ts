@@ -877,9 +877,21 @@ router.post("/assessments/:id/attempt", requireAuth, async (req, res) => {
     //    لكن إن وُجد عمود due_date أو closed_at نمنع التسليم بعده. ══
     try {
       const { data: exRows } = await supabaseQuery<any[]>(
-        `assessments?id=eq.${encodeURIComponent(assessmentId)}&select=id,title,due_date,closed_at&limit=1`,
+        `assessments?id=eq.${encodeURIComponent(assessmentId)}&select=id,title,due_date,closed_at,description,available_date&limit=1`,
       );
-      const { deadlineState } = await import("./curriculum");
+      const { deadlineState, examWindow, unpackAssessmentRow } = await import("./curriculum");
+      // مدة ظهور الاختبار التي حددها الأستاذ (تاريخ البداية + عدد الأيام)
+      const examRow = exRows?.[0];
+      const richExam = unpackAssessmentRow(examRow || {});
+      const win = examWindow(examRow?.available_date, richExam.visibleDays);
+      if (win.expired) {
+        res.status(403).json({
+          error: "انتهت مدة ظهور هذا الاختبار ⛔ — لم يعد التسليم متاحاً. راجع أستاذك إن كان ثم خطأ.",
+          code: "EXAM_EXPIRED",
+          expiresAt: win.expiresAt,
+        });
+        return;
+      }
       const dl = deadlineState(exRows?.[0]?.due_date ?? exRows?.[0]?.closed_at);
       if (dl.passed) {
         res.status(403).json({

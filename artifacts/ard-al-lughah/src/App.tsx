@@ -4409,7 +4409,10 @@ function AssessmentsPage() {
   // فتح الاختبار دائماً في رابط مستقل (تبويب جديد) وليس في نافذة منبثقة
   const openAssessmentInNewLink = useCallback((assessment: any) => {
     if (!assessment) return;
-    if (deadlineInfo(assessment.date)?.passed) return;
+    if (assessment.expired || deadlineInfo(assessment.expiresAt)?.passed) {
+      setLockNotice(`انتهت مدة ظهور اختبار «${assessment.title}» — لم يعد متاحاً. راجع أستاذك.`);
+      return;
+    }
     if (assessment.lockedByAttempt) {
       setLockNotice(`تم أداء اختبار «${assessment.title}» مسبقاً (${assessment.myScore ?? 0}%) — لا يمكن فتحه مرة أخرى إلا بإذن الأستاذ.`);
       return;
@@ -4437,8 +4440,8 @@ function AssessmentsPage() {
         const qs = examsStudentId ? `?student_id=${encodeURIComponent(examsStudentId)}` : '';
         const assessment: any = await jsonFetch(`/api/curriculum/assessments/${assessmentId}${qs}`);
         if (!live) return;
-        if (deadlineInfo(assessment?.date)?.passed) {
-          setDirectError('انتهت مهلة هذا الاختبار — لم يعد متاحاً للتقديم.');
+        if (assessment?.expired || deadlineInfo(assessment?.expiresAt)?.passed) {
+          setDirectError('انتهت مدة ظهور هذا الاختبار — لم يعد متاحاً للتقديم.');
           return;
         }
         if (assessment?.lockedByAttempt) {
@@ -4565,7 +4568,8 @@ function AssessmentsPage() {
             const effectiveScore = assessment.myScore !== null && assessment.myScore !== undefined ? Number(assessment.myScore) : Number(assessment.score || 0);
             const done = Boolean(assessment.attempted) || effectiveScore > 0 || (assessment.status && assessment.status !== 'متاح الآن');
             const isRich = Boolean(assessment.htmlFileUrl || assessment.htmlContent || assessment.documentUrl);
-            const isLocked = Boolean(assessment.lockedByAttempt) || Boolean(deadlineInfo(assessment.date)?.passed);
+            const isExpired = Boolean(assessment.expired) || Boolean(deadlineInfo(assessment.expiresAt)?.passed);
+            const isLocked = Boolean(assessment.lockedByAttempt) || isExpired;
             return (
             <div key={assessment.id} className="group relative overflow-hidden rounded-[1.8rem] border border-border bg-card p-6 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-xl animate-fade-up" style={{ animationDelay: `${Math.min(ai, 6) * 0.06}s` }} data-testid={`card-assessment-${assessment.id}`}>
               <div className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-accent/15 blur-2xl transition-opacity group-hover:opacity-100" />
@@ -4595,13 +4599,13 @@ function AssessmentsPage() {
                   </div>
                 ))}
               </div>
-              {(() => { const d = deadlineInfo(assessment.date); return d ? (
+              {(() => { const d = deadlineInfo(assessment.expiresAt); return d ? (
                 <p className={`mt-3 flex items-center gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-extrabold ${d.tone}`} data-testid={`exam-deadline-${assessment.id}`}>
                   {d.passed ? <Lock size={14} /> : <Clock3 size={14} />} {d.label}
                 </p>
               ) : null; })()}
               <Button onClick={() => openAssessmentInNewLink(assessment)} disabled={isLocked} variant="primary" className="mt-5 w-full py-3.5 shadow-md disabled:opacity-60" data-testid={`button-assessment-${assessment.id}`}>
-                {deadlineInfo(assessment.date)?.passed ? (
+                {isExpired ? (
                   <><Lock size={16} /> انتهت المهلة — مغلق</>
                 ) : assessment.lockedByAttempt ? (
                   <><Lock size={16} /> تم أداء الاختبار ({effectiveScore}%) — مغلق</>
@@ -10001,7 +10005,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
 
   /* ---------- الاختبارات ---------- */
   const openExamCreate = () => {
-    setExamForm({ id: '', title: '', description: '', courseId: selectedCourseId || courses[0]?.id || '', lessonId: '', duration: '20 دقيقة', published: true, isVisible: true, section: 'الجميع', school: '', htmlContent: '', htmlFileUrl: '', documentUrl: '', documentName: '', examKind: 'quiz', allowRetake: false });
+    setExamForm({ id: '', title: '', description: '', courseId: selectedCourseId || courses[0]?.id || '', lessonId: '', duration: '20 دقيقة', date: new Date().toISOString().slice(0, 10), visibleDays: 0, published: true, isVisible: true, section: 'الجميع', school: '', htmlContent: '', htmlFileUrl: '', documentUrl: '', documentName: '', examKind: 'quiz', allowRetake: false });
     setExamUploadingHtml(false);
     setExamParsingHtml(false);
     setExamParsedSummary(null);
@@ -10020,6 +10024,8 @@ function CurriculumManagerPage({ onlyTab, hero }: {
       courseId: exam.courseId || '',
       lessonId: exam.lessonId || '',
       duration: exam.duration || '20 دقيقة',
+      date: exam.date || exam.startsAt || '',
+      visibleDays: Number(exam.visibleDays) || 0,
       published: exam.published !== false,
       isVisible: exam.isVisible !== false,
       section: exam.section || 'الجميع',
@@ -10431,7 +10437,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
                       <span className="grid h-13 w-13 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#0d47a1] to-[#3f7dc2] p-3 text-white shadow-md transition-transform duration-300 group-hover:scale-110 group-hover:rotate-3"><Target size={22} /></span>
                       <div className="min-w-0">
                         <p className="truncate font-display text-base font-bold text-primary">{exam.title}</p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">{exam.duration} · {exam.date || 'متاح الآن'}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">{exam.duration} · {examWindowText(exam)}</p>
                       </div>
                     </div>
                     <span className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-extrabold ${exam.published ? 'bg-green-500/15 text-green-800' : 'bg-muted text-muted-foreground'}`}>{exam.published ? '● منشور' : 'مسودة'}</span>
@@ -10443,6 +10449,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
                     ].map((chip, ci) => (
                       <span key={ci} className="inline-flex items-center gap-1 rounded-lg bg-secondary px-2.5 py-1 text-[11px] font-bold text-primary"><chip.icon size={12} /> {chip.label}</span>
                     ))}
+                    {exam.expired ? <span className="inline-flex items-center gap-1 rounded-lg bg-destructive/12 px-2.5 py-1 text-[11px] font-extrabold text-destructive"><Clock3 size={12} /> انتهى ظهوره للطلاب</span> : null}
                     {exam.unitTitle ? <span className="inline-flex items-center gap-1 rounded-lg bg-accent/20 px-2.5 py-1 text-[11px] font-bold text-accent-foreground"><Library size={12} /> {exam.unitTitle}</span> : null}
                     {exam.lessonTitle ? <span className="inline-flex items-center gap-1 rounded-lg bg-[#6a1b9a]/10 px-2.5 py-1 text-[11px] font-bold text-[#6a1b9a]"><BookCopy size={12} /> {exam.lessonTitle}</span> : null}
                     {exam.examKind === 'document' ? <span className="inline-flex items-center gap-1 rounded-lg bg-[#c62828]/12 px-2.5 py-1 text-[11px] font-extrabold text-[#c62828]"><FileText size={12} /> مستند مرفق</span> : exam.examKind === 'bundle' ? <span className="inline-flex items-center gap-1 rounded-lg bg-[#6a1b9a]/12 px-2.5 py-1 text-[11px] font-extrabold text-[#6a1b9a]"><Package size={12} /> موقع TAR تفاعلي</span> : exam.examKind === 'html' ? <span className="inline-flex items-center gap-1 rounded-lg bg-[#0E7490]/12 px-2.5 py-1 text-[11px] font-extrabold text-[#0E7490]"><FileCode2 size={12} /> اختبار HTML</span> : null}
@@ -11152,6 +11159,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
                   <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-white/85">
                     <span className="rounded-lg bg-accent px-2 py-0.5 text-[#3a2c07]">{examQuestions.length + aiDrafts.length} أسئلة</span>
                     <span className="rounded-lg bg-black/30 px-2 py-0.5 backdrop-blur-sm">{examForm.duration || '20 دقيقة'}</span>
+                    <span className="rounded-lg bg-white/20 px-2 py-0.5 backdrop-blur-sm">{examForm.visibleDays ? `ظاهر ${examForm.visibleDays} يوم` : 'ظاهر بلا حد'}</span>
                     <span className="rounded-lg bg-black/30 px-2 py-0.5 backdrop-blur-sm">{aiLevel}</span>
                     {examForm.section && examForm.section !== 'الجميع' ? <span className="rounded-lg bg-white/90 px-2 py-0.5 text-[#6a1b9a]">{examForm.section === 'طالب' ? 'الطلاب فقط' : 'الطالبات فقط'}</span> : null}
                   </p>
@@ -11173,6 +11181,43 @@ function CurriculumManagerPage({ onlyTab, hero }: {
                   {['10 دقائق', '15 دقيقة', '20 دقيقة', '30 دقيقة', '45 دقيقة', '60 دقيقة'].map((d) => <option key={d} value={d}>{d}</option>)}
                 </select>
               </Field2>
+              <Field2 label="يبدأ ظهور الاختبار للطلاب من تاريخ">
+                <input
+                  type="date"
+                  value={examForm.date || ''}
+                  onChange={(e) => setExamForm({ ...examForm, date: e.target.value })}
+                  className={inputCls}
+                  data-testid="input-exam-start-date"
+                />
+              </Field2>
+              <Field2 label="كم يوماً يبقى الاختبار ظاهراً للطلاب؟">
+                <input
+                  type="number"
+                  min={0}
+                  max={365}
+                  value={examForm.visibleDays ?? 0}
+                  onChange={(e) => setExamForm({ ...examForm, visibleDays: Math.max(0, Math.min(365, Number(e.target.value) || 0)) })}
+                  className={inputCls}
+                  placeholder="0 = بلا حد"
+                  data-testid="input-exam-visible-days"
+                />
+              </Field2>
+              <div className="sm:col-span-2 rounded-2xl border border-border bg-secondary/40 p-3.5">
+                <p className="text-sm font-extrabold text-primary">🗓 مدة ظهور الاختبار</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">{examWindowText(examForm)}</p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {[{ d: 0, l: 'بلا حد' }, { d: 1, l: 'يوم' }, { d: 3, l: '3 أيام' }, { d: 7, l: 'أسبوع' }, { d: 14, l: 'أسبوعان' }, { d: 30, l: 'شهر' }].map((o) => (
+                    <button
+                      key={o.d}
+                      type="button"
+                      onClick={() => setExamForm({ ...examForm, visibleDays: o.d })}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition-colors ${Number(examForm.visibleDays || 0) === o.d ? 'bg-primary text-white' : 'bg-card text-primary hover:bg-secondary'}`}
+                    >
+                      {o.l}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="sm:col-span-2">
                 <Field2 label="الدرس المرتبط (يظهر في بطاقة الاختبار ويوجّه الذكاء الاصطناعي)">
                   <select value={examForm.lessonId} onChange={(e) => setExamForm({ ...examForm, lessonId: e.target.value })} className={inputCls} data-testid="select-exam-lesson">
@@ -13344,6 +13389,20 @@ function StudentNotebookPage() {
 /* ═══════════════════════════════════════════════════════════════════════
    حالة المهلة — نفس منطق السيرفر: ننتهي في آخر لحظة من يوم الموعد.
    ═══════════════════════════════════════════════════════════════════════ */
+/** نص مدة ظهور الاختبار: من تاريخ البداية إلى تاريخ آخر يوم (أو بلا حد) */
+function examWindowText(exam: any): string {
+  const start = String(exam?.startsAt || exam?.date || '').slice(0, 10);
+  const days = Number(exam?.visibleDays) || 0;
+  if (!start) return days ? `ظاهر ${days} يوم` : 'ظاهر بلا حد';
+  if (!days) return `ظاهر من ${start} — بلا حد`;
+  const end = String(exam?.expiresAt || '').slice(0, 10) || (() => {
+    const d = new Date(`${start}T00:00:00`);
+    d.setDate(d.getDate() + days - 1);
+    return d.toISOString().slice(0, 10);
+  })();
+  return `ظاهر من ${start} حتى ${end} (${days === 1 ? 'يوم واحد' : days === 2 ? 'يومان' : days <= 10 ? `${days} أيام` : `${days} يوماً`})`;
+}
+
 function deadlineInfo(due: string | undefined | null): { passed: boolean; label: string; tone: string; daysLeft: number } | null {
   const raw = String(due || '').trim();
   if (!raw) return null;

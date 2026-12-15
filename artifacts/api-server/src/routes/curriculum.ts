@@ -868,6 +868,8 @@ type RichExamMeta = {
   examKind?: string;
   allowRetake?: boolean;
   curriculum?: string;
+  /** كم يوماً يبقى الاختبار ظاهراً للطلاب بعد تاريخ البداية — 0 أو غياب = بلا حد */
+  visibleDays?: number;
 };
 
 function packAssessmentDescription(desc: string, meta: RichExamMeta): string {
@@ -882,6 +884,7 @@ function packAssessmentDescription(desc: string, meta: RichExamMeta): string {
   if (meta.documentName) compact.documentName = meta.documentName;
   if (meta.examKind && meta.examKind !== "quiz") compact.examKind = meta.examKind;
   if (meta.allowRetake) compact.allowRetake = true;
+  if (meta.visibleDays && Number(meta.visibleDays) > 0) compact.visibleDays = Math.round(Number(meta.visibleDays));
   if (meta.curriculum && meta.curriculum !== "المنهج الفلسطيني") compact.curriculum = meta.curriculum;
   if (!Object.keys(compact).length) return cleanDesc;
   const b64 = Buffer.from(JSON.stringify(compact), "utf8").toString("base64");
@@ -897,6 +900,7 @@ export function unpackAssessmentRow(a: any): {
   examKind: "quiz" | "html" | "bundle" | "document";
   allowRetake: boolean;
   curriculum: "المنهج الفلسطيني" | "المنهج الخليجي" | "الجميع";
+  visibleDays: number;
 } {
   const rawDesc = String(a?.description || "");
   let meta: RichExamMeta = {};
@@ -927,6 +931,8 @@ export function unpackAssessmentRow(a: any): {
   const documentName = String(a?.document_name || meta.documentName || "");
   const allowRetake = a?.allow_retake !== undefined && a?.allow_retake !== null ? Boolean(a.allow_retake) : Boolean(meta.allowRetake);
   const curriculum = normalizeCurriculumName(a?.curriculum || meta.curriculum);
+  const rawDays = Number(a?.visible_days ?? meta.visibleDays ?? 0);
+  const visibleDays = Number.isFinite(rawDays) && rawDays > 0 ? Math.round(rawDays) : 0;
   let examKind = String(a?.exam_kind || meta.examKind || "") as any;
   if (!["quiz", "html", "bundle", "document"].includes(examKind)) {
     const urlLower = (htmlFileUrl || documentUrl).toLowerCase();
@@ -935,7 +941,34 @@ export function unpackAssessmentRow(a: any): {
     else if (htmlContent || htmlFileUrl) examKind = "html";
     else examKind = "quiz";
   }
-  return { description, htmlContent, htmlFileUrl, documentUrl, documentName, examKind, allowRetake, curriculum };
+  return { description, htmlContent, htmlFileUrl, documentUrl, documentName, examKind, allowRetake, curriculum, visibleDays };
+}
+
+/**
+ * نافذة ظهور الاختبار للطلاب: تاريخ البداية + عدد الأيام.
+ * ينتهي الظهور في آخر لحظة من اليوم الأخير (23:59:59).
+ * visibleDays = 0 أو غيابها = بلا حد (يبقى ظاهراً حتى يقفله الأستاذ).
+ */
+export function examWindow(startDate: unknown, visibleDays: unknown): {
+  startsAt: string;
+  expiresAt: string;
+  expired: boolean;
+  notStarted: boolean;
+} {
+  const raw = String(startDate || "").trim();
+  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const days = Number(visibleDays) || 0;
+  if (!m) return { startsAt: "", expiresAt: "", expired: false, notStarted: false };
+  const start = new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00`);
+  if (Number.isNaN(start.getTime())) return { startsAt: "", expiresAt: "", expired: false, notStarted: false };
+  const now = new Date();
+  const notStarted = now.getTime() < start.getTime();
+  if (days <= 0) {
+    return { startsAt: `${m[1]}-${m[2]}-${m[3]}`, expiresAt: "", expired: false, notStarted };
+  }
+  const lastDay = new Date(start.getFullYear(), start.getMonth(), start.getDate() + days - 1, 23, 59, 59, 999);
+  const expiresAt = `${lastDay.getFullYear()}-${String(lastDay.getMonth() + 1).padStart(2, "0")}-${String(lastDay.getDate()).padStart(2, "0")}`;
+  return { startsAt: `${m[1]}-${m[2]}-${m[3]}`, expiresAt, expired: now.getTime() > lastDay.getTime(), notStarted };
 }
 
 // ───────────────────────────── الاختبارات + باني الأسئلة ─────────────────────────────
@@ -965,6 +998,7 @@ router.get("/curriculum/assessments", async (req, res) => {
     } catch { /* تجاهل */ }
     let list = (data || []).map((a) => {
       const rich = unpackAssessmentRow(a);
+      const win = examWindow(a.available_date, rich.visibleDays);
       return {
         id: a.id,
         courseId: a.course_id || null,
@@ -976,6 +1010,10 @@ router.get("/curriculum/assessments", async (req, res) => {
         questions: realCounts[a.id] ?? a.questions_count ?? 0,
         duration: a.duration || "20 دقيقة",
         date: a.available_date || "",
+        visibleDays: rich.visibleDays,
+        startsAt: win.startsAt,
+        expiresAt: win.expiresAt,
+        expired: win.expired,
         grade: a.grade || "الصف العاشر",
         term: a.term || "الفصل الأول",
         published: a.published !== false,
@@ -1000,7 +1038,7 @@ router.get("/curriculum/assessments", async (req, res) => {
       const targetC = normalizeCurriculumName(curriculum);
       list = list.filter((a) => a.curriculum === targetC || a.curriculum === "الجميع");
     }
-    if (student === "1") list = list.filter((a) => a.published && a.isVisible);
+    if (student === "1") list = list.filter((a) => a.published && a.isVisible && !a.expired);
     // طالب بلا ملف تعريف لا يرى إلا بنود صفه ومدرسته — بلا ملف، لا شيء يُكشف.
     // المعرّف من الجلسة عند غياب ما ترسله الواجهة: التحميل قد يسبق جاهزية اللوحة،
     // وقد تُجمّد كروم أندرويد التبويب فتنتهي الجلسة — فلا تختفي الاختبارات.
@@ -1017,7 +1055,8 @@ router.get("/curriculum/assessments", async (req, res) => {
       }
       if (!isStaffRole(profile.role)) {
         list = list.filter((a) =>
-          itemVisible(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school)
+          !a.expired
+          && itemVisible(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school)
           && curriculumMatches(a.curriculum, profile.branch),
         );
       }
@@ -1025,7 +1064,8 @@ router.get("/curriculum/assessments", async (req, res) => {
       const [profile, splitMap] = await Promise.all([getStudentProfile(sid), getSplitMap()]);
       if (profile && !isStaffRole(profile.role)) {
         list = list.filter((a) =>
-          itemVisible(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school)
+          !a.expired
+          && itemVisible(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school)
           && curriculumMatches(a.curriculum, profile.branch),
         );
       }
@@ -1082,6 +1122,7 @@ router.get("/curriculum/assessments/:id", async (req, res) => {
       return;
     }
     const rich = unpackAssessmentRow(a);
+    const win = examWindow(a.available_date, rich.visibleDays);
     let lessonTitle = "";
     if (a.lesson_id) {
       try {
@@ -1105,6 +1146,18 @@ router.get("/curriculum/assessments/:id", async (req, res) => {
     } catch { /* تجاهل */ }
 
     const sid = await resolveStudentIdFromRequest(req, res, req.query?.student_id as string);
+    // انتهت مدة الظهور: لا يفتح الطالب الاختبار بعد انتهائها
+    if (win.expired && sid) {
+      const profile = await getStudentProfile(sid);
+      if (!isStaffRole(profile?.role)) {
+        res.status(403).json({
+          error: "انتهت مدة ظهور هذا الاختبار — لم يعد متاحاً. راجع أستاذك إن كان ثم خطأ.",
+          code: "EXAM_EXPIRED",
+          expiresAt: win.expiresAt,
+        });
+        return;
+      }
+    }
     let attempted = false;
     let attemptsCount = 0;
     let myScore: number | null = null;
@@ -1143,6 +1196,10 @@ router.get("/curriculum/assessments/:id", async (req, res) => {
       questionsList,
       duration: a.duration || "20 دقيقة",
       date: a.available_date || "",
+      visibleDays: rich.visibleDays,
+      startsAt: win.startsAt,
+      expiresAt: win.expiresAt,
+      expired: win.expired,
       grade: a.grade || "الصف العاشر",
       term: a.term || "الفصل الأول",
       published: a.published !== false,
@@ -1245,6 +1302,7 @@ router.post("/teacher/curriculum/assessments", requireAdmin, async (req, res) =>
       examKind: String(b.examKind ?? b.exam_kind ?? ""),
       allowRetake: Boolean(b.allowRetake ?? b.allow_retake ?? false),
       curriculum: b.curriculum ? normalizeCurriculumName(b.curriculum) : undefined,
+      visibleDays: Number(b.visibleDays ?? b.visible_days ?? 0) || 0,
     };
     const packedDesc = packAssessmentDescription(b.description || "", richMeta);
     const full = {
@@ -1327,6 +1385,8 @@ router.patch("/teacher/curriculum/assessments/:id", requireAdmin, async (req, re
       b.allowRetake !== undefined ||
       b.allow_retake !== undefined ||
       b.curriculum !== undefined ||
+      b.visibleDays !== undefined ||
+      b.visible_days !== undefined ||
       b.description !== undefined;
     if (hasRichPatch) {
       const { data: curRows } = await supabaseQuery<any[]>(`assessments?id=eq.${enc(req.params.id)}&limit=1`);
@@ -1344,6 +1404,12 @@ router.patch("/teacher/curriculum/assessments/:id", requireAdmin, async (req, re
               ? Boolean(b.allow_retake)
               : curUnpacked.allowRetake,
         curriculum: b.curriculum !== undefined ? normalizeCurriculumName(b.curriculum) : curUnpacked.curriculum,
+        visibleDays:
+          b.visibleDays !== undefined
+            ? Number(b.visibleDays) || 0
+            : b.visible_days !== undefined
+              ? Number(b.visible_days) || 0
+              : curUnpacked.visibleDays,
       };
       const baseDesc = b.description !== undefined ? String(b.description || "") : curUnpacked.description;
       full.description = packAssessmentDescription(baseDesc, nextMeta);
@@ -2125,6 +2191,15 @@ router.post("/curriculum/assessments/:id/open", requireAuth, async (req, res) =>
       return;
     }
     const rich = unpackAssessmentRow(ass);
+    const win = examWindow(ass.available_date, rich.visibleDays);
+    if (win.expired) {
+      res.status(403).json({
+        error: "انتهت مدة ظهور هذا الاختبار — لم يعد متاحاً. راجع أستاذك إن كان ثم خطأ.",
+        code: "EXAM_EXPIRED",
+        expiresAt: win.expiresAt,
+      });
+      return;
+    }
     const { data: existing } = await supabaseQuery<any[]>(
       `assessment_attempts?assessment_id=eq.${enc(assessmentId)}&user_id=eq.${enc(sid)}&order=completed_at.desc&limit=5`,
     );

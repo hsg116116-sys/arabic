@@ -29815,6 +29815,7 @@ __export(curriculum_exports, {
   curriculumMatches: () => curriculumMatches,
   deadlineState: () => deadlineState,
   default: () => curriculum_default,
+  examWindow: () => examWindow,
   foldName: () => foldName,
   getSchoolsOfGrade: () => getSchoolsOfGrade,
   getSplitMap: () => getSplitMap,
@@ -30063,6 +30064,7 @@ function packAssessmentDescription(desc, meta) {
   if (meta.documentName) compact.documentName = meta.documentName;
   if (meta.examKind && meta.examKind !== "quiz") compact.examKind = meta.examKind;
   if (meta.allowRetake) compact.allowRetake = true;
+  if (meta.visibleDays && Number(meta.visibleDays) > 0) compact.visibleDays = Math.round(Number(meta.visibleDays));
   if (meta.curriculum && meta.curriculum !== "\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u0641\u0644\u0633\u0637\u064A\u0646\u064A") compact.curriculum = meta.curriculum;
   if (!Object.keys(compact).length) return cleanDesc;
   const b64 = Buffer.from(JSON.stringify(compact), "utf8").toString("base64");
@@ -30096,6 +30098,8 @@ function unpackAssessmentRow(a) {
   const documentName = String(a?.document_name || meta.documentName || "");
   const allowRetake = a?.allow_retake !== void 0 && a?.allow_retake !== null ? Boolean(a.allow_retake) : Boolean(meta.allowRetake);
   const curriculum = normalizeCurriculumName(a?.curriculum || meta.curriculum);
+  const rawDays = Number(a?.visible_days ?? meta.visibleDays ?? 0);
+  const visibleDays = Number.isFinite(rawDays) && rawDays > 0 ? Math.round(rawDays) : 0;
   let examKind = String(a?.exam_kind || meta.examKind || "");
   if (!["quiz", "html", "bundle", "document"].includes(examKind)) {
     const urlLower = (htmlFileUrl || documentUrl).toLowerCase();
@@ -30104,7 +30108,23 @@ function unpackAssessmentRow(a) {
     else if (htmlContent || htmlFileUrl) examKind = "html";
     else examKind = "quiz";
   }
-  return { description, htmlContent, htmlFileUrl, documentUrl, documentName, examKind, allowRetake, curriculum };
+  return { description, htmlContent, htmlFileUrl, documentUrl, documentName, examKind, allowRetake, curriculum, visibleDays };
+}
+function examWindow(startDate, visibleDays) {
+  const raw = String(startDate || "").trim();
+  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const days = Number(visibleDays) || 0;
+  if (!m) return { startsAt: "", expiresAt: "", expired: false, notStarted: false };
+  const start = /* @__PURE__ */ new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00`);
+  if (Number.isNaN(start.getTime())) return { startsAt: "", expiresAt: "", expired: false, notStarted: false };
+  const now = /* @__PURE__ */ new Date();
+  const notStarted = now.getTime() < start.getTime();
+  if (days <= 0) {
+    return { startsAt: `${m[1]}-${m[2]}-${m[3]}`, expiresAt: "", expired: false, notStarted };
+  }
+  const lastDay = new Date(start.getFullYear(), start.getMonth(), start.getDate() + days - 1, 23, 59, 59, 999);
+  const expiresAt = `${lastDay.getFullYear()}-${String(lastDay.getMonth() + 1).padStart(2, "0")}-${String(lastDay.getDate()).padStart(2, "0")}`;
+  return { startsAt: `${m[1]}-${m[2]}-${m[3]}`, expiresAt, expired: now.getTime() > lastDay.getTime(), notStarted };
 }
 function announcementToJson(a) {
   return {
@@ -30675,6 +30695,7 @@ var init_curriculum = __esm({
         }
         let list = (data || []).map((a) => {
           const rich = unpackAssessmentRow(a);
+          const win = examWindow(a.available_date, rich.visibleDays);
           return {
             id: a.id,
             courseId: a.course_id || null,
@@ -30686,6 +30707,10 @@ var init_curriculum = __esm({
             questions: realCounts[a.id] ?? a.questions_count ?? 0,
             duration: a.duration || "20 \u062F\u0642\u064A\u0642\u0629",
             date: a.available_date || "",
+            visibleDays: rich.visibleDays,
+            startsAt: win.startsAt,
+            expiresAt: win.expiresAt,
+            expired: win.expired,
             grade: a.grade || "\u0627\u0644\u0635\u0641 \u0627\u0644\u0639\u0627\u0634\u0631",
             term: a.term || "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644",
             published: a.published !== false,
@@ -30710,7 +30735,7 @@ var init_curriculum = __esm({
           const targetC = normalizeCurriculumName(curriculum);
           list = list.filter((a) => a.curriculum === targetC || a.curriculum === "\u0627\u0644\u062C\u0645\u064A\u0639");
         }
-        if (student === "1") list = list.filter((a) => a.published && a.isVisible);
+        if (student === "1") list = list.filter((a) => a.published && a.isVisible && !a.expired);
         const sid = await resolveStudentIdFromRequest(req, res, student_id);
         if (student === "1") {
           if (!sid) {
@@ -30724,14 +30749,14 @@ var init_curriculum = __esm({
           }
           if (!isStaffRole(profile.role)) {
             list = list.filter(
-              (a) => itemVisible(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school) && curriculumMatches(a.curriculum, profile.branch)
+              (a) => !a.expired && itemVisible(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school) && curriculumMatches(a.curriculum, profile.branch)
             );
           }
         } else if (sid) {
           const [profile, splitMap] = await Promise.all([getStudentProfile(sid), getSplitMap()]);
           if (profile && !isStaffRole(profile.role)) {
             list = list.filter(
-              (a) => itemVisible(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school) && curriculumMatches(a.curriculum, profile.branch)
+              (a) => !a.expired && itemVisible(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school) && curriculumMatches(a.curriculum, profile.branch)
             );
           }
         }
@@ -30784,6 +30809,7 @@ var init_curriculum = __esm({
           return;
         }
         const rich = unpackAssessmentRow(a);
+        const win = examWindow(a.available_date, rich.visibleDays);
         let lessonTitle = "";
         if (a.lesson_id) {
           try {
@@ -30808,6 +30834,17 @@ var init_curriculum = __esm({
         } catch {
         }
         const sid = await resolveStudentIdFromRequest(req, res, req.query?.student_id);
+        if (win.expired && sid) {
+          const profile = await getStudentProfile(sid);
+          if (!isStaffRole(profile?.role)) {
+            res.status(403).json({
+              error: "\u0627\u0646\u062A\u0647\u062A \u0645\u062F\u0629 \u0638\u0647\u0648\u0631 \u0647\u0630\u0627 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u2014 \u0644\u0645 \u064A\u0639\u062F \u0645\u062A\u0627\u062D\u0627\u064B. \u0631\u0627\u062C\u0639 \u0623\u0633\u062A\u0627\u0630\u0643 \u0625\u0646 \u0643\u0627\u0646 \u062B\u0645 \u062E\u0637\u0623.",
+              code: "EXAM_EXPIRED",
+              expiresAt: win.expiresAt
+            });
+            return;
+          }
+        }
         let attempted = false;
         let attemptsCount = 0;
         let myScore = null;
@@ -30844,6 +30881,10 @@ var init_curriculum = __esm({
           questionsList,
           duration: a.duration || "20 \u062F\u0642\u064A\u0642\u0629",
           date: a.available_date || "",
+          visibleDays: rich.visibleDays,
+          startsAt: win.startsAt,
+          expiresAt: win.expiresAt,
+          expired: win.expired,
           grade: a.grade || "\u0627\u0644\u0635\u0641 \u0627\u0644\u0639\u0627\u0634\u0631",
           term: a.term || "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644",
           published: a.published !== false,
@@ -30936,7 +30977,8 @@ var init_curriculum = __esm({
           documentName: String(b.documentName ?? b.document_name ?? ""),
           examKind: String(b.examKind ?? b.exam_kind ?? ""),
           allowRetake: Boolean(b.allowRetake ?? b.allow_retake ?? false),
-          curriculum: b.curriculum ? normalizeCurriculumName(b.curriculum) : void 0
+          curriculum: b.curriculum ? normalizeCurriculumName(b.curriculum) : void 0,
+          visibleDays: Number(b.visibleDays ?? b.visible_days ?? 0) || 0
         };
         const packedDesc = packAssessmentDescription(b.description || "", richMeta);
         const full = {
@@ -31002,7 +31044,7 @@ var init_curriculum = __esm({
         if (b.isVisible !== void 0 || b.is_visible !== void 0) full.is_visible = (b.isVisible ?? b.is_visible) !== false;
         if (b.section !== void 0) full.section = b.section || "\u0627\u0644\u062C\u0645\u064A\u0639";
         if (b.school !== void 0) full.school = String(b.school || "").trim();
-        const hasRichPatch = b.htmlContent !== void 0 || b.html_content !== void 0 || b.htmlFileUrl !== void 0 || b.html_file_url !== void 0 || b.documentUrl !== void 0 || b.document_url !== void 0 || b.documentName !== void 0 || b.document_name !== void 0 || b.examKind !== void 0 || b.exam_kind !== void 0 || b.allowRetake !== void 0 || b.allow_retake !== void 0 || b.curriculum !== void 0 || b.description !== void 0;
+        const hasRichPatch = b.htmlContent !== void 0 || b.html_content !== void 0 || b.htmlFileUrl !== void 0 || b.html_file_url !== void 0 || b.documentUrl !== void 0 || b.document_url !== void 0 || b.documentName !== void 0 || b.document_name !== void 0 || b.examKind !== void 0 || b.exam_kind !== void 0 || b.allowRetake !== void 0 || b.allow_retake !== void 0 || b.curriculum !== void 0 || b.visibleDays !== void 0 || b.visible_days !== void 0 || b.description !== void 0;
         if (hasRichPatch) {
           const { data: curRows } = await supabaseQuery(`assessments?id=eq.${enc(req.params.id)}&limit=1`);
           const curUnpacked = unpackAssessmentRow(curRows?.[0] || {});
@@ -31013,7 +31055,8 @@ var init_curriculum = __esm({
             documentName: String(b.documentName ?? b.document_name ?? curUnpacked.documentName),
             examKind: String(b.examKind ?? b.exam_kind ?? curUnpacked.examKind),
             allowRetake: b.allowRetake !== void 0 ? Boolean(b.allowRetake) : b.allow_retake !== void 0 ? Boolean(b.allow_retake) : curUnpacked.allowRetake,
-            curriculum: b.curriculum !== void 0 ? normalizeCurriculumName(b.curriculum) : curUnpacked.curriculum
+            curriculum: b.curriculum !== void 0 ? normalizeCurriculumName(b.curriculum) : curUnpacked.curriculum,
+            visibleDays: b.visibleDays !== void 0 ? Number(b.visibleDays) || 0 : b.visible_days !== void 0 ? Number(b.visible_days) || 0 : curUnpacked.visibleDays
           };
           const baseDesc = b.description !== void 0 ? String(b.description || "") : curUnpacked.description;
           full.description = packAssessmentDescription(baseDesc, nextMeta);
@@ -31637,6 +31680,15 @@ var init_curriculum = __esm({
           return;
         }
         const rich = unpackAssessmentRow(ass);
+        const win = examWindow(ass.available_date, rich.visibleDays);
+        if (win.expired) {
+          res.status(403).json({
+            error: "\u0627\u0646\u062A\u0647\u062A \u0645\u062F\u0629 \u0638\u0647\u0648\u0631 \u0647\u0630\u0627 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u2014 \u0644\u0645 \u064A\u0639\u062F \u0645\u062A\u0627\u062D\u0627\u064B. \u0631\u0627\u062C\u0639 \u0623\u0633\u062A\u0627\u0630\u0643 \u0625\u0646 \u0643\u0627\u0646 \u062B\u0645 \u062E\u0637\u0623.",
+            code: "EXAM_EXPIRED",
+            expiresAt: win.expiresAt
+          });
+          return;
+        }
         const { data: existing } = await supabaseQuery(
           `assessment_attempts?assessment_id=eq.${enc(assessmentId)}&user_id=eq.${enc(sid)}&order=completed_at.desc&limit=5`
         );
@@ -42793,9 +42845,20 @@ router4.post("/assessments/:id/attempt", requireAuth, async (req, res) => {
     }
     try {
       const { data: exRows } = await supabaseQuery(
-        `assessments?id=eq.${encodeURIComponent(assessmentId)}&select=id,title,due_date,closed_at&limit=1`
+        `assessments?id=eq.${encodeURIComponent(assessmentId)}&select=id,title,due_date,closed_at,description,available_date&limit=1`
       );
-      const { deadlineState: deadlineState2 } = await Promise.resolve().then(() => (init_curriculum(), curriculum_exports));
+      const { deadlineState: deadlineState2, examWindow: examWindow2, unpackAssessmentRow: unpackAssessmentRow2 } = await Promise.resolve().then(() => (init_curriculum(), curriculum_exports));
+      const examRow = exRows?.[0];
+      const richExam = unpackAssessmentRow2(examRow || {});
+      const win = examWindow2(examRow?.available_date, richExam.visibleDays);
+      if (win.expired) {
+        res.status(403).json({
+          error: "\u0627\u0646\u062A\u0647\u062A \u0645\u062F\u0629 \u0638\u0647\u0648\u0631 \u0647\u0630\u0627 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u26D4 \u2014 \u0644\u0645 \u064A\u0639\u062F \u0627\u0644\u062A\u0633\u0644\u064A\u0645 \u0645\u062A\u0627\u062D\u0627\u064B. \u0631\u0627\u062C\u0639 \u0623\u0633\u062A\u0627\u0630\u0643 \u0625\u0646 \u0643\u0627\u0646 \u062B\u0645 \u062E\u0637\u0623.",
+          code: "EXAM_EXPIRED",
+          expiresAt: win.expiresAt
+        });
+        return;
+      }
       const dl = deadlineState2(exRows?.[0]?.due_date ?? exRows?.[0]?.closed_at);
       if (dl.passed) {
         res.status(403).json({
