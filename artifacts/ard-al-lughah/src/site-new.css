@@ -134,3 +134,67 @@
 @media(prefers-color-scheme:dark){.sn-root:not([data-theme="light"]) .sn-shelf-row h3{color:var(--ink)}}.sn-root .sn-shelf-row p{font-size:.82rem;font-weight:600;color:var(--muted);margin-top:4px}.sn-root .sn-shelf-actions{display:flex;flex-direction:column;gap:8px;flex-shrink:0}.sn-root .sn-shelf-actions .btn{font-size:.88rem;padding:.58em 1.3em;border-radius:14px;white-space:nowrap}
 @media(max-width:960px){.sn-root .sn-books-split{grid-template-columns:1fr;gap:32px}}
 @media(max-width:720px){.sn-root .sn-shelf-stage{height:290px}.sn-root .sn-shelf-book{width:54%}.sn-root .sn-shelf-row{flex-direction:column;align-items:stretch}.sn-root .sn-shelf-actions{flex-direction:row;flex-wrap:wrap}.sn-root .sn-shelf-actions .btn{flex:1}}
+
+/* =====================================================================
+   FIX (2026-12-15): شاشة اختيار الكتاب في المرحلة الفلسطينية
+   - الكتب تحت العنوان دائماً ولا تتراكب معه (كان st-row ينكمش رأسياً
+     داخل st-inner فيطفو الرف فوق العنوان على الجوال).
+   - المحتوى يتمدد بحرية، والتمرير داخل الشاشة يصل لآخر كتاب مهما كثرت.
+   ===================================================================== */
+.sn-root #st-pal{height:100dvh;max-height:100dvh}
+.sn-root #st-pal:not(.picked) .st-inner{
+  justify-content:flex-start;
+  align-items:center;
+  overflow-y:auto;
+  overflow-x:hidden;
+  -webkit-overflow-scrolling:touch;
+  overscroll-behavior:contain;
+  touch-action:pan-y;
+  padding:clamp(22px,5vh,54px) 4vw calc(70px + env(safe-area-inset-bottom,0px));
+  scrollbar-width:thin;
+  scrollbar-color:#EAB308 transparent;
+}
+.sn-root #st-pal:not(.picked) .st-inner::-webkit-scrollbar{width:6px}
+.sn-root #st-pal:not(.picked) .st-inner::-webkit-scrollbar-thumb{background:#EAB308;border-radius:6px}
+.sn-root #st-pal:not(.picked) .st-row{
+  flex:0 0 auto;
+  min-height:auto;
+  height:auto;
+  align-items:flex-start;
+  justify-content:center;
+  padding:6px 0 14px;
+}
+.sn-root #st-pal:not(.picked) .shelf{
+  flex:0 0 auto;
+  align-content:start;
+  align-items:start;
+  justify-content:center;
+  padding:4px 6px 8px;
+}
+.sn-root #st-pal:not(.picked) .bk3d{flex:0 0 auto}
+
+@media(max-width:720px){
+  .sn-root #st-pal:not(.picked) .st-inner{
+    padding:max(62px,7.5vh) 12px calc(82px + env(safe-area-inset-bottom,0px));
+    gap:12px;
+  }
+  .sn-root #st-pal:not(.picked) .st-h{font-size:clamp(1.45rem,7vw,1.9rem)}
+  .sn-root #st-pal:not(.picked) .st-pickhint{font-size:.85rem;padding:.35em 1.2em}
+  .sn-root #st-pal:not(.picked) .bk3d figcaption{
+    white-space:normal;
+    max-width:100%;
+    line-height:1.25;
+    padding:.22em .75em;
+    border-radius:14px;
+  }
+  .sn-root #st-pal:not(.picked) .st-row{display:block;width:100%;padding:10px 0 18px}
+  .sn-root #st-pal:not(.picked) .shelf{
+    width:100%;
+    margin-inline:auto;
+    grid-template-columns:repeat(2,auto);
+    justify-content:center;
+    align-items:start;
+    gap:20px 18px;
+    padding:2px 0 6px;
+  }
+}
