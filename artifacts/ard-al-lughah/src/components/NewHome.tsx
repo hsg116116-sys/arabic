@@ -9,6 +9,7 @@ import {
   Layers,
 } from 'lucide-react';
 import '../site-new.css';
+import { friendlyAuthError } from '@/lib/auth-errors';
 
 export type ShelfBookItem = {
   id: string;
@@ -584,7 +585,10 @@ export function NewHome({
   const [loginErr, setLoginErr] = useState(() => {
     if (typeof window === 'undefined') return '';
     const failed = new URLSearchParams(window.location.search).get('google_error');
-    return failed && failed !== '1' ? failed : failed ? 'تعذر إتمام الدخول عبر Google. حاول مرة أخرى.' : '';
+    if (!failed) return '';
+    return failed === '1'
+      ? 'تعذر إتمام الدخول عبر Google. حاول مرة أخرى.'
+      : friendlyAuthError(failed, 'تعذر إتمام الدخول عبر Google. حاول مرة أخرى.');
   });
   const [loginBusy, setLoginBusy] = useState(false);
   const [forgotMsg, setForgotMsg] = useState('');
@@ -784,10 +788,13 @@ export function NewHome({
   const handleGoogleClick = async () => {
     if (googleBusy) return;
     setGoogleBusy(true);
+    setLoginErr('');
     try {
       await onGoogleAuth();
-    } catch {
-      showToast('تسجيل الدخول باستخدام Google غير مفعّل حالياً.');
+    } catch (err: unknown) {
+      const msg = friendlyAuthError(err, 'تسجيل الدخول باستخدام Google غير مفعّل حالياً.');
+      setLoginErr(msg);
+      showToast(msg);
       setGoogleBusy(false);
     }
   };
@@ -826,7 +833,7 @@ export function NewHome({
       });
       setWizStep('done');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'تعذّر إنشاء الحساب الآن، حاول مرة أخرى';
+      const msg = friendlyAuthError(err, 'تعذّر إنشاء الحساب الآن، حاول مرة أخرى');
       setWizErr((prev) => ({ ...prev, mail: msg }));
     } finally {
       setWizBusy(false);
@@ -848,7 +855,7 @@ export function NewHome({
       setLoginOpen(false);
       onAuthSuccess();
     } catch (err: unknown) {
-      setLoginErr(err instanceof Error ? err.message : 'تعذّر تسجيل الدخول. راجع البيانات وحاول مرة أخرى.');
+      setLoginErr(friendlyAuthError(err, 'تعذّر تسجيل الدخول. راجع البيانات وحاول مرة أخرى.'));
     } finally {
       setLoginBusy(false);
     }

@@ -43992,6 +43992,8 @@ async function syncGoogleAvatar(userId, metadata) {
   }
   return pic;
 }
+var SITE_ORIGIN = "https://arabicc.vercel.app";
+var CALLBACK_ORIGIN = "https://www.dalilek.online";
 function callbackUrlFromRequest(req) {
   const headers = req.headers;
   let origin = null;
@@ -44004,11 +44006,33 @@ function callbackUrlFromRequest(req) {
       origin = null;
     }
   }
-  if (origin) return `${origin}/auth/callback`;
-  const forwardedProto = headers["x-forwarded-proto"];
-  const proto = typeof forwardedProto === "string" ? forwardedProto.split(",")[0].trim() : process.env.NODE_ENV === "production" ? "https" : "http";
-  const host = headers.host || (process.env.NODE_ENV === "production" ? "www.dalilek.online" : "localhost:5173");
-  return `${proto}://${host}/auth/callback`;
+  if (origin === CALLBACK_ORIGIN || origin === "https://dalilek.online") {
+    return CALLBACK_ORIGIN;
+  }
+  if (origin === SITE_ORIGIN) {
+    return `${SITE_ORIGIN}/auth/callback`;
+  }
+  if (process.env.NODE_ENV !== "production" && origin) {
+    return `${origin}/auth/callback`;
+  }
+  return `${SITE_ORIGIN}/auth/callback`;
+}
+function friendlyOAuthError(raw) {
+  const msg = String(raw ?? "").trim();
+  if (!msg || /load failed|failed to fetch|network|typeerror|timed? ?out|abort/i.test(msg)) {
+    return "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u062E\u062F\u0645\u0629 \u0627\u0644\u062F\u062E\u0648\u0644. \u062A\u062D\u0642\u0642 \u0645\u0646 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A \u0648\u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.";
+  }
+  if (/code verifier|auth code|flow state|pkce|invalid request/i.test(msg)) {
+    return "\u0627\u0646\u062A\u0647\u062A \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u062F\u062E\u0648\u0644 \u0639\u0628\u0631 Google. \u0627\u0636\u063A\u0637 \u0632\u0631 Google \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.";
+  }
+  if (/access_denied|cancel|denied|rejected/i.test(msg)) {
+    return "\u0623\u0644\u063A\u064A\u062A \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0639\u0628\u0631 Google. \u064A\u0645\u0643\u0646\u0643 \u0627\u0644\u0645\u062A\u0627\u0628\u0639\u0629 \u0628\u0627\u0644\u0628\u0631\u064A\u062F \u0648\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631.";
+  }
+  if (/exchange external code|oauth|provider|unable to|error getting user/i.test(msg)) {
+    return "\u062A\u0639\u0630\u0631 \u0625\u062A\u0645\u0627\u0645 \u0627\u0644\u062F\u062E\u0648\u0644 \u0639\u0628\u0631 Google. \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.";
+  }
+  if (/[\u0600-\u06FF]/.test(msg)) return msg;
+  return "\u062A\u0639\u0630\u0631 \u0625\u062A\u0645\u0627\u0645 \u0627\u0644\u062F\u062E\u0648\u0644 \u0639\u0628\u0631 Google. \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.";
 }
 function profileNeedsSetup(profile) {
   if (!profile) return true;
@@ -44243,9 +44267,9 @@ router6.post("/auth/login", rateLimitAuth, async (req, res) => {
     parsed.data
   );
   if (!response.ok) {
-    res.status(response.status === 400 ? 401 : response.status).json({
-      error: String(data.error_description ?? data.msg ?? data.message ?? "\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062F\u062E\u0648\u0644 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629")
-    });
+    const rawErr = String(data.error_description ?? data.msg ?? data.message ?? "").toLowerCase();
+    const message = /invalid login credentials|invalid credentials|invalid_grant/.test(rawErr) ? "\u0627\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0623\u0648 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629." : /email not confirmed/.test(rawErr) ? "\u0644\u0645 \u064A\u062A\u0645 \u062A\u0623\u0643\u064A\u062F \u0627\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0628\u0639\u062F." : /rate limit|too many/.test(rawErr) ? "\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0643\u062B\u064A\u0631\u0629. \u0627\u0646\u062A\u0638\u0631 \u0642\u0644\u064A\u0644\u0627\u064B \u062B\u0645 \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." : "\u062A\u0639\u0630\u0631 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644. \u0631\u0627\u062C\u0639 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0648\u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.";
+    res.status(response.status === 400 ? 401 : response.status).json({ error: message });
     return;
   }
   setSessionCookies(res, data);
@@ -44297,46 +44321,83 @@ router6.get("/auth/google", (req, res) => {
   }
 });
 router6.post("/auth/session", async (req, res) => {
-  const accessToken = typeof req.body?.accessToken === "string" ? req.body.accessToken : "";
-  const refreshToken = typeof req.body?.refreshToken === "string" ? req.body.refreshToken : "";
-  if (!accessToken) {
-    res.status(400).json({ error: "\u0631\u0645\u0632 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u0641\u0642\u0648\u062F. \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629." });
-    return;
-  }
-  const user = await getSupabaseUser(accessToken);
-  if (!user?.id) {
-    res.status(401).json({ error: "\u0627\u0646\u062A\u0647\u062A \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u062F\u062E\u0648\u0644 \u0639\u0628\u0631 Google. \u0627\u0636\u063A\u0637 \u0632\u0631 Google \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
-    return;
-  }
-  setSessionCookies(res, { access_token: accessToken, refresh_token: refreshToken });
-  const userId = String(user.id ?? "");
-  const userEmail = String(user.email ?? "").trim().toLowerCase();
-  const meta = user.user_metadata ?? {};
-  await syncGoogleAvatar(userId, meta);
-  const isAdmin = await promoteToAdmin(userId, userEmail, meta);
-  const profile = await fetchProfileById(userId);
-  res.json({
-    authenticated: true,
-    needsSetup: isAdmin ? false : profileNeedsSetup(profile),
-    role: isAdmin ? "admin" : String(profile?.role || "student"),
-    user: {
-      id: userId,
-      email: String(user.email ?? ""),
-      fullName: String(meta.full_name ?? meta.name ?? profile?.full_name ?? ""),
-      avatarUrl: String(meta.avatar_url ?? meta.picture ?? profile?.avatar_url ?? "")
+  const isFormPost = /application\/x-www-form-urlencoded/i.test(
+    String(req.headers["content-type"] || "")
+  );
+  const fail = (status, message) => {
+    const friendly = friendlyOAuthError(message);
+    if (isFormPost) {
+      res.redirect(303, `/login?google_error=${encodeURIComponent(friendly)}`);
+      return;
     }
-  });
+    res.status(status).json({ error: friendly });
+  };
+  const pickField = (...names) => {
+    for (const name of names) {
+      const value = req.body?.[name];
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+    return "";
+  };
+  const accessToken = pickField("accessToken", "access_token");
+  const refreshToken = pickField("refreshToken", "refresh_token");
+  if (!accessToken) {
+    fail(400, "\u0631\u0645\u0632 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u0641\u0642\u0648\u062F. \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.");
+    return;
+  }
+  try {
+    const user = await getSupabaseUser(accessToken);
+    if (!user?.id) {
+      fail(401, "\u0627\u0646\u062A\u0647\u062A \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u062F\u062E\u0648\u0644 \u0639\u0628\u0631 Google. \u0627\u0636\u063A\u0637 \u0632\u0631 Google \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.");
+      return;
+    }
+    setSessionCookies(res, { access_token: accessToken, refresh_token: refreshToken });
+    const userId = String(user.id ?? "");
+    const userEmail = String(user.email ?? "").trim().toLowerCase();
+    const meta = user.user_metadata ?? {};
+    await syncGoogleAvatar(userId, meta);
+    const isAdmin = await promoteToAdmin(userId, userEmail, meta);
+    const profile = await fetchProfileById(userId);
+    const needsSetup = isAdmin ? false : profileNeedsSetup(profile);
+    const role = isAdmin ? "admin" : String(profile?.role || "student");
+    if (isFormPost) {
+      let target = isAdmin ? "/teacher" : needsSetup ? "/auth/complete" : "/student";
+      if (!isAdmin && !needsSetup) {
+        const rawNext = pickField("next");
+        if (/^\/(student)(\/|$|\?)/.test(rawNext) && !rawNext.startsWith("//") && !rawNext.includes("\\")) {
+          target = rawNext;
+        }
+      }
+      res.redirect(303, target);
+      return;
+    }
+    res.json({
+      authenticated: true,
+      needsSetup,
+      role,
+      user: {
+        id: userId,
+        email: String(user.email ?? ""),
+        fullName: String(meta.full_name ?? meta.name ?? profile?.full_name ?? ""),
+        avatarUrl: String(meta.avatar_url ?? meta.picture ?? profile?.avatar_url ?? "")
+      }
+    });
+  } catch (err) {
+    logger.error({ err }, "Google session creation failed");
+    fail(500, "\u062A\u0639\u0630\u0631 \u0625\u062A\u0645\u0627\u0645 \u0627\u0644\u062F\u062E\u0648\u0644 \u0639\u0628\u0631 Google. \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.");
+  }
 });
 router6.post("/auth/exchange", async (req, res) => {
   const isFormPost = /application\/x-www-form-urlencoded/i.test(
     String(req.headers["content-type"] || "")
   );
   const fail = (status, message) => {
+    const friendly = friendlyOAuthError(message);
     if (isFormPost) {
-      res.redirect(303, `/login?google_error=${encodeURIComponent(message)}`);
+      res.redirect(303, `/login?google_error=${encodeURIComponent(friendly)}`);
       return;
     }
-    res.status(status).json({ error: message });
+    res.status(status).json({ error: friendly });
   };
   const code = typeof req.body?.code === "string" ? req.body.code : "";
   if (!code) {
@@ -44372,8 +44433,7 @@ router6.post("/auth/exchange", async (req, res) => {
       const raw = String(
         data.msg ?? data.error_description ?? data.message ?? "\u062A\u0639\u0630\u0631 \u062A\u0623\u0643\u064A\u062F \u0627\u0644\u062C\u0644\u0633\u0629 \u0639\u0628\u0631 Google. \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629."
       );
-      const message = /code verifier|auth code|flow state|pkce|invalid request/i.test(raw) ? "\u0627\u0646\u062A\u0647\u062A \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u062F\u062E\u0648\u0644 \u0639\u0628\u0631 Google. \u0627\u0636\u063A\u0637 \u0632\u0631 Google \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." : raw;
-      fail(response.status === 200 ? 400 : response.status, message);
+      fail(response.status === 200 ? 400 : response.status, raw);
       return;
     }
     setSessionCookies(res, data);
@@ -50037,6 +50097,10 @@ app.use(
     credentials: true
   })
 );
+app.use("/api", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
 app.use(import_express14.default.json({ limit: "25mb" }));
 app.use(import_express14.default.urlencoded({ extended: true, limit: "25mb" }));
 app.use((0, import_cookie_parser.default)());

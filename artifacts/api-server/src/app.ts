@@ -64,6 +64,13 @@ app.use(
     credentials: true,
   }),
 );
+// لا تُخزَّن ردود API في المتصفح أو الوسائط الوسيطة: بيانات الجلسة والحساب
+// يجب أن تكون طازجة دائماً ولا تتسرّب بين الحسابات (خاصة /api/auth/me).
+app.use("/api", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
+
 app.use(express.json({ limit: "25mb" }));
 app.use(express.urlencoded({ extended: true, limit: "25mb" }));
 app.use(cookieParser());

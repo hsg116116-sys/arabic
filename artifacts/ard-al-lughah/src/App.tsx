@@ -2,6 +2,7 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
+import { friendlyAuthError, isNetworkAuthError } from '@/lib/auth-errors';
 import { NewHome } from '@/components/NewHome';
 import { GlobalSiteTimeTracker, StudentPortalShell, useStudentPortal } from '@/components/StudentPortalShell';
 import { buildLessonArtSvg, buildPalSceneSvg, buildSectionSceneSvg, detectStudentSectionKind, gradeNumberFromLabel, type SectionSceneKind, SpIcon } from '@/components/StudentPortalIcons';
@@ -174,12 +175,32 @@ const queryClient = new QueryClient({
   },
 });
 
+async function fetchWithNetworkRetry(input: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch (firstErr) {
+    if (!isNetworkAuthError(firstErr)) throw firstErr;
+    // إعادة محاولة واحدة بعد مهلة قصيرة: تكفي لتجاوز تقطّع شبكة الجوال العابر
+    await new Promise((r) => setTimeout(r, 450));
+    return fetch(input, init);
+  }
+}
+
 async function jsonFetch(path: string, options?: { method?: string; body?: unknown }): Promise<any> {
-  const res = await fetch(path, {
-    method: options?.method || 'GET',
-    headers: options?.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-    body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
+  let res: Response;
+  try {
+    res = await fetchWithNetworkRetry(path, {
+      method: options?.method || 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: options?.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+  } catch (err) {
+    const friendly = new Error(friendlyAuthError(err)) as Error & { status?: number };
+    friendly.status = 0;
+    throw friendly;
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(data?.error || data?.message || 'حدث خطأ غير متوقع.') as Error & { status?: number };
@@ -1818,25 +1839,42 @@ function Home({ initialView = 'gate' }: { initialView?: 'gate' | 'login' | 'regi
   );
 
   const handleGoogleAuth = async () => {
-    const res = await fetch('/api/auth/google', { credentials: 'include' });
+    let res: Response;
+    try {
+      res = await fetchWithNetworkRetry('/api/auth/google', { credentials: 'include', cache: 'no-store' });
+    } catch (err) {
+      throw new Error(friendlyAuthError(err, 'تعذر الاتصال بخدمة Google. تحقق من الإنترنت وحاول مرة أخرى.'));
+    }
     const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
     if (res.ok && data?.url) {
       window.location.assign(data.url);
       return;
     }
-    throw new Error(data?.error || 'تسجيل الدخول باستخدام Google غير مفعّل حالياً.');
+    throw new Error(friendlyAuthError(data?.error, 'تسجيل الدخول باستخدام Google غير مفعّل حالياً.'));
   };
 
   const handleLogin = async (email: string, password: string) => {
-    await new Promise<void>((resolve, reject) => {
-      login.mutate(
-        { data: { email, password } },
-        {
-          onSuccess: () => resolve(),
-          onError: (err) => reject(new Error(err?.message || 'تعذر تسجيل الدخول. راجع البيانات وحاول مرة أخرى.')),
-        }
-      );
-    });
+    const attempt = () =>
+      new Promise<void>((resolve, reject) => {
+        login.mutate(
+          { data: { email, password } },
+          {
+            onSuccess: () => resolve(),
+            onError: (err) => {
+              const friendly = friendlyAuthError(err, 'تعذر تسجيل الدخول. راجع البيانات وحاول مرة أخرى.');
+              reject(new Error(friendly));
+            },
+          }
+        );
+      });
+    try {
+      await attempt();
+    } catch (err) {
+      // خطأ شبكة عابر على الجوال: أعد المحاولة مرة واحدة قبل إظهار الرسالة
+      if (!isNetworkAuthError(err)) throw err;
+      await new Promise((r) => setTimeout(r, 450));
+      await attempt();
+    }
   };
 
   const handleForgotPassword = async (email: string) => {
@@ -1845,7 +1883,7 @@ function Home({ initialView = 'gate' }: { initialView?: 'gate' | 'login' | 'regi
         { data: { email } },
         {
           onSuccess: (res) => resolve(res.message),
-          onError: () => reject(new Error('تعذر إرسال رسالة الاستعادة الآن.')),
+          onError: (err) => reject(new Error(friendlyAuthError(err, 'تعذر إرسال رسالة الاستعادة الآن.'))),
         }
       );
     });
@@ -1979,47 +2017,46 @@ function SelectField({ name, label, options, testId, optional = false }: { name:
 }
 
 function AuthCallback() {
-  // دخول مباشر بلا شاشة وسطية: نقرأ التوكنات من الرابط (أو الكود القديم)،
-  // نفتح الجلسة على الخادم، وندخل الحساب فوراً.
+  // دخول مباشر بلا شاشة وسطية وبلا fetch: نرسل التوكنات (أو الكود القديم)
+  // في نموذج HTML عادي والخادم يفتح الجلسة ويعيد التوجيه للمساحة المناسبة.
+  // هذا يتفادى فشل fetch على سفاري/الجوال («Load failed») ويوجّه الحساب
+  // الجديد مباشرة إلى إكمال البيانات بدل إعادته لصفحة الدخول.
   const formRef = useRef<HTMLFormElement | null>(null);
+  const submittedRef = useRef(false);
   const params = new URLSearchParams(window.location.search);
   const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
   const accessToken = hash.get('access_token') || '';
   const refreshToken = hash.get('refresh_token') || '';
   const code = params.get('code') || '';
+  const nextUrl = (() => {
+    try {
+      const v = sessionStorage.getItem('ard-return-url') || '';
+      return /^\/student(\/|$|\?)/.test(v) && !v.startsWith('//') ? v : '';
+    } catch { return ''; }
+  })();
   // أخطاء Supabase/Google تأتي في الهاش أو الاستعلام (error_description) أو ترجع للجذر
-  const hashError = hash.get('error_description') || hash.get('error') || '';
-  const queryError = params.get('error_description') || params.get('error') || '';
+  const providerError =
+    hash.get('error_description') || hash.get('error') ||
+    params.get('error_description') || params.get('error') || '';
 
   useEffect(() => {
-    if (hashError || queryError) {
-      const desc = decodeURIComponent(hashError || queryError);
+    if (providerError) {
+      const desc = friendlyAuthError(providerError, 'تعذر إتمام الدخول عبر Google. حاول مرة أخرى.');
       window.location.replace(`/login?google_error=${encodeURIComponent(desc)}`);
       return;
     }
-    if (accessToken) {
-      try { window.history.replaceState(null, '', '/auth/callback'); } catch { /* تجاهل */ }
-      jsonFetch('/api/auth/session', {
-        method: 'POST',
-        body: { accessToken, refreshToken },
-      })
-        .then((result) => {
-          resetAuthGate();
-          // الحساب الموجود يدخل مساحته علطول، والجديد يكمل بياناته فقط
-          window.location.replace(result?.needsSetup ? '/auth/complete' : '/student');
-        })
-        .catch((err) => {
-          const message = err?.message || 'تعذر إتمام الدخول عبر Google. حاول مرة أخرى.';
-          window.location.replace(`/login?google_error=${encodeURIComponent(message)}`);
-        });
-      return;
-    }
-    if (code) {
-      formRef.current?.submit();
-      return;
+    if (accessToken || code) {
+      if (submittedRef.current) return;
+      submittedRef.current = true;
+      try {
+        window.history.replaceState(null, '', '/auth/callback');
+        sessionStorage.removeItem('ard-return-url');
+      } catch { /* تجاهل */ }
+      const timer = window.setTimeout(() => formRef.current?.submit(), 0);
+      return () => window.clearTimeout(timer);
     }
     window.location.replace('/login');
-  }, [accessToken, code, hashError, queryError]);
+  }, [accessToken, code, providerError]);
 
   return (
     <div className="auth-new auth-new--flash" dir="rtl">
@@ -2027,9 +2064,17 @@ function AuthCallback() {
         <img src={platformLogoUrl} alt="أرض اللغة" />
         <span className="auth-new__spinner" aria-hidden="true" />
       </div>
-      <form ref={formRef} method="POST" action="/api/auth/exchange" hidden>
-        <input type="hidden" name="code" value={code} />
-      </form>
+      {accessToken ? (
+        <form ref={formRef} method="POST" action="/api/auth/session" hidden>
+          <input type="hidden" name="accessToken" value={accessToken} />
+          <input type="hidden" name="refreshToken" value={refreshToken} />
+          <input type="hidden" name="next" value={nextUrl} />
+        </form>
+      ) : code ? (
+        <form ref={formRef} method="POST" action="/api/auth/exchange" hidden>
+          <input type="hidden" name="code" value={code} />
+        </form>
+      ) : null}
     </div>
   );
 }
@@ -2050,7 +2095,7 @@ function CompleteProfilePage() {
         const me = await fetchAuthMe();
         if (cancelled) return;
         if (!me.authenticated) { setLocation('/login'); return; }
-        if (!me.needsSetup) { setLocation('/student'); return; }
+        if (!me.needsSetup) { window.location.replace(isStaffRole(me.role) ? '/teacher' : '/student'); return; }
         setInitial({ fullName: me.user?.fullName || '', email: me.user?.email || '' });
         setLoading(false);
       } catch {
@@ -2077,8 +2122,11 @@ function CompleteProfilePage() {
         phone: String(data.get('phone') ?? ''),
       },
     })
-      .then(() => setLocation('/student'))
-      .catch((err: Error) => setMessage(err.message))
+      .then(() => {
+        resetAuthGate();
+        window.location.replace('/student');
+      })
+      .catch((err: Error) => setMessage(friendlyAuthError(err, 'تعذر حفظ بياناتك الآن. حاول مرة أخرى.')))
       .finally(() => setSaving(false));
   };
 
@@ -19666,7 +19714,35 @@ function Router() {
   );
 }
 
+/**
+ * يلتقط عودة OAuth أينما وصلت: إن أعاد Supabase التوكنات إلى الجذر
+ * (Site URL) أو إلى /auth/callback/ بشرطة زائدة، نحوّلها فوراً إلى
+ * /auth/callback مع إبقاء الـ hash/query حتى لا تضيع الجلسة.
+ */
+function useOAuthLandingCapture() {
+  useEffect(() => {
+    const { pathname, search, hash } = window.location;
+    const clean = pathname.replace(/\/+$/, '') || '/';
+    const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
+    const queryParams = new URLSearchParams(search);
+    const hasHashTokens =
+      hashParams.has('access_token') ||
+      hashParams.has('error_description') ||
+      hashParams.has('error');
+    const hasCodeAtRoot = clean === '/' && queryParams.has('code');
+    if (!hasHashTokens && !hasCodeAtRoot && clean !== '/auth/callback') return;
+    if (clean === '/auth/callback' && pathname !== '/auth/callback') {
+      window.location.replace(`/auth/callback${search}${hash}`);
+      return;
+    }
+    if (clean !== '/auth/callback' && (hasHashTokens || hasCodeAtRoot)) {
+      window.location.replace(`/auth/callback${search}${hash}`);
+    }
+  }, []);
+}
+
 function App() {
+  useOAuthLandingCapture();
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>

@@ -110,6 +110,17 @@ async function syncGoogleAvatar(userId: string, metadata: Record<string, unknown
 // Google OAuth (PKCE) - التدفق الآمن لتسجيل الدخول عبر حساب Google
 // ============================================================================
 
+/**
+ * عناوين العودة المسموح بها فعلياً في قائمة Supabase Redirect URLs:
+ *  - https://arabicc.vercel.app/**  (أي مسار)
+ *  - https://www.dalilek.online     (الجذر فقط، بلا مسار)
+ * أي redirect_to آخر يُهمله Supabase ويعيد التوكنات إلى Site URL (الجذر)
+ * فتضيع ولا تُفتح الجلسة. لذلك نختار دائماً عنواناً مسموحاً، والواجهة
+ * تلتقط التوكنات من الجذر إن وصلت هناك وتحوّلها إلى /auth/callback.
+ */
+const SITE_ORIGIN = "https://arabicc.vercel.app";
+const CALLBACK_ORIGIN = "https://www.dalilek.online";
+
 function callbackUrlFromRequest(req: { headers: Record<string, unknown> }): string {
   const headers = req.headers as Record<string, string | undefined>;
   // الأولوية لأصل الواجهة الأمامية (Origin/Referer) لأن وسيط Vite يغيّر Host
@@ -123,13 +134,36 @@ function callbackUrlFromRequest(req: { headers: Record<string, unknown> }): stri
       origin = null;
     }
   }
-  if (origin) return `${origin}/auth/callback`;
-  const forwardedProto = headers["x-forwarded-proto"];
-  const proto = typeof forwardedProto === "string"
-    ? forwardedProto.split(",")[0].trim()
-    : (process.env.NODE_ENV === "production" ? "https" : "http");
-  const host = headers.host || (process.env.NODE_ENV === "production" ? "www.dalilek.online" : "localhost:5173");
-  return `${proto}://${host}/auth/callback`;
+  if (origin === CALLBACK_ORIGIN || origin === "https://dalilek.online") {
+    // الجذر فقط مسموح في النطاق المخصص؛ الواجهة تكمّل إلى /auth/callback
+    return CALLBACK_ORIGIN;
+  }
+  if (origin === SITE_ORIGIN) {
+    return `${SITE_ORIGIN}/auth/callback`;
+  }
+  if (process.env.NODE_ENV !== "production" && origin) {
+    return `${origin}/auth/callback`;
+  }
+  return `${SITE_ORIGIN}/auth/callback`;
+}
+
+/** ترجمة أخطاء OAuth/الشبكة القادمة من Supabase أو Google إلى رسائل عربية واضحة */
+function friendlyOAuthError(raw: unknown): string {
+  const msg = String(raw ?? "").trim();
+  if (!msg || /load failed|failed to fetch|network|typeerror|timed? ?out|abort/i.test(msg)) {
+    return "تعذر الاتصال بخدمة الدخول. تحقق من الإنترنت وحاول مرة أخرى.";
+  }
+  if (/code verifier|auth code|flow state|pkce|invalid request/i.test(msg)) {
+    return "انتهت صلاحية الدخول عبر Google. اضغط زر Google مرة أخرى.";
+  }
+  if (/access_denied|cancel|denied|rejected/i.test(msg)) {
+    return "ألغيت تسجيل الدخول عبر Google. يمكنك المتابعة بالبريد وكلمة المرور.";
+  }
+  if (/exchange external code|oauth|provider|unable to|error getting user/i.test(msg)) {
+    return "تعذر إتمام الدخول عبر Google. حاول مرة أخرى.";
+  }
+  if (/[\u0600-\u06FF]/.test(msg)) return msg;
+  return "تعذر إتمام الدخول عبر Google. حاول مرة أخرى.";
 }
 
 /** هل ملف المستخدم ناقص ويحتاج إكمال الحساب؟ (الاسم، الجنس، الصف، المدرسة) */
@@ -445,9 +479,16 @@ router.post("/auth/login", rateLimitAuth, async (req, res): Promise<void> => {
     parsed.data,
   );
   if (!response.ok) {
-    res.status(response.status === 400 ? 401 : response.status).json({
-      error: String(data.error_description ?? data.msg ?? data.message ?? "بيانات الدخول غير صحيحة"),
-    });
+    const rawErr = String(data.error_description ?? data.msg ?? data.message ?? "").toLowerCase();
+    const message =
+      /invalid login credentials|invalid credentials|invalid_grant/.test(rawErr)
+        ? "البريد الإلكتروني أو كلمة المرور غير صحيحة."
+        : /email not confirmed/.test(rawErr)
+          ? "لم يتم تأكيد البريد الإلكتروني بعد."
+          : /rate limit|too many/.test(rawErr)
+            ? "محاولات كثيرة. انتظر قليلاً ثم حاول مرة أخرى."
+            : "تعذر تسجيل الدخول. راجع البيانات وحاول مرة أخرى.";
+    res.status(response.status === 400 ? 401 : response.status).json({ error: message });
     return;
   }
 
@@ -515,42 +556,86 @@ router.get("/auth/google", (req, res) => {
   }
 });
 
-/** فتح الجلسة بعد عودة Google (تدفّق implicit): التوكنات تصل من الرابط */
+/**
+ * فتح الجلسة بعد عودة Google (تدفّق implicit): التوكنات تصل من الرابط.
+ * يدعم JSON (توافق قديم) ونموذج HTML عادي (POST ثم إعادة توجيه 303) —
+ * الأخير لا يعتمد على fetch إطلاقاً فلا يظهر «Load failed» على سفاري/الجوال.
+ */
 router.post("/auth/session", async (req, res): Promise<void> => {
-  const accessToken = typeof req.body?.accessToken === "string" ? req.body.accessToken : "";
-  const refreshToken = typeof req.body?.refreshToken === "string" ? req.body.refreshToken : "";
+  const isFormPost = /application\/x-www-form-urlencoded/i.test(
+    String(req.headers["content-type"] || ""),
+  );
+  const fail = (status: number, message: string): void => {
+    const friendly = friendlyOAuthError(message);
+    if (isFormPost) {
+      res.redirect(303, `/login?google_error=${encodeURIComponent(friendly)}`);
+      return;
+    }
+    res.status(status).json({ error: friendly });
+  };
+
+  const pickField = (...names: string[]): string => {
+    for (const name of names) {
+      const value = req.body?.[name];
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+    return "";
+  };
+  const accessToken = pickField("accessToken", "access_token");
+  const refreshToken = pickField("refreshToken", "refresh_token");
   if (!accessToken) {
-    res.status(400).json({ error: "رمز الدخول مفقود. أعد المحاولة." });
+    fail(400, "رمز الدخول مفقود. أعد المحاولة.");
     return;
   }
 
-  const user = await getSupabaseUser(accessToken);
-  if (!user?.id) {
-    res.status(401).json({ error: "انتهت صلاحية الدخول عبر Google. اضغط زر Google مرة أخرى." });
-    return;
+  try {
+    const user = await getSupabaseUser(accessToken);
+    if (!user?.id) {
+      fail(401, "انتهت صلاحية الدخول عبر Google. اضغط زر Google مرة أخرى.");
+      return;
+    }
+
+    setSessionCookies(res, { access_token: accessToken, refresh_token: refreshToken });
+
+    const userId = String(user.id ?? "");
+    const userEmail = String(user.email ?? "").trim().toLowerCase();
+    const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+    await syncGoogleAvatar(userId, meta);
+    // بريد الإدارة يدخل معلماً، والحساب الموجود يدخل مساحته بلا خطوة زائدة
+    const isAdmin = await promoteToAdmin(userId, userEmail, meta);
+    const profile = await fetchProfileById(userId);
+    const needsSetup = isAdmin ? false : profileNeedsSetup(profile);
+    const role = isAdmin ? "admin" : String(profile?.role || "student");
+
+    // نموذج المتصفح: نعيد التوجيه مباشرة إلى المساحة المناسبة (بدون أي fetch في الواجهة)
+    if (isFormPost) {
+      let target = isAdmin ? "/teacher" : needsSetup ? "/auth/complete" : "/student";
+      if (!isAdmin && !needsSetup) {
+        const rawNext = pickField("next");
+        // روابط العودة الداخلية فقط (صفحات الطالب) — لا روابط خارجية
+        if (/^\/(student)(\/|$|\?)/.test(rawNext) && !rawNext.startsWith("//") && !rawNext.includes("\\")) {
+          target = rawNext;
+        }
+      }
+      res.redirect(303, target);
+      return;
+    }
+
+    res.json({
+      authenticated: true,
+      needsSetup,
+      role,
+      user: {
+        id: userId,
+        email: String(user.email ?? ""),
+        fullName: String(meta.full_name ?? meta.name ?? profile?.full_name ?? ""),
+        avatarUrl: String(meta.avatar_url ?? meta.picture ?? profile?.avatar_url ?? ""),
+      },
+    });
+  } catch (err) {
+    logger.error({ err }, "Google session creation failed");
+    fail(500, "تعذر إتمام الدخول عبر Google. حاول مرة أخرى.");
   }
-
-  setSessionCookies(res, { access_token: accessToken, refresh_token: refreshToken });
-
-  const userId = String(user.id ?? "");
-  const userEmail = String(user.email ?? "").trim().toLowerCase();
-  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
-  await syncGoogleAvatar(userId, meta);
-  // بريد الإدارة يدخل معلماً، والحساب الموجود يدخل مساحته بلا خطوة زائدة
-  const isAdmin = await promoteToAdmin(userId, userEmail, meta);
-  const profile = await fetchProfileById(userId);
-
-  res.json({
-    authenticated: true,
-    needsSetup: isAdmin ? false : profileNeedsSetup(profile),
-    role: isAdmin ? "admin" : String(profile?.role || "student"),
-    user: {
-      id: userId,
-      email: String(user.email ?? ""),
-      fullName: String(meta.full_name ?? meta.name ?? profile?.full_name ?? ""),
-      avatarUrl: String(meta.avatar_url ?? meta.picture ?? profile?.avatar_url ?? ""),
-    },
-  });
 });
 
 /** استبدال رمز التأكيد (auth code) بجلسة فعلية بعد عودة المستخدم من Google */
@@ -561,11 +646,12 @@ router.post("/auth/exchange", async (req, res): Promise<void> => {
     String(req.headers["content-type"] || ""),
   );
   const fail = (status: number, message: string): void => {
+    const friendly = friendlyOAuthError(message);
     if (isFormPost) {
-      res.redirect(303, `/login?google_error=${encodeURIComponent(message)}`);
+      res.redirect(303, `/login?google_error=${encodeURIComponent(friendly)}`);
       return;
     }
-    res.status(status).json({ error: message });
+    res.status(status).json({ error: friendly });
   };
 
   const code = typeof req.body?.code === "string" ? req.body.code : "";
@@ -611,11 +697,7 @@ router.post("/auth/exchange", async (req, res): Promise<void> => {
       const raw = String(
         data.msg ?? data.error_description ?? data.message ?? "تعذر تأكيد الجلسة عبر Google. أعد المحاولة.",
       );
-      // لا نعرض نص Supabase الإنجليزي للطالب
-      const message = /code verifier|auth code|flow state|pkce|invalid request/i.test(raw)
-        ? "انتهت صلاحية الدخول عبر Google. اضغط زر Google مرة أخرى."
-        : raw;
-      fail(response.status === 200 ? 400 : response.status, message);
+      fail(response.status === 200 ? 400 : response.status, raw);
       return;
     }
 
