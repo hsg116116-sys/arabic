@@ -1327,7 +1327,7 @@ export function StudentPortalShell({
                 style={{ display: 'flex', gap: '10px', alignItems: 'center', cursor: 'pointer' }}
               >
                 <span className="logo sp-brand-emblem">
-                  <img src="/site-logo.png" alt="شعار أرض اللغة" />
+                  <img src="/images/logo.webp" alt="شعار أرض اللغة" />
                 </span>
                 {platformName}
               </span>

@@ -54,6 +54,41 @@ export type NewHomeProps = {
 const arNum = (n: number | string) =>
   String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
 
+const HOME_FAQ = [
+  {
+    q: 'ما هي منصة أرض اللغة؟',
+    a: 'أرض اللغة (Dalilek) منصة عربية لتعليم اللغة العربية والقرآن الكريم أونلاين بإشراف المعلم أحمد يحيى الأسطل، تضم دروساً تفاعلية وكتباً مدرسية PDF وواجبات واختبارات إلكترونية للمنهج الفلسطيني والمنهج الخليجي.',
+  },
+  {
+    q: 'هل أرض اللغة موقع مجاني لتعليم اللغة العربية؟',
+    a: 'نعم، يمكنك إنشاء حساب مجاناً بالبريد الإلكتروني أو عبر حساب جوجل، ثم اختيار منهجك وصفّك الدراسي والبدء بالدروس والكتب والاختبارات.',
+  },
+  {
+    q: 'ما الصفوف الدراسية التي يدعمها الموقع؟',
+    a: 'يدعم الموقع الصفوف من السابع حتى الحادي عشر (أدبي وعلمي) للمنهج الفلسطيني، إضافة إلى برنامج التأسيس الشامل والمسارات الخليجية لطلاب السعودية والإمارات والكويت وقطر والبحرين وعُمان، ويستفيد منه طلاب الأردن ومصر أيضاً.',
+  },
+  {
+    q: 'هل يمكنني تعلم اللغة العربية عبر الجوال؟',
+    a: 'نعم، الموقع متجاوب بالكامل مع الجوال واللوحي والحاسوب، وواجهة اختيار الكتب تعمل باللمس مع تمرير سلس للوصول إلى جميع الكتب.',
+  },
+  {
+    q: 'هل توجد كتب مدرسية PDF على المنصة؟',
+    a: 'نعم، تتوفر كتب اللغة العربية للمنهاج الفلسطيني للفصلين الأول والثاني بنسخة رقمية PDF قابلة للقراءة والتحميل من قسم الكتب في الصفحة الرئيسية.',
+  },
+  {
+    q: 'هل الموقع مناسب لطلاب السعودية والخليج والأردن؟',
+    a: 'نعم، المهارات اللغوية الأساسية في النحو والبلاغة والإملاء والقراءة مشتركة بين المناهج العربية، ويوفر الموقع تأسيساً قوياً ودروساً تفاعلية ومسارات خليجية، مع إتاحة كتب المنهج الخليجي قريباً.',
+  },
+  {
+    q: 'من يشرف على المحتوى التعليمي؟',
+    a: 'يشرف على المحتوى وطريقة الشرح المعلم أحمد يحيى الأسطل، معلم اللغة العربية والتربية الإسلامية والقرآن الكريم، صاحب خبرة في تدريس المناهج العربية.',
+  },
+  {
+    q: 'كيف أبدأ التعلّم على أرض اللغة؟',
+    a: 'اضغط على «ابدأ التعلّم»، اختر منهجك (الفلسطيني أو الخليجي) ثم كتابك أو صفّك الدراسي، أنشئ حسابك مجاناً وابدأ الدروس والواجبات والاختبارات مباشرة.',
+  },
+];
+
 const MAIL_OK = ['gmail.com', 'googlemail.com', 'hotmail.com', 'outlook.com', 'live.com', 'msn.com'];
 const RESERVED_EN = ['admin', 'administrator', 'sysadmin', 'superadmin', 'root', 'owner', 'moderator', 'staff', 'support', 'supervisor', 'director', 'manager', 'principal', 'ardallughah'];
 const RESERVED_AR = ['ادمن', 'الادمن', 'اداره', 'الاداره', 'مدير', 'المدير', 'مشرف', 'المشرف', 'معلم', 'المعلم', 'استاذ', 'الاستاذ', 'مالك', 'رئيس'];
@@ -894,7 +929,7 @@ export function NewHome({
             تخطّي
           </button>
           <div className="g-card">
-            <img className="g-logo" src="/site-logo.png" alt="شعار أرض اللغة" />
+            <img className="g-logo" src="/images/logo.webp" alt="شعار أرض اللغة" width="120" height="120" />
             <h2 className="g-title">
               <span>أرض</span>
               <span>اللغة</span>
@@ -1452,13 +1487,14 @@ export function NewHome({
       <header className="top">
         <div className="wrap bar">
           <a className="brand" href="#top">
-            <img src="/site-logo.png" alt="شعار أرض اللغة" />
+            <img src="/images/logo.webp" alt="شعار أرض اللغة" width="44" height="44" />
             {platformName}
           </a>
           <nav>
             <a href="#books">الكتب التعليمية</a>
+            <a href="#curricula">المناهج</a>
             <a href="#feats">المميزات</a>
-            <a href="#cert">الشهادات</a>
+            <a href="#faq">الأسئلة الشائعة</a>
             <a href="#about">عن المنصة</a>
           </nav>
           <div className="auth">
@@ -1624,12 +1660,168 @@ export function NewHome({
           </div>
         </section>
 
+        {/* ABOUT / RICH SEO CONTENT */}
+        <section id="about-site" className="lat sn-rich">
+          <div className="wrap">
+            <div className="head">
+              <span className="sn-eyebrow2">منصة أرض اللغة | Dalilek</span>
+              <h2>موقع لتعليم اللغة العربية أونلاين لجميع المراحل</h2>
+            </div>
+            <div className="sn-about-grid">
+              <div className="sn-about-text">
+                <p>
+                  <strong>أرض اللغة</strong> منصة عربية متكاملة لتعليم اللغة العربية والقرآن الكريم عن بُعد،
+                  بإشراف المعلم <strong>{teacherName}</strong>. انطلقت من فلسطين لتصل إلى كل طالب عربي
+                  في السعودية والأردن والإمارات والكويت وقطر والبحرين وسلطنة عُمان ومصر والعالم.
+                </p>
+                <p>
+                  تجمع المنصة بين المنهج المدرسي الرسمي والشرح التفاعلي المبسّط: كتب اللغة العربية للمنهاج
+                  الفلسطيني للصفوف من السابع حتى الحادي عشر بنسخة PDF، ووحدات تعليمية في النحو والصرف
+                  والبلاغة والإملاء والأدب والنصوص، وواجبات واختبارات إلكترونية تُصحَّح فوراً، وشهادة إنجاز
+                  تحفّز الطالب على الاستمرار.
+                </p>
+                <p>
+                  سواء كنت تبحث عن <strong>موقع لتعليم اللغة العربية</strong> لابنك في المرحلة الإعدادية،
+                  أو طالب ثانوية يراجع قواعد الإعراب والبلاغة قبل الامتحان، أو ولي أمر في الخليج يريد
+                  تأسيساً قوياً باللغة العربية، ستجد في أرض اللغة مساراً واضحاً يبدأ من مستواك.
+                </p>
+              </div>
+              <ul className="sn-about-list">
+                <li>دروس قصيرة ومرتّبة تناسب الوقت المحدود</li>
+                <li>شرح النحو والبلاغة بأمثلة من القرآن والشعر</li>
+                <li>كتب مدرسية رقمية قابلة للقراءة والتحميل</li>
+                <li>اختبارات وواجبات بتصحيح فوري ومتابعة تقدّم</li>
+                <li>واجهة عربية أنيقة تعمل على الجوال واللمس</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        {/* CURRICULA & GUIDES */}
+        <section id="curricula" className="sn-rich alt">
+          <div className="wrap">
+            <div className="head">
+              <h2>مناهج ومسارات تعليم العربية في فلسطين والسعودية والأردن والخليج</h2>
+            </div>
+            <p className="sn-section-lead">
+              اختر المسار الذي يناسبك: منهج فلسطيني بكتبه المعتمدة، أو مسارات خليجية وتأسيسية لطلاب
+              السعودية والإمارات والكويت وقطر والبحرين وعُمان، إضافة إلى أدلة تعليمية متخصصة في النحو
+              والبلاغة والإملاء.
+            </p>
+            <div className="sn-region-grid">
+              <a className="sn-region-card" href="/learn-arabic.html">
+                <span className="sn-r-ico" aria-hidden="true">🌍</span>
+                <h3>موقع لتعليم اللغة العربية أونلاين</h3>
+                <p>دليل شامل للمنصة: الدروس التفاعلية، الكتب، الاختبارات، ونصائح للتعلّم عن بُعد بفعالية.</p>
+                <span className="sn-r-more">اقرأ الدليل ←</span>
+              </a>
+              <a className="sn-region-card" href="/arabic-palestine.html">
+                <span className="sn-r-ico" aria-hidden="true">🕌</span>
+                <h3>المنهج الفلسطيني</h3>
+                <p>اللغة العربية والقرآن الكريم للصفوف السابع حتى الحادي عشر (أدبي وعلمي) بكتب PDF واختبارات.</p>
+                <span className="sn-r-more">تفاصيل المنهج ←</span>
+              </a>
+              <a className="sn-region-card" href="/arabic-saudi.html">
+                <span className="sn-r-ico" aria-hidden="true">🕋</span>
+                <h3>تعليم العربية في السعودية</h3>
+                <p>دروس لغة عربية أونلاين لطلاب السعودية: نحو وبلاغة وإملاء وقراءة وتعبير للمتوسط والثانوي.</p>
+                <span className="sn-r-more">تفاصيل المسار ←</span>
+              </a>
+              <a className="sn-region-card" href="/arabic-jordan.html">
+                <span className="sn-r-ico" aria-hidden="true">🏛️</span>
+                <h3>تعليم العربية في الأردن</h3>
+                <p>تأسيس قوي ومراجعة للنحو والبلاغة والنصوص والإملاء لطلاب الأردن في المرحلة المدرسية.</p>
+                <span className="sn-r-more">تفاصيل المسار ←</span>
+              </a>
+              <a className="sn-region-card" href="/arabic-gulf.html">
+                <span className="sn-r-ico" aria-hidden="true">🕌</span>
+                <h3>تعليم العربية في الخليج</h3>
+                <p>مسار موحّد لطلاب السعودية والإمارات والكويت وقطر والبحرين وعُمان: المنهج الخليجي والتأسيس.</p>
+                <span className="sn-r-more">تفاصيل المسار ←</span>
+              </a>
+              <a className="sn-region-card" href="/arabic-grammar.html">
+                <span className="sn-r-ico" aria-hidden="true">📘</span>
+                <h3>النحو والبلاغة والإملاء</h3>
+                <p>دروس مبسّطة في الإعراب والتشبيه والاستعارة والكناية والهمزات وعلامات الترقيم مع تدريبات.</p>
+                <span className="sn-r-more">تعلّم المهارات ←</span>
+              </a>
+            </div>
+          </div>
+        </section>
+
+        {/* SKILLS */}
+        <section id="skills" className="sn-rich">
+          <div className="wrap">
+            <div className="head">
+              <h2>ماذا يتعلّم الطالب في أرض اللغة؟</h2>
+            </div>
+            <div className="sn-skills-grid">
+              <div className="sn-skill">
+                <span className="sn-s-ico" aria-hidden="true">🧩</span>
+                <h3>النحو والإعراب</h3>
+                <p>المرفوعات والمنصوبات والمجرورات، الجمل وأنواعها، والإعراب خطوة بخطوة بأمثلة واضحة.</p>
+              </div>
+              <div className="sn-skill">
+                <span className="sn-s-ico" aria-hidden="true">✍️</span>
+                <h3>الصرف والإملاء</h3>
+                <p>الهمزات، التاء المربوطة والمفتوحة، الألف اللينة، اللام الشمسية والقمرية، وعلامات الترقيم.</p>
+              </div>
+              <div className="sn-skill">
+                <span className="sn-s-ico" aria-hidden="true">✨</span>
+                <h3>البلاغة العربية</h3>
+                <p>التشبيه والاستعارة والكناية والمجاز، المحسّنات البديعية، والتحليل البلاغي للنصوص.</p>
+              </div>
+              <div className="sn-skill">
+                <span className="sn-s-ico" aria-hidden="true">📖</span>
+                <h3>القراءة والنصوص</h3>
+                <p>فهم المقروء، استخراج الأفكار الرئيسة، تحليل النصوص والأسئلة الوزارية والاستيعاب.</p>
+              </div>
+              <div className="sn-skill">
+                <span className="sn-s-ico" aria-hidden="true">📜</span>
+                <h3>الأدب والنصوص</h3>
+                <p>الأدب في العصور الإسلامية والحديثة، الشعر والنثر، وأعلام الأدب العربي.</p>
+              </div>
+              <div className="sn-skill">
+                <span className="sn-s-ico" aria-hidden="true">🗣️</span>
+                <h3>التعبير والكتابة</h3>
+                <p>بناء الجملة السليمة، كتابة الفقرة والمقالة والرسالة، وترتيب الأفكار والروابط اللغوية.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* HOW IT WORKS */}
+        <section id="how" className="sn-rich alt">
+          <div className="wrap">
+            <div className="head">
+              <h2>كيف تبدأ التعلّم في 3 خطوات؟</h2>
+            </div>
+            <div className="sn-steps">
+              <div className="sn-step">
+                <b>١</b>
+                <h3>اختر منهجك وصفّك</h3>
+                <p>حدّد المنهج الفلسطيني أو الخليجي ثم اختر كتابك أو صفّك الدراسي من مكتبة الكتب.</p>
+              </div>
+              <div className="sn-step">
+                <b>٢</b>
+                <h3>أنشئ حسابك مجاناً</h3>
+                <p>سجّل بالبريد الإلكتروني أو عبر حساب جوجل في أقل من دقيقة وابدأ رحلتك فوراً.</p>
+              </div>
+              <div className="sn-step">
+                <b>٣</b>
+                <h3>تعلّم وتابع تقدّمك</h3>
+                <p>شاهد الدروس، حمّل الكتب، حلّ الواجبات والاختبارات، وراقب تقدّمك حتى الإنجاز.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* CERTIFICATE SPLIT */}
         <section id="cert" className="lat">
           <div className="wrap split">
             <img src="/images/cert-preview.webp" alt="شهادة التميز من منصة أرض اللغة" loading="lazy" />
             <div>
-              <h2 style={{ fontSize: 'clamp(1.8rem,4vw,2.6rem)', fontWeight: 900, lineHeight: 1.25, color: 'var(--primary-dark)' }}>
+              <h2 style={{ fontSize: 'clamp(1.8rem,4vw,2.6rem)', fontWeight: 900, lineHeight: 1.25, color: 'var(--ink)' }}>
                 شهادة تفخر بها بعد كل إنجاز
               </h2>
               <ul>
@@ -1654,10 +1846,27 @@ export function NewHome({
           </div>
         </div>
 
+        {/* FAQ */}
+        <section id="faq" className="sn-rich alt">
+          <div className="wrap">
+            <div className="head">
+              <h2>الأسئلة الشائعة حول تعليم اللغة العربية أونلاين</h2>
+            </div>
+            <div className="sn-faq">
+              {HOME_FAQ.map((item) => (
+                <details key={item.q}>
+                  <summary>{item.q}</summary>
+                  <p>{item.a}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+
         {/* FINAL CTA */}
         <section className="final lat">
           <div className="wrap">
-            <img src="/site-logo.png" alt="شعار أرض اللغة" loading="lazy" />
+            <img src="/images/logo.webp" alt="شعار أرض اللغة" width="96" height="96" loading="lazy" />
             <h2>لغة تنمو بك، وبك تنمو</h2>
             <button type="button" className="btn gold" onClick={() => runStage('pal')}>
               سجّل مجاناً وابدأ
@@ -1667,11 +1876,21 @@ export function NewHome({
       </main>
 
       <footer>
-        <div className="wrap">
-          <span>
-            {platformName}، منصة المعلم {teacherName}
-          </span>
-          <span>منصة عربية للتعلّم من قلب فلسطين</span>
+        <div className="wrap sn-footer">
+          <div className="sn-footer-brand">
+            <strong>
+              {platformName} — منصة المعلم {teacherName}
+            </strong>
+            <span>منصة عربية للتعلّم من قلب فلسطين</span>
+          </div>
+          <nav className="sn-footer-links" aria-label="أدلة تعليم اللغة العربية">
+            <a href="/learn-arabic.html">تعليم اللغة العربية أونلاين</a>
+            <a href="/arabic-palestine.html">المنهج الفلسطيني</a>
+            <a href="/arabic-saudi.html">تعليم العربية في السعودية</a>
+            <a href="/arabic-jordan.html">تعليم العربية في الأردن</a>
+            <a href="/arabic-gulf.html">تعليم العربية في الخليج</a>
+            <a href="/arabic-grammar.html">النحو والبلاغة والإملاء</a>
+          </nav>
         </div>
       </footer>
 
@@ -1689,7 +1908,7 @@ export function NewHome({
           <button className="mc-x" type="button" onClick={() => setLoginOpen(false)} aria-label="إغلاق">
             ✕
           </button>
-          <img className="mc-logo" src="/site-logo.png" alt="" />
+          <img className="mc-logo" src="/images/logo.webp" alt="" width="64" height="64" />
           <div className="wz-t">
             <h3>مرحباً بعودتك</h3>
             <p>سجّل دخولك وأكمل رحلتك مع العربية</p>

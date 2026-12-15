@@ -2,6 +2,8 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /teacher
+Disallow: /student
+Disallow: /auth/
 
 Sitemap: https://www.dalilek.online/sitemap.xml
 Host: https://www.dalilek.online

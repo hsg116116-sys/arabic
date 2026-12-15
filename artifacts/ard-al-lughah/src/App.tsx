@@ -436,7 +436,7 @@ const APP_VERSION = 'v25.10-SRC';
 /* الشعار رمز بلا نص (أسد + مصحف + الأقصى + صورة الأستاذ + زهرة).
    الاسم يُعرض كنص حقيقي بجواره — فالنص المطبوخ داخل الصورة كان
    يظهر مصغّراً غير مقروء إلى جانب الاسم فيصير الازدحام والازدواج. */
-const platformLogoUrl = '/site-logo.png';
+const platformLogoUrl = '/images/logo.webp';
 const platformBannerUrl = '/arad-allugha-banner.webp';
 
 /* =========================================================================
@@ -500,12 +500,12 @@ function useIdentityHead() {
         ? ''
         : (modeOfPath(location) ? ` | ${modeOfPath(location)}` : '');
       const pageTitle = isHome
-        ? `${id.platformName} | منصة تعليم اللغة العربية للمنهج الفلسطيني والخليجي — ${id.teacherName}`
+        ? `${id.platformName} | موقع لتعليم اللغة العربية أونلاين`
         : `${id.platformName}${seg}`;
       document.title = pageTitle;
 
       const desc = isHome
-        ? `${id.platformName} (Dalilek) — المنصة العربية لتعليم اللغة العربية والقرآن الكريم بإشراف ${id.teacherName}. دروس تفاعلية، كتب مدرسية، تأسيس، واجبات واختبارات للمنهج الفلسطيني والمنهج الخليجي في فلسطين ومصر والسعودية وعُمان والإمارات والكويت والبحرين وقطر.`
+        ? `موقع ${id.platformName} لتعليم اللغة العربية أونلاين بإشراف ${id.teacherName}: دروس تفاعلية، كتب مدرسية PDF، تأسيس في النحو والبلاغة والإملاء، واجبات واختبارات للمنهج الفلسطيني والخليجي في فلسطين والسعودية والأردن والخليج.`
         : `${seg.replace(/^ \| /, '')} — ${id.platformName} بإشراف ${id.teacherName} للمنهج الفلسطيني والمنهج الخليجي.`;
       setMeta('name', 'description', desc);
 
