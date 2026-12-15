@@ -1782,7 +1782,6 @@ function Home({ initialView = 'gate' }: { initialView?: 'gate' | 'login' | 'regi
       setLocation(`/auth/callback${window.location.search}`, { replace: true });
     }
   }, [setLocation]);
-  useRedirectIfAuthenticated();
   const overview = useGetPlatformOverview();
   const platform = overview.data;
   const identity = usePlatformIdentity();
@@ -1988,8 +1987,16 @@ function AuthCallback() {
   const accessToken = hash.get('access_token') || '';
   const refreshToken = hash.get('refresh_token') || '';
   const code = params.get('code') || '';
+  // أخطاء Supabase/Google تأتي في الهاش أو الاستعلام (error_description) أو ترجع للجذر
+  const hashError = hash.get('error_description') || hash.get('error') || '';
+  const queryError = params.get('error_description') || params.get('error') || '';
 
   useEffect(() => {
+    if (hashError || queryError) {
+      const desc = decodeURIComponent(hashError || queryError);
+      window.location.replace(`/login?google_error=${encodeURIComponent(desc)}`);
+      return;
+    }
     if (accessToken) {
       try { window.history.replaceState(null, '', '/auth/callback'); } catch { /* تجاهل */ }
       jsonFetch('/api/auth/session', {
@@ -2001,7 +2008,10 @@ function AuthCallback() {
           // الحساب الموجود يدخل مساحته علطول، والجديد يكمل بياناته فقط
           window.location.replace(result?.needsSetup ? '/auth/complete' : '/student');
         })
-        .catch(() => window.location.replace('/login?google_error=1'));
+        .catch((err) => {
+          const message = err?.message || 'تعذر إتمام الدخول عبر Google. حاول مرة أخرى.';
+          window.location.replace(`/login?google_error=${encodeURIComponent(message)}`);
+        });
       return;
     }
     if (code) {
@@ -2009,7 +2019,7 @@ function AuthCallback() {
       return;
     }
     window.location.replace('/login');
-  }, [accessToken, code]);
+  }, [accessToken, code, hashError, queryError]);
 
   return (
     <div className="auth-new auth-new--flash" dir="rtl">
