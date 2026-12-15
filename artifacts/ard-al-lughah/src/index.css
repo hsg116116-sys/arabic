@@ -524,3 +524,32 @@
 
 @keyframes student-entry-spin { to { transform: rotate(360deg); } }
 @keyframes student-entry-progress { to { transform: translateX(165%); } }
+
+/* ===== صفحات التحقق والدخول بالتصميم الجديد (تيل + ذهبي + كريمي) ===== */
+.auth-new{position:relative;display:flex;min-height:100dvh;flex-direction:column;background:#F0FDFF;color:#083344;font-family:'Tajawal','Noto Kufi Arabic',system-ui,sans-serif;overflow:hidden}
+.auth-new__glow{position:absolute;inset:0;pointer-events:none;background:radial-gradient(70% 50% at 50% -10%,#CFFAFE 0,rgba(234,179,8,.14) 55%,rgba(240,253,255,0) 78%)}
+.auth-new__top{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px clamp(14px,4vw,40px);border-bottom:1px solid #bfeaf0;background:rgba(255,255,255,.82);backdrop-filter:blur(12px)}
+.auth-new__brand{display:inline-flex;align-items:center;gap:10px;font-weight:900;font-size:1.15rem;color:#164E63;text-decoration:none}
+.auth-new__brand img{width:42px;height:42px;border-radius:50%;background:#fff;border:2px solid #EAB308;object-fit:contain;padding:2px;box-shadow:0 6px 16px -8px rgba(14,116,144,.6)}
+.auth-new__back{display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:.9rem;color:#0E7490;text-decoration:none;border:1.5px solid #bfeaf0;border-radius:999px;padding:.45em 1em;background:#fff;transition:background .2s,transform .2s}
+.auth-new__back:hover{background:#CFFAFE;transform:translateY(-1px)}
+.auth-new__main{position:relative;z-index:2;display:flex;flex:1;align-items:center;justify-content:center;padding:clamp(18px,4vw,44px) clamp(14px,4vw,24px)}
+.auth-new__card{width:100%;max-width:540px;background:#fff;border:1px solid #bfeaf0;border-top:5px solid #EAB308;border-radius:26px;padding:clamp(20px,4vw,38px);box-shadow:0 30px 60px -34px rgba(14,116,144,.55)}
+.auth-new__tag{display:inline-block;font-weight:800;font-size:.82rem;color:#0E7490;background:#CFFAFE;border:1px solid #bfeaf0;border-radius:999px;padding:.25em .9em}
+.auth-new__title{margin:.55rem 0 0;font-size:clamp(1.5rem,4.6vw,2.1rem);font-weight:900;color:#164E63;line-height:1.25}
+.auth-new__card p{color:#4b7a88}
+.auth-new__card label>span{color:#0E7490;font-weight:800}
+.auth-new__card input,.auth-new__card select{width:100%;border:1.5px solid #bfeaf0!important;border-radius:14px!important;background:#F0FDFF!important;color:#083344!important;font-weight:600;box-shadow:none!important;transition:border-color .2s,box-shadow .2s}
+.auth-new__card input:focus,.auth-new__card select:focus{border-color:#0E7490!important;box-shadow:0 0 0 4px rgba(14,116,144,.14)!important;outline:none!important}
+.auth-new__card button[type="submit"]{width:100%;margin-top:.5rem;border:0;border-radius:999px;background:#0E7490;color:#fff;font-weight:900;font-size:1rem;padding:.9rem 1.2rem;cursor:pointer;box-shadow:0 14px 26px -14px rgba(14,116,144,.9);transition:transform .2s,background .2s}
+.auth-new__card button[type="submit"]:hover{background:#164E63;transform:translateY(-1px)}
+.auth-new__card button[type="submit"]:disabled{opacity:.65;transform:none;cursor:progress}
+.auth-new .auth-new__note{display:flex;align-items:center;gap:10px;border-radius:18px;border:1px dashed #bfeaf0;background:#F0FDFF;color:#164E63;font-weight:700;font-size:.92rem;line-height:1.9;padding:.9rem 1.1rem}
+.auth-new .auth-new__note--warn{border-style:solid;border-color:#f5d489;background:#FFFBEB;color:#7a5200}
+.auth-new__spinner{display:inline-block;width:18px;height:18px;flex:none;border:3px solid rgba(14,116,144,.25);border-top-color:#0E7490;border-radius:50%;animation:auth-new-spin .8s linear infinite}
+@keyframes auth-new-spin{to{transform:rotate(360deg)}}
+.auth-new--flash{display:grid;place-items:center}
+.auth-new__flash{display:flex;flex-direction:column;align-items:center;gap:18px}
+.auth-new__flash img{width:86px;height:86px;border-radius:50%;background:#fff;border:3px solid #EAB308;object-fit:contain;padding:4px;box-shadow:0 0 0 7px rgba(234,179,8,.18),0 18px 40px -20px rgba(14,116,144,.7)}
+.auth-new__flash .auth-new__spinner{width:26px;height:26px}
+@media (max-width:480px){.auth-new__brand{font-size:1rem}.auth-new__brand img{width:36px;height:36px}.auth-new__back{font-size:.8rem;padding:.45em .8em}}

@@ -580,7 +580,12 @@ export function NewHome({
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPass, setLoginPass] = useState('');
   const [loginShowPass, setLoginShowPass] = useState(false);
-  const [loginErr, setLoginErr] = useState('');
+  // رسالة عودة من Google عند فشل الدخول — تُعرض داخل نافذة الدخول نفسها
+  const [loginErr, setLoginErr] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const failed = new URLSearchParams(window.location.search).get('google_error');
+    return failed && failed !== '1' ? failed : failed ? 'تعذر إتمام الدخول عبر Google. حاول مرة أخرى.' : '';
+  });
   const [loginBusy, setLoginBusy] = useState(false);
   const [forgotMsg, setForgotMsg] = useState('');
   const [googleBusy, setGoogleBusy] = useState(false);

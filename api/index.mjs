@@ -37139,15 +37139,15 @@ var require_jwa = __commonJS({
     function fromBase64(base64) {
       return base64.replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
     }
-    function toBase64(base64url2) {
-      base64url2 = base64url2.toString();
-      var padding = 4 - base64url2.length % 4;
+    function toBase64(base64url) {
+      base64url = base64url.toString();
+      var padding = 4 - base64url.length % 4;
       if (padding !== 4) {
         for (var i = 0; i < padding; ++i) {
-          base64url2 += "=";
+          base64url += "=";
         }
       }
-      return base64url2.replace(/\-/g, "+").replace(/_/g, "/");
+      return base64url.replace(/\-/g, "+").replace(/_/g, "/");
     }
     function typeError(template) {
       var args = [].slice.call(arguments, 1);
@@ -37312,13 +37312,13 @@ var require_sign_stream = __commonJS({
     var Stream = __require("stream");
     var toString = require_tostring();
     var util2 = __require("util");
-    function base64url2(string, encoding) {
+    function base64url(string, encoding) {
       return Buffer2.from(string, encoding).toString("base64").replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
     }
     function jwsSecuredInput(header, payload, encoding) {
       encoding = encoding || "utf8";
-      var encodedHeader = base64url2(toString(header), "binary");
-      var encodedPayload = base64url2(toString(payload), encoding);
+      var encodedHeader = base64url(toString(header), "binary");
+      var encodedPayload = base64url(toString(payload), encoding);
       return util2.format("%s.%s", encodedHeader, encodedPayload);
     }
     function jwsSign(opts) {
@@ -43805,7 +43805,6 @@ init_study();
 
 // src/routes/auth.ts
 var import_express6 = __toESM(require_express2(), 1);
-import { createHash, randomBytes } from "node:crypto";
 init_logger();
 init_supabase();
 
@@ -43993,15 +43992,6 @@ async function syncGoogleAvatar(userId, metadata) {
   }
   return pic;
 }
-function base64url(input) {
-  return input.toString("base64url");
-}
-function generateCodeVerifier() {
-  return base64url(randomBytes(48));
-}
-function generateCodeChallenge(verifier) {
-  return base64url(createHash("sha256").update(verifier).digest());
-}
 function callbackUrlFromRequest(req) {
   const headers = req.headers;
   let origin = null;
@@ -44029,6 +44019,17 @@ async function fetchProfileById(userId) {
     `profiles?select=*&id=eq.${userId}&limit=1`
   );
   return data?.[0] || null;
+}
+var SESSION_COOKIE_OPTIONS = {
+  sameSite: "lax",
+  secure: process.env.NODE_ENV === "production",
+  path: "/"
+};
+function clearSessionCookies(res) {
+  for (const name of ["supabase_access_token", "supabase_refresh_token", "supabase_pkce_verifier"]) {
+    res.clearCookie(name, { ...SESSION_COOKIE_OPTIONS, httpOnly: true });
+    res.clearCookie(name, { path: "/" });
+  }
 }
 function setSessionCookies(res, data) {
   const accessToken = data.access_token;
@@ -44282,22 +44283,10 @@ router6.post("/auth/forgot-password", rateLimitAuth, async (req, res) => {
 });
 router6.get("/auth/google", (req, res) => {
   try {
-    const verifier = generateCodeVerifier();
-    const challenge = generateCodeChallenge(verifier);
     const callbackUrl = callbackUrlFromRequest(req);
-    res.cookie("supabase_pkce_verifier", verifier, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      maxAge: 10 * 60 * 1e3
-    });
     const params = new URLSearchParams({
       provider: "google",
       redirect_to: callbackUrl,
-      flow_type: "pkce",
-      code_challenge: challenge,
-      code_challenge_method: "s256",
       access_type: "offline"
     });
     const url = `${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/authorize?${params.toString()}`;
@@ -44307,13 +44296,57 @@ router6.get("/auth/google", (req, res) => {
     res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u0631\u0627\u0628\u0637 \u0627\u0644\u062F\u062E\u0648\u0644 \u0639\u0628\u0631 Google. \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
   }
 });
-router6.post("/auth/exchange", async (req, res) => {
-  const code = typeof req.body?.code === "string" ? req.body.code : "";
-  if (!code) {
-    res.status(400).json({ error: "\u0631\u0645\u0632 \u0627\u0644\u062A\u0623\u0643\u064A\u062F \u0645\u0641\u0642\u0648\u062F. \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629." });
+router6.post("/auth/session", async (req, res) => {
+  const accessToken = typeof req.body?.accessToken === "string" ? req.body.accessToken : "";
+  const refreshToken = typeof req.body?.refreshToken === "string" ? req.body.refreshToken : "";
+  if (!accessToken) {
+    res.status(400).json({ error: "\u0631\u0645\u0632 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u0641\u0642\u0648\u062F. \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629." });
     return;
   }
-  const verifier = typeof req.cookies?.supabase_pkce_verifier === "string" ? req.cookies.supabase_pkce_verifier : "";
+  const user = await getSupabaseUser(accessToken);
+  if (!user?.id) {
+    res.status(401).json({ error: "\u0627\u0646\u062A\u0647\u062A \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u062F\u062E\u0648\u0644 \u0639\u0628\u0631 Google. \u0627\u0636\u063A\u0637 \u0632\u0631 Google \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
+    return;
+  }
+  setSessionCookies(res, { access_token: accessToken, refresh_token: refreshToken });
+  const userId = String(user.id ?? "");
+  const userEmail = String(user.email ?? "").trim().toLowerCase();
+  const meta = user.user_metadata ?? {};
+  await syncGoogleAvatar(userId, meta);
+  const isAdmin = await promoteToAdmin(userId, userEmail, meta);
+  const profile = await fetchProfileById(userId);
+  res.json({
+    authenticated: true,
+    needsSetup: isAdmin ? false : profileNeedsSetup(profile),
+    role: isAdmin ? "admin" : String(profile?.role || "student"),
+    user: {
+      id: userId,
+      email: String(user.email ?? ""),
+      fullName: String(meta.full_name ?? meta.name ?? profile?.full_name ?? ""),
+      avatarUrl: String(meta.avatar_url ?? meta.picture ?? profile?.avatar_url ?? "")
+    }
+  });
+});
+router6.post("/auth/exchange", async (req, res) => {
+  const isFormPost = /application\/x-www-form-urlencoded/i.test(
+    String(req.headers["content-type"] || "")
+  );
+  const fail = (status, message) => {
+    if (isFormPost) {
+      res.redirect(303, `/login?google_error=${encodeURIComponent(message)}`);
+      return;
+    }
+    res.status(status).json({ error: message });
+  };
+  const code = typeof req.body?.code === "string" ? req.body.code : "";
+  if (!code) {
+    fail(400, "\u0631\u0645\u0632 \u0627\u0644\u062A\u0623\u0643\u064A\u062F \u0645\u0641\u0642\u0648\u062F. \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.");
+    return;
+  }
+  const stateVerifier = typeof req.body?.state === "string" ? req.body.state.trim() : "";
+  const cookieVerifier = typeof req.cookies?.supabase_pkce_verifier === "string" ? req.cookies.supabase_pkce_verifier : "";
+  const verifier = stateVerifier || cookieVerifier;
+  res.clearCookie("supabase_pkce_verifier", { ...SESSION_COOKIE_OPTIONS, httpOnly: true });
   res.clearCookie("supabase_pkce_verifier", { path: "/" });
   const callbackUrl = callbackUrlFromRequest(req);
   try {
@@ -44336,11 +44369,11 @@ router6.post("/auth/exchange", async (req, res) => {
     );
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.access_token) {
-      res.status(response.status).json({
-        error: String(
-          data.msg ?? data.error_description ?? data.message ?? "\u062A\u0639\u0630\u0631 \u062A\u0623\u0643\u064A\u062F \u0627\u0644\u062C\u0644\u0633\u0629 \u0639\u0628\u0631 Google. \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629."
-        )
-      });
+      const raw = String(
+        data.msg ?? data.error_description ?? data.message ?? "\u062A\u0639\u0630\u0631 \u062A\u0623\u0643\u064A\u062F \u0627\u0644\u062C\u0644\u0633\u0629 \u0639\u0628\u0631 Google. \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629."
+      );
+      const message = /code verifier|auth code|flow state|pkce|invalid request/i.test(raw) ? "\u0627\u0646\u062A\u0647\u062A \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u062F\u062E\u0648\u0644 \u0639\u0628\u0631 Google. \u0627\u0636\u063A\u0637 \u0632\u0631 Google \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." : raw;
+      fail(response.status === 200 ? 400 : response.status, message);
       return;
     }
     setSessionCookies(res, data);
@@ -44350,22 +44383,20 @@ router6.post("/auth/exchange", async (req, res) => {
     await syncGoogleAvatar(userId, meta);
     const isAdminEmail2 = await promoteToAdmin(userId, userEmail, meta);
     const profile = userId ? await fetchProfileById(userId) : null;
-    if (userId) {
-      res.json({
-        authenticated: true,
-        needsSetup: isAdminEmail2 ? false : profileNeedsSetup(profile),
-        user: authUser(data)
-      });
-    } else {
-      res.json({
-        authenticated: true,
-        needsSetup: true,
-        user: authUser(data)
-      });
+    const needsSetup = isAdminEmail2 ? false : profileNeedsSetup(profile);
+    const target = isAdminEmail2 ? "/teacher" : needsSetup ? "/auth/complete" : "/student";
+    if (isFormPost) {
+      res.redirect(303, target);
+      return;
     }
+    res.json({
+      authenticated: true,
+      needsSetup,
+      user: authUser(data)
+    });
   } catch (err) {
     logger.error({ err }, "Google OAuth exchange failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u0623\u0643\u064A\u062F \u0627\u0644\u062C\u0644\u0633\u0629 \u0639\u0628\u0631 Google. \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
+    fail(500, "\u062A\u0639\u0630\u0631 \u062A\u0623\u0643\u064A\u062F \u0627\u0644\u062C\u0644\u0633\u0629 \u0639\u0628\u0631 Google. \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.");
   }
 });
 router6.get("/auth/me", async (req, res) => {
@@ -44386,8 +44417,7 @@ router6.get("/auth/me", async (req, res) => {
     }
   }
   if (!user) {
-    res.clearCookie("supabase_access_token", { path: "/" });
-    res.clearCookie("supabase_refresh_token", { path: "/" });
+    clearSessionCookies(res);
     res.json({ authenticated: false });
     return;
   }
@@ -44540,9 +44570,8 @@ router6.post("/auth/change-password", async (req, res) => {
   res.json({ ok: true, message: "\u062A\u0645 \u062A\u062D\u062F\u064A\u062B \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 \u0628\u0646\u062C\u0627\u062D." });
 });
 router6.post("/auth/logout", (_req, res) => {
-  res.clearCookie("supabase_access_token", { path: "/" });
-  res.clearCookie("supabase_refresh_token", { path: "/" });
-  res.clearCookie("supabase_pkce_verifier", { path: "/" });
+  clearSessionCookies(res);
+  res.setHeader("Cache-Control", "no-store");
   res.json(LogoutAccountResponse.parse({ message: "\u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062E\u0631\u0648\u062C." }));
 });
 var auth_default = router6;
@@ -44555,7 +44584,7 @@ init_auth();
 // src/lib/cloudinary.ts
 init_env();
 init_logger();
-import { createHash as createHash2 } from "node:crypto";
+import { createHash } from "node:crypto";
 function parseCloudinaryUrl(raw) {
   const text = String(raw || "").trim();
   const m = text.match(/^cloudinary:\/\/([^:]+):([^@]+)@([^/]+)\/?$/);
@@ -44638,7 +44667,7 @@ function signCloudinaryParams(acc, params) {
   const all = { ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) };
   all.timestamp = String(timestamp);
   const body = Object.keys(all).sort().map((k) => `${k}=${all[k]}`).join("&");
-  const signature = createHash2("sha1").update(body + acc.apiSecret).digest("hex");
+  const signature = createHash("sha1").update(body + acc.apiSecret).digest("hex");
   return { signature, timestamp };
 }
 var CLOUDINARY_VIDEO_FOLDER = "ard-al-lughah/videos";

@@ -1688,7 +1688,9 @@ export function StudentPortalShell({
                 onClick={() => {
                   setLogoutModal(false);
                   logout.mutate(undefined, {
-                    onSuccess: () => setLocation('/login'),
+                    // إعادة تحميل كاملة: لا تبقى بيانات الحساب السابق في الصفحة
+                    onSuccess: () => window.location.replace('/login'),
+                    onError: () => window.location.replace('/login'),
                   });
                 }}
               >

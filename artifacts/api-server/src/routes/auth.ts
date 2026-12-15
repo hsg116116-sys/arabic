@@ -1,5 +1,4 @@
 import { Router, type IRouter } from "express";
-import { createHash, randomBytes } from "node:crypto";
 import {
   LoginAccountBody,
   LoginAccountResponse,
@@ -111,18 +110,6 @@ async function syncGoogleAvatar(userId: string, metadata: Record<string, unknown
 // Google OAuth (PKCE) - التدفق الآمن لتسجيل الدخول عبر حساب Google
 // ============================================================================
 
-function base64url(input: Buffer): string {
-  return input.toString("base64url");
-}
-
-function generateCodeVerifier(): string {
-  return base64url(randomBytes(48));
-}
-
-function generateCodeChallenge(verifier: string): string {
-  return base64url(createHash("sha256").update(verifier).digest());
-}
-
 function callbackUrlFromRequest(req: { headers: Record<string, unknown> }): string {
   const headers = req.headers as Record<string, string | undefined>;
   // الأولوية لأصل الواجهة الأمامية (Origin/Referer) لأن وسيط Vite يغيّر Host
@@ -156,6 +143,22 @@ async function fetchProfileById(userId: string): Promise<any | null> {
     `profiles?select=*&id=eq.${userId}&limit=1`,
   );
   return data?.[0] || null;
+}
+
+const SESSION_COOKIE_OPTIONS = {
+  sameSite: "lax" as const,
+  secure: process.env.NODE_ENV === "production",
+  path: "/",
+};
+
+/** محو كل كوكيز الجلسة — نفس خصائص الإنشاء حتى يُحذف الكوكي من كل المتصفحات */
+function clearSessionCookies(
+  res: Parameters<Parameters<IRouter["post"]>[1]>[1],
+) {
+  for (const name of ["supabase_access_token", "supabase_refresh_token", "supabase_pkce_verifier"]) {
+    res.clearCookie(name, { ...SESSION_COOKIE_OPTIONS, httpOnly: true });
+    res.clearCookie(name, { path: "/" });
+  }
 }
 
 function setSessionCookies(
@@ -493,24 +496,14 @@ router.post("/auth/forgot-password", rateLimitAuth, async (req, res): Promise<vo
 
 router.get("/auth/google", (req, res) => {
   try {
-    const verifier = generateCodeVerifier();
-    const challenge = generateCodeChallenge(verifier);
     const callbackUrl = callbackUrlFromRequest(req);
 
-    res.cookie("supabase_pkce_verifier", verifier, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      maxAge: 10 * 60 * 1000,
-    });
-
+    // بلا PKCE: الجوال (ومتصفحات التطبيقات) تُفقد الكوكي فيصل الكود بلا
+    // مُتحقِّق فيظهر «invalid request: both auth code and code verifier should
+    // be non-empty». التوكنات تعود في الرابط ثم يفتحها الخادم في /auth/session.
     const params = new URLSearchParams({
       provider: "google",
       redirect_to: callbackUrl,
-      flow_type: "pkce",
-      code_challenge: challenge,
-      code_challenge_method: "s256",
       access_type: "offline",
     });
     const url = `${SUPABASE_URL.replace(/\/+$/, "")}/auth/v1/authorize?${params.toString()}`;
@@ -522,18 +515,73 @@ router.get("/auth/google", (req, res) => {
   }
 });
 
-/** استبدال رمز التأكيد (auth code) بجلسة فعلية بعد عودة المستخدم من Google */
-router.post("/auth/exchange", async (req, res): Promise<void> => {
-  const code = typeof req.body?.code === "string" ? req.body.code : "";
-  if (!code) {
-    res.status(400).json({ error: "رمز التأكيد مفقود. أعد المحاولة." });
+/** فتح الجلسة بعد عودة Google (تدفّق implicit): التوكنات تصل من الرابط */
+router.post("/auth/session", async (req, res): Promise<void> => {
+  const accessToken = typeof req.body?.accessToken === "string" ? req.body.accessToken : "";
+  const refreshToken = typeof req.body?.refreshToken === "string" ? req.body.refreshToken : "";
+  if (!accessToken) {
+    res.status(400).json({ error: "رمز الدخول مفقود. أعد المحاولة." });
     return;
   }
 
-  const verifier =
+  const user = await getSupabaseUser(accessToken);
+  if (!user?.id) {
+    res.status(401).json({ error: "انتهت صلاحية الدخول عبر Google. اضغط زر Google مرة أخرى." });
+    return;
+  }
+
+  setSessionCookies(res, { access_token: accessToken, refresh_token: refreshToken });
+
+  const userId = String(user.id ?? "");
+  const userEmail = String(user.email ?? "").trim().toLowerCase();
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  await syncGoogleAvatar(userId, meta);
+  // بريد الإدارة يدخل معلماً، والحساب الموجود يدخل مساحته بلا خطوة زائدة
+  const isAdmin = await promoteToAdmin(userId, userEmail, meta);
+  const profile = await fetchProfileById(userId);
+
+  res.json({
+    authenticated: true,
+    needsSetup: isAdmin ? false : profileNeedsSetup(profile),
+    role: isAdmin ? "admin" : String(profile?.role || "student"),
+    user: {
+      id: userId,
+      email: String(user.email ?? ""),
+      fullName: String(meta.full_name ?? meta.name ?? profile?.full_name ?? ""),
+      avatarUrl: String(meta.avatar_url ?? meta.picture ?? profile?.avatar_url ?? ""),
+    },
+  });
+});
+
+/** استبدال رمز التأكيد (auth code) بجلسة فعلية بعد عودة المستخدم من Google */
+router.post("/auth/exchange", async (req, res): Promise<void> => {
+  // الصفحة ترسل النموذج مباشرة (بلا شاشة وسطية): نجيب بإعادة توجيه 303 إلى
+  // مساحة المستخدم. أي طلب JSON آخر (توافق قديم) يأخذ الرد المعتاد.
+  const isFormPost = /application\/x-www-form-urlencoded/i.test(
+    String(req.headers["content-type"] || ""),
+  );
+  const fail = (status: number, message: string): void => {
+    if (isFormPost) {
+      res.redirect(303, `/login?google_error=${encodeURIComponent(message)}`);
+      return;
+    }
+    res.status(status).json({ error: message });
+  };
+
+  const code = typeof req.body?.code === "string" ? req.body.code : "";
+  if (!code) {
+    fail(400, "رمز التأكيد مفقود. أعد المحاولة.");
+    return;
+  }
+
+  // المُتحقِّق يصل مع الرابط (state) — والكوكي احتياط ثانٍ
+  const stateVerifier = typeof req.body?.state === "string" ? req.body.state.trim() : "";
+  const cookieVerifier =
     typeof req.cookies?.supabase_pkce_verifier === "string"
       ? req.cookies.supabase_pkce_verifier
       : "";
+  const verifier = stateVerifier || cookieVerifier;
+  res.clearCookie("supabase_pkce_verifier", { ...SESSION_COOKIE_OPTIONS, httpOnly: true });
   res.clearCookie("supabase_pkce_verifier", { path: "/" });
 
   const callbackUrl = callbackUrlFromRequest(req);
@@ -560,11 +608,14 @@ router.post("/auth/exchange", async (req, res): Promise<void> => {
     const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
 
     if (!response.ok || !data.access_token) {
-      res.status(response.status).json({
-        error: String(
-          data.msg ?? data.error_description ?? data.message ?? "تعذر تأكيد الجلسة عبر Google. أعد المحاولة.",
-        ),
-      });
+      const raw = String(
+        data.msg ?? data.error_description ?? data.message ?? "تعذر تأكيد الجلسة عبر Google. أعد المحاولة.",
+      );
+      // لا نعرض نص Supabase الإنجليزي للطالب
+      const message = /code verifier|auth code|flow state|pkce|invalid request/i.test(raw)
+        ? "انتهت صلاحية الدخول عبر Google. اضغط زر Google مرة أخرى."
+        : raw;
+      fail(response.status === 200 ? 400 : response.status, message);
       return;
     }
 
@@ -578,22 +629,23 @@ router.post("/auth/exchange", async (req, res): Promise<void> => {
     const isAdminEmail = await promoteToAdmin(userId, userEmail, meta);
     const profile = userId ? await fetchProfileById(userId) : null;
 
-    if (userId) {
-      res.json({
-        authenticated: true,
-        needsSetup: isAdminEmail ? false : profileNeedsSetup(profile),
-        user: authUser(data),
-      });
-    } else {
-      res.json({
-        authenticated: true,
-        needsSetup: true,
-        user: authUser(data),
-      });
+    // الحساب الموجود يدخل مساحته فوراً، والجديد يكمل بياناته، والأدمن لبوابته
+    const needsSetup = isAdminEmail ? false : profileNeedsSetup(profile);
+    const target = isAdminEmail ? "/teacher" : needsSetup ? "/auth/complete" : "/student";
+
+    if (isFormPost) {
+      res.redirect(303, target);
+      return;
     }
+
+    res.json({
+      authenticated: true,
+      needsSetup,
+      user: authUser(data),
+    });
   } catch (err) {
     logger.error({ err }, "Google OAuth exchange failed");
-    res.status(500).json({ error: "تعذر تأكيد الجلسة عبر Google. حاول مرة أخرى." });
+    fail(500, "تعذر تأكيد الجلسة عبر Google. حاول مرة أخرى.");
   }
 });
 
@@ -618,8 +670,7 @@ router.get("/auth/me", async (req, res) => {
     }
   }
   if (!user) {
-    res.clearCookie("supabase_access_token", { path: "/" });
-    res.clearCookie("supabase_refresh_token", { path: "/" });
+    clearSessionCookies(res);
     res.json({ authenticated: false });
     return;
   }
@@ -792,9 +843,9 @@ router.post("/auth/change-password", async (req, res): Promise<void> => {
 });
 
 router.post("/auth/logout", (_req, res) => {
-  res.clearCookie("supabase_access_token", { path: "/" });
-  res.clearCookie("supabase_refresh_token", { path: "/" });
-  res.clearCookie("supabase_pkce_verifier", { path: "/" });
+  clearSessionCookies(res);
+  // لا تُخزَّن حالة الجلسة في أي وسيط بين المتصفح والخادم بعد الخروج
+  res.setHeader("Cache-Control", "no-store");
   res.json(LogoutAccountResponse.parse({ message: "تم تسجيل الخروج." }));
 });
 

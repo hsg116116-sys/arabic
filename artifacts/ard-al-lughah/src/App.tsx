@@ -1902,38 +1902,26 @@ function Home({ initialView = 'gate' }: { initialView?: 'gate' | 'login' | 'regi
 }
 
 function AuthLayout({ children, title, eyebrow }: { children: ReactNode; title: string; eyebrow: string }) {
+  const id = usePlatformIdentity();
   return (
-    <div className="grid min-h-[100dvh] bg-background lg:grid-cols-[.9fr_1.1fr]">
-      <div className="hidden flex-col justify-between bg-primary p-12 text-primary-foreground lg:flex">
-        <Logo />
-        <div>
-          <p className="mb-4 text-sm font-semibold text-primary-foreground/70">{eyebrow}</p>
-          <h1 className="max-w-md font-display text-6xl font-bold leading-tight">
-            العربية
-            <br />
-            تسكنك فصاحةً وبياناً.
-          </h1>
-          <p className="mt-6 max-w-sm leading-8 text-primary-foreground/70 text-base">
-            مساحتك المعتمدة لدراسة المنهاج الفلسطيني للغة العربية والقرآن الكريم مع الأستاذ أحمد يحيى الأسطل.
-          </p>
-        </div>
-        <p className="text-xs text-primary-foreground/50">أرض اللغة · التعليم الرقمي الرصين من فلسطين</p>
-      </div>
-      <div className="flex flex-col px-6 py-8 sm:px-12 lg:px-20 lg:py-12">
-        <div className="flex items-center justify-between">
-          <div className="lg:hidden">
-            <Logo compact />
-          </div>
-          <Link href="/" className="mr-auto inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-primary" data-testid="link-auth-home">
-            <ArrowLeft size={16} /> العودة للرئيسية
-          </Link>
-        </div>
-        <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-10">
-          <p className="text-sm font-semibold text-accent-foreground">{eyebrow}</p>
-          <h1 className="mt-2 font-display text-4xl font-bold text-primary">{title}</h1>
+    <div className="auth-new" dir="rtl">
+      <div className="auth-new__glow" aria-hidden="true" />
+      <header className="auth-new__top">
+        <Link href="/" className="auth-new__brand" data-testid="link-auth-brand">
+          <img src={platformLogoUrl} alt={`شعار ${id.platformName}`} />
+          <span>{id.platformName}</span>
+        </Link>
+        <Link href="/" className="auth-new__back" data-testid="link-auth-home">
+          <ArrowLeft size={16} /> العودة للرئيسية
+        </Link>
+      </header>
+      <main className="auth-new__main">
+        <section className="auth-new__card">
+          <span className="auth-new__tag">{eyebrow}</span>
+          <h1 className="auth-new__title">{title}</h1>
           {children}
-        </div>
-      </div>
+        </section>
+      </main>
     </div>
   );
 }
@@ -1952,8 +1940,8 @@ function LegacyVerifyRedirect() {
   useEffect(() => { setLocation('/register', { replace: true }); }, [setLocation]);
   return (
     <AuthLayout title="جارٍ تحويلك" eyebrow="تسجيل حساب جديد">
-      <div className="mt-8 flex items-center gap-3 rounded-2xl bg-secondary p-5 text-sm leading-7 text-muted-foreground">
-        <RefreshCw className="h-5 w-5 shrink-0 animate-spin text-primary" /> التسجيل مباشر الآن — بلا كود تأكيد.
+      <div className="auth-new__note mt-8">
+        <span className="auth-new__spinner" aria-hidden="true" /> التسجيل مباشر الآن — بلا كود تأكيد.
       </div>
     </AuthLayout>
   );
@@ -1992,51 +1980,47 @@ function SelectField({ name, label, options, testId, optional = false }: { name:
 }
 
 function AuthCallback() {
-  const [, setLocation] = useLocation();
-  const [status, setStatus] = useState('جارٍ تأكيد حسابك عبر Google...');
-  const [failed, setFailed] = useState(false);
+  // دخول مباشر بلا شاشة وسطية: نقرأ التوكنات من الرابط (أو الكود القديم)،
+  // نفتح الجلسة على الخادم، وندخل الحساب فوراً.
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const params = new URLSearchParams(window.location.search);
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const accessToken = hash.get('access_token') || '';
+  const refreshToken = hash.get('refresh_token') || '';
+  const code = params.get('code') || '';
+
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const params = new URLSearchParams(window.location.search);
-      const code = params.get('code');
-      const error = params.get('error');
-      if (!code || error) {
-        if (!cancelled) {
-          setFailed(true);
-          setStatus(error === 'access_denied' ? 'ألغيت تسجيل الدخول عبر Google. يمكنك المتابعة بالبريد وكلمة المرور.' : 'تعذر إتمام تسجيل الدخول عبر Google.');
-        }
-        window.setTimeout(() => { if (!cancelled) setLocation('/login'); }, 2500);
-        return;
-      }
-      try {
-        const result = await jsonFetch('/api/auth/exchange', { method: 'POST', body: { code } });
-        if (cancelled) return;
-        setStatus(result.needsSetup ? 'تم التحقق من حسابك بنجاح. أكمل بياناتك لتندفع إلى مساحة التعلم!' : 'تم التحقق من حسابك بنجاح.');
-        window.setTimeout(() => {
-          if (cancelled) return;
+    if (accessToken) {
+      try { window.history.replaceState(null, '', '/auth/callback'); } catch { /* تجاهل */ }
+      jsonFetch('/api/auth/session', {
+        method: 'POST',
+        body: { accessToken, refreshToken },
+      })
+        .then((result) => {
           resetAuthGate();
-          if (result.needsSetup) { setLocation('/auth/complete'); return; }
-          // التوجيه حسب الدور من السيرفر: الأدمن → /teacher مباشرة، والطالب → رابطه المحفوظ أو صفحته
-          redirectAfterAuth(setLocation);
-        }, 800);
-      } catch (err: any) {
-        if (!cancelled) {
-          setFailed(true);
-          setStatus(err?.message || 'تعذر تأكيد الجلسة عبر Google. أعد المحاولة.');
-          window.setTimeout(() => { if (!cancelled) setLocation('/login'); }, 2500);
-        }
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [setLocation]);
+          // الحساب الموجود يدخل مساحته علطول، والجديد يكمل بياناته فقط
+          window.location.replace(result?.needsSetup ? '/auth/complete' : '/student');
+        })
+        .catch(() => window.location.replace('/login?google_error=1'));
+      return;
+    }
+    if (code) {
+      formRef.current?.submit();
+      return;
+    }
+    window.location.replace('/login');
+  }, [accessToken, code]);
+
   return (
-    <AuthLayout title="نجهّز مساحتك" eyebrow="تسجيل الدخول">
-      <div className="mt-8 flex items-center gap-3 rounded-2xl bg-secondary p-5 text-sm leading-7 text-muted-foreground">
-        {!failed && <RefreshCw className="h-5 w-5 shrink-0 animate-spin text-primary" />}
-        <span>{status}</span>
+    <div className="auth-new auth-new--flash" dir="rtl">
+      <div className="auth-new__flash">
+        <img src={platformLogoUrl} alt="أرض اللغة" />
+        <span className="auth-new__spinner" aria-hidden="true" />
       </div>
-    </AuthLayout>
+      <form ref={formRef} method="POST" action="/api/auth/exchange" hidden>
+        <input type="hidden" name="code" value={code} />
+      </form>
+    </div>
   );
 }
 
@@ -2091,8 +2075,8 @@ function CompleteProfilePage() {
   if (loading) {
     return (
       <AuthLayout title="فقط خطوة أخيرة" eyebrow="إكمال الحساب">
-        <div className="mt-8 flex items-center gap-3 rounded-2xl bg-secondary p-5 text-sm leading-7 text-muted-foreground">
-          <RefreshCw className="h-5 w-5 shrink-0 animate-spin text-primary" /> نتحقق من بيانات حسابك...
+        <div className="auth-new__note mt-8">
+          <span className="auth-new__spinner" aria-hidden="true" /> نتحقق من بيانات حسابك...
         </div>
       </AuthLayout>
     );
@@ -2112,7 +2096,7 @@ function CompleteProfilePage() {
           <LiveSelectField name="school" label="المدرسة" kind="school" testId="select-complete-school" />
           <Field name="phone" label="رقم الهاتف (اختياري)" placeholder="059xxxxxxx" testId="input-complete-phone" />
         </div>
-        {message && <p className="rounded-xl bg-accent/20 px-4 py-3 text-sm leading-6 text-accent-foreground font-semibold">{message}</p>}
+        {message && <p className="auth-new__note auth-new__note--warn">{message}</p>}
         <Button type="submit" disabled={saving} className="mt-2 w-full py-3.5" data-testid="button-complete-profile">
           {saving ? 'جارٍ حفظ بياناتك...' : 'دخول إلى مساحتي'} <ArrowLeft size={17} />
         </Button>
@@ -2124,7 +2108,14 @@ function CompleteProfilePage() {
 // ذاكرة بوابة الدخول: تحقق واحد صالح لـ 5 دقائق بدل شاشة "نتحقق..." مع كل صفحة
 let authGateCache: { mode: string; at: number } | null = null;
 const AUTH_GATE_TTL = 5 * 60 * 1000;
-export function resetAuthGate() { authGateCache = null; staffIdentityCache = null; }
+export function resetAuthGate() {
+  authGateCache = null;
+  staffIdentityCache = null;
+  authMeInFlight = null;
+  // لا يبقى في الذاكرة شيء من المستخدم السابق: وإلا دخل الحساب الثاني على بيانات الأول
+  try { notifCache = null; } catch { /* تعريف متأخر في الملف */ }
+  try { queryClient.clear(); } catch { /* تجاهل */ }
+}
 
 // حلقة تجديد الجلسة: تنعش التوكن كل 45 دقيقة طالما الموقع مفتوح (جلسة تدوم 30 يوماً)
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
@@ -2450,12 +2441,9 @@ function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: Reac
   const staffCaption = roMode ? 'رقابة واطّلاع فقط' : 'إدارة ومتابعة المنصة';
   const signOut = () => {
     logout.mutate(undefined, {
-      onSuccess: () => {
-        resetAuthGate();
-        queryClient.clear();
-        setLocation('/login');
-      },
-      onError: () => { resetAuthGate(); setLocation('/login'); },
+      // إعادة تحميل كاملة بعد الخروج: تنمحي كل ذاكرة الحساب السابق من الصفحة
+      onSuccess: () => { resetAuthGate(); window.location.replace('/login'); },
+      onError: () => { resetAuthGate(); window.location.replace('/login'); },
     });
   };
 
