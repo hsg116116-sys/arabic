@@ -10,6 +10,11 @@ import {
 } from "@workspace/api-zod";
 import { logger } from "../lib/logger";
 import { getSupabaseUser, supabaseQuery } from "../lib/supabase";
+import {
+  createAuthUser,
+  findAuthUserByEmail,
+  updateAuthUser,
+} from "../lib/supabase-auth";
 import { checkEmailAllowed, checkFullNameAllowed } from "../lib/email-policy";
 import { getAdminEmails, getOwnerEmail } from "./platform";
 
@@ -133,6 +138,12 @@ function callbackUrlFromRequest(req: { headers: Record<string, unknown> }): stri
     } catch {
       origin = null;
     }
+  } else if (headers["x-forwarded-host"] || headers.host) {
+    const rawHost = String(headers["x-forwarded-host"] || headers.host).split(",")[0].trim();
+    const rawProto = String(headers["x-forwarded-proto"] || (process.env.NODE_ENV === "production" ? "https" : "http"))
+      .split(",")[0]
+      .trim();
+    if (rawHost) origin = `${rawProto}://${rawHost}`;
   }
   if (origin === CALLBACK_ORIGIN || origin === "https://dalilek.online") {
     // الجذر فقط مسموح في النطاق المخصص؛ الواجهة تكمّل إلى /auth/callback
@@ -262,6 +273,25 @@ async function emailAlreadyRegistered(email: string): Promise<boolean> {
   }
 }
 
+/** جلب ملف الطالب الموجود بنفس البريد (قد يكون أضافه المعلم يدوياً) */
+async function findProfileByEmail(email: string): Promise<{ id: string; email?: string; role?: string } | null> {
+  try {
+    const clean = String(email || "").trim().toLowerCase();
+    if (!clean) return null;
+    const { data } = await supabaseQuery<any[]>(
+      `profiles?select=id,email,role&email=eq.${encodeURIComponent(clean)}&limit=1`,
+    );
+    if (data?.[0]) return data[0];
+    const escaped = clean.replace(/[\\%_]/g, (m) => `\\${m}`);
+    const ci = await supabaseQuery<any[]>(
+      `profiles?select=id,email,role&email=ilike.${encodeURIComponent(escaped)}&limit=1`,
+    );
+    return ci.data?.[0] || null;
+  } catch {
+    return null;
+  }
+}
+
 /* ملاحظة: لا دخول تلقائي للتأسيس عند التسجيل — عمداً.
  *  القاعدة التي طلبها الأستاذ: «لا أحد يرى القسم أصلاً حتى أضع له مستوى».
  *  فالطالب الجديد يرى رسالة «لم يُفتح لك التأسيس بعد» حتى يضيفه الأستاذ
@@ -379,7 +409,94 @@ router.post("/auth/register", rateLimitAuth, async (req, res): Promise<void> => 
   // نستعمل البريد المُطبَّع نفسه في الحساب والملف حتى لا يختلفا
   const email = emailCheck.email;
 
-  // إيميل واحد = حساب واحد. نمنع قبل إنشاء الحساب حتى لا يضيع وقت الطالب.
+  // إيميل واحد = حساب واحد. لكن إن كان الملف أضافه المعلم مسبقاً بلا حساب دخول
+  // (أو حساب بانتظار التفعيل) نكمّل التفعيل ونربط بنفس المعرّف بدل رفض التسجيل.
+  const existingProfile = await findProfileByEmail(email);
+  if (existingProfile) {
+    if (existingProfile.role === "admin" || existingProfile.role === "observer") {
+      res.status(409).json({
+        error: "هذا البريد مسجّل عندنا مسبقاً — لا يمكن إنشاء حساب ثانٍ لنفس الإيميل.",
+        hasAccount: true,
+      });
+      return;
+    }
+    const existingAuth = await findAuthUserByEmail(email);
+    const linkPayload = {
+      full_name: fullName,
+      role: "student",
+      student_number: parsed.data.studentNumber || "",
+      school: parsed.data.school || "مدرسة وايلد",
+      branch: parsed.data.branch || "المسار الأكاديمي",
+      grade: parsed.data.grade || "الصف العاشر",
+      section: parsed.data.section || "أ",
+      gender: parsed.data.gender || "طالب",
+      phone: parsed.data.phone || "",
+      status: "نشط",
+    };
+    let linkedAuthId = existingProfile.id;
+    if (existingAuth) {
+      const meta = (existingAuth.user_metadata ?? {}) as Record<string, unknown>;
+      if (!meta.pending_activation) {
+        res.status(409).json({
+          error: "هذا البريد مسجّل عندنا مسبقاً — لا يمكن إنشاء حساب ثانٍ لنفس الإيميل.",
+          hasAccount: true,
+        });
+        return;
+      }
+      linkedAuthId = existingAuth.id;
+      const upd = await updateAuthUser(existingAuth.id, {
+        password: parsed.data.password,
+        email_confirm: true,
+        user_metadata: { ...meta, full_name: fullName, pending_activation: false },
+      });
+      if (!upd.ok) {
+        res.status(400).json({ error: "تعذر تفعيل الحساب. حاول مرة أخرى." });
+        return;
+      }
+    } else {
+      const created = await createAuthUser({
+        id: existingProfile.id,
+        email,
+        password: parsed.data.password,
+        metadata: { full_name: fullName },
+      });
+      if (!created.ok) {
+        const already = /already|exists|registered/i.test(created.error);
+        res.status(already ? 409 : 400).json({
+          error: already
+            ? "هذا البريد مسجّل عندنا مسبقاً — لا يمكن إنشاء حساب ثانٍ لنفس الإيميل."
+            : "تعذر إنشاء الحساب. حاول مرة أخرى.",
+          ...(already ? { hasAccount: true } : {}),
+        });
+        return;
+      }
+    }
+    // تحديث الملف الموجود ببيانات التسجيل (نفس المعرّف)
+    const { error: linkError } = await supabaseQuery(
+      `profiles?id=eq.${encodeURIComponent(existingProfile.id)}`,
+      { method: "PATCH", body: linkPayload },
+    );
+    if (linkError) {
+      logger.error({ linkError }, "Failed to update existing profile after signup");
+    }
+    const { response: tokRes, data: tokData } = await supabaseRequest(
+      "token?grant_type=password",
+      { email, password: parsed.data.password },
+    );
+    let session: Record<string, unknown> = tokRes.ok ? tokData : {};
+    if (!session.access_token) {
+      const forced = await confirmEmailAndOpenSession(email, parsed.data.password, linkedAuthId);
+      if (forced) session = forced;
+    }
+    setSessionCookies(res, session);
+    res.json(
+      RegisterAccountResponse.parse({
+        message: "تم إنشاء حسابك بنجاح.",
+        user: authUser(session),
+      }),
+    );
+    return;
+  }
   if (await emailAlreadyRegistered(email)) {
     res.status(409).json({
       error: "هذا البريد مسجّل عندنا مسبقاً — لا يمكن إنشاء حساب ثانٍ لنفس الإيميل.",
@@ -480,7 +597,7 @@ router.post("/auth/login", rateLimitAuth, async (req, res): Promise<void> => {
   );
   if (!response.ok) {
     const rawErr = String(data.error_description ?? data.msg ?? data.message ?? "").toLowerCase();
-    const message =
+    let message =
       /invalid login credentials|invalid credentials|invalid_grant/.test(rawErr)
         ? "البريد الإلكتروني أو كلمة المرور غير صحيحة."
         : /email not confirmed/.test(rawErr)
@@ -488,6 +605,20 @@ router.post("/auth/login", rateLimitAuth, async (req, res): Promise<void> => {
           : /rate limit|too many/.test(rawErr)
             ? "محاولات كثيرة. انتظر قليلاً ثم حاول مرة أخرى."
             : "تعذر تسجيل الدخول. راجع البيانات وحاول مرة أخرى.";
+    if (/invalid login credentials|invalid credentials|invalid_grant/.test(rawErr)) {
+      try {
+        const existingAuth = await findAuthUserByEmail(String(parsed.data.email || "").trim().toLowerCase());
+        if (existingAuth) {
+          const meta = (existingAuth.user_metadata ?? {}) as Record<string, unknown>;
+          const providers = (existingAuth.app_metadata?.providers ?? []) as string[];
+          if (meta.pending_activation) {
+            message = "حسابك لم يُفعَّل بعد — اضغط «إنشاء حساب» وسجّل بنفس البريد لتعيين كلمة السر.";
+          } else if (providers.length && !providers.includes("email")) {
+            message = "هذا الحساب أُنشئ عبر Google — اضغط زر «تسجيل الدخول بجوجل». وإن وضع لك المعلم كلمة سر فاكتبها بدقة.";
+          }
+        }
+      } catch { /* تجاهل */ }
+    }
     res.status(response.status === 400 ? 401 : response.status).json({ error: message });
     return;
   }
@@ -604,13 +735,14 @@ router.post("/auth/session", async (req, res): Promise<void> => {
     // بريد الإدارة يدخل معلماً، والحساب الموجود يدخل مساحته بلا خطوة زائدة
     const isAdmin = await promoteToAdmin(userId, userEmail, meta);
     const profile = await fetchProfileById(userId);
-    const needsSetup = isAdmin ? false : profileNeedsSetup(profile);
     const role = isAdmin ? "admin" : String(profile?.role || "student");
+    const isStaff = isAdmin || role === "admin" || role === "observer";
+    const needsSetup = isStaff ? false : profileNeedsSetup(profile);
 
     // نموذج المتصفح: نعيد التوجيه مباشرة إلى المساحة المناسبة (بدون أي fetch في الواجهة)
     if (isFormPost) {
-      let target = isAdmin ? "/teacher" : needsSetup ? "/auth/complete" : "/student";
-      if (!isAdmin && !needsSetup) {
+      let target = isStaff ? "/teacher" : needsSetup ? "/auth/complete" : "/student";
+      if (!isStaff && !needsSetup) {
         const rawNext = pickField("next");
         // روابط العودة الداخلية فقط (صفحات الطالب) — لا روابط خارجية
         if (/^\/(student)(\/|$|\?)/.test(rawNext) && !rawNext.startsWith("//") && !rawNext.includes("\\")) {
@@ -710,10 +842,12 @@ router.post("/auth/exchange", async (req, res): Promise<void> => {
     // بريد الإدارة يدخل معلماً — هنا عبر Google (نفس دالة الدخول بالبريد)
     const isAdminEmail = await promoteToAdmin(userId, userEmail, meta);
     const profile = userId ? await fetchProfileById(userId) : null;
+    const role = isAdminEmail ? "admin" : String(profile?.role || "student");
+    const isStaff = isAdminEmail || role === "admin" || role === "observer";
 
     // الحساب الموجود يدخل مساحته فوراً، والجديد يكمل بياناته، والأدمن لبوابته
-    const needsSetup = isAdminEmail ? false : profileNeedsSetup(profile);
-    const target = isAdminEmail ? "/teacher" : needsSetup ? "/auth/complete" : "/student";
+    const needsSetup = isStaff ? false : profileNeedsSetup(profile);
+    const target = isStaff ? "/teacher" : needsSetup ? "/auth/complete" : "/student";
 
     if (isFormPost) {
       res.redirect(303, target);
@@ -770,44 +904,60 @@ router.get("/auth/me", async (req, res) => {
     isOwner = !!owner && owner === String(user.email ?? "").trim().toLowerCase();
   } catch { /* تجاهل */ }
 
+  const role = String(profile?.role || (metadata.role as string) || "student");
+  const isStaff = role === "admin" || role === "observer";
+
   res.json({
     authenticated: true,
-    needsSetup: profileNeedsSetup(profile),
-    role: String(profile?.role || (metadata.role as string) || "student"),
+    needsSetup: isStaff ? false : profileNeedsSetup(profile),
+    role,
     isOwner,
     user: {
       id: userId,
       email: String(user.email ?? ""),
       fullName: String(metadata.full_name ?? metadata.name ?? profile?.full_name ?? ""),
       avatarUrl: syncedPic || String(profile?.avatar_url ?? ""),
-      role: String(profile?.role || (metadata.role as string) || "student"),
+      role,
     },
   });
 });
 
 /** إكمال بيانات الحساب الإلزامية قبل دخول الطالب إلى مساحته */
 router.post("/auth/complete-profile", async (req, res): Promise<void> => {
-  const accessToken = req.cookies?.supabase_access_token;
-  const user = accessToken ? await getSupabaseUser(accessToken) : null;
+  let accessToken = (req.cookies?.supabase_access_token as string | undefined) || "";
+  let user = accessToken ? await getSupabaseUser(accessToken) : null;
+  if (!user) {
+    const refreshed = await trySilentRefresh(req, res);
+    if (refreshed) {
+      accessToken = refreshed;
+      user = await getSupabaseUser(accessToken);
+    }
+  }
   if (!user) {
     res.status(401).json({ error: "انتهت صلاحية الجلسة. سجل الدخول من جديد." });
     return;
   }
 
+  const userId = String(user.id ?? "");
+  const userEmail = String(user.email ?? "").trim().toLowerCase();
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const existingProfile = userId ? await fetchProfileById(userId) : null;
+
   const body = (req.body ?? {}) as Record<string, any>;
   const profile = {
-    id: String(user.id ?? ""),
-    email: String(user.email ?? ""),
+    id: userId,
+    email: userEmail,
     full_name: String(body.fullName ?? "").trim(),
-    role: "student",
-    student_number: String(body.studentNumber ?? ""),
+    role: String(existingProfile?.role || "student"),
+    student_number: String(body.studentNumber ?? existingProfile?.student_number ?? ""),
     school: String(body.school ?? "").trim(),
-    branch: String(body.branch ?? "المسار الأكاديمي"),
+    branch: String(body.branch ?? existingProfile?.branch ?? "المسار الأكاديمي"),
     grade: String(body.grade ?? "").trim(),
-    section: String(body.section ?? "أ"),
+    section: String(body.section ?? existingProfile?.section ?? "أ"),
     gender: String(body.gender ?? ""),
     phone: String(body.phone ?? ""),
-    status: "نشط",
+    status: String(existingProfile?.status || "نشط"),
+    ...(existingProfile ? {} : { avatar_url: String(meta.avatar_url ?? meta.picture ?? "") }),
   };
 
   if (!profile.full_name || !profile.grade || !profile.school || !profile.gender) {
@@ -822,11 +972,26 @@ router.post("/auth/complete-profile", async (req, res): Promise<void> => {
   }
   profile.full_name = nameCheck.fullName;
 
-  const { error } = await supabaseQuery("profiles", {
-    method: "POST",
-    body: [profile],
-    headers: { Prefer: "resolution=merge-duplicates" },
-  });
+  const { error } = existingProfile
+    ? await supabaseQuery(`profiles?id=eq.${encodeURIComponent(userId)}`, {
+        method: "PATCH",
+        body: {
+          email: profile.email,
+          full_name: profile.full_name,
+          student_number: profile.student_number,
+          school: profile.school,
+          branch: profile.branch,
+          grade: profile.grade,
+          section: profile.section,
+          gender: profile.gender,
+          phone: profile.phone,
+        },
+      })
+    : await supabaseQuery("profiles", {
+        method: "POST",
+        body: [profile],
+        headers: { Prefer: "resolution=merge-duplicates" },
+      });
   if (error) {
     logger.error({ error }, "Failed to upsert profile in complete-profile");
     res.status(500).json({ error: "تعذر حفظ بيانات الحساب. حاول مرة أخرى." });

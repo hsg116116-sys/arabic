@@ -42134,11 +42134,122 @@ var health_default = router;
 // src/routes/platform.ts
 var import_express4 = __toESM(require_express2(), 1);
 init_supabase();
+
+// src/lib/supabase-auth.ts
+init_logger();
+import { randomBytes } from "node:crypto";
+var SUPABASE_URL2 = (process.env.SUPABASE_URL || "https://zjxotgcsbsfwrfqtximw.supabase.co").replace(/\/+$/, "");
+function serviceRoleKey() {
+  return process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "";
+}
+function adminHeaders() {
+  const key = serviceRoleKey();
+  return {
+    "Content-Type": "application/json",
+    apikey: key,
+    // مفاتيح sb_secret_* الجديدة تُرسل في apikey فقط (ليست JWT)
+    ...key.startsWith("sb_") ? {} : { Authorization: `Bearer ${key}` }
+  };
+}
+function isRealEmail(email) {
+  const v = String(email ?? "").trim().toLowerCase();
+  return v.includes("@") && !v.endsWith("@student.local") && !v.includes(" ");
+}
+function randomPassword() {
+  return randomBytes(18).toString("base64url");
+}
+async function findAuthUserByEmail(email) {
+  const target = String(email || "").trim().toLowerCase();
+  if (!target || !target.includes("@") || !serviceRoleKey()) return null;
+  try {
+    for (let page = 1; page <= 10; page++) {
+      const res = await fetch(
+        `${SUPABASE_URL2}/auth/v1/admin/users?page=${page}&per_page=1000`,
+        { headers: adminHeaders() }
+      );
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => ({}));
+      const users = Array.isArray(data?.users) ? data.users : Array.isArray(data) ? data : [];
+      const hit = users.find(
+        (u) => String(u.email || "").trim().toLowerCase() === target
+      );
+      if (hit) return hit;
+      if (users.length < 1e3) break;
+    }
+    return null;
+  } catch (err) {
+    logger.warn({ err }, "findAuthUserByEmail failed");
+    return null;
+  }
+}
+async function updateAuthUser(id, payload) {
+  if (!id || !serviceRoleKey()) {
+    return { ok: false, status: 500, error: "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062E\u062F\u0645\u0629 \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0641\u064A \u0627\u0644\u0633\u064A\u0631\u0641\u0631." };
+  }
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL2}/auth/v1/admin/users/${encodeURIComponent(id)}`,
+      { method: "PUT", headers: adminHeaders(), body: JSON.stringify(payload) }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        error: String(
+          data.msg ?? data.message ?? data.error_description ?? data.error ?? `Auth error ${res.status}`
+        )
+      };
+    }
+    return { ok: true, status: res.status, error: "" };
+  } catch (err) {
+    logger.error({ err, id }, "updateAuthUser failed");
+    return { ok: false, status: 500, error: "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u062E\u062F\u0645\u0629 \u0627\u0644\u0645\u0635\u0627\u062F\u0642\u0629." };
+  }
+}
+async function createAuthUser(input) {
+  if (!serviceRoleKey()) {
+    return { ok: false, status: 500, error: "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062E\u062F\u0645\u0629 \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0641\u064A \u0627\u0644\u0633\u064A\u0631\u0641\u0631." };
+  }
+  try {
+    const body = {
+      email: input.email,
+      password: input.password || randomPassword(),
+      email_confirm: true,
+      user_metadata: {
+        ...input.metadata || {},
+        ...input.pendingActivation ? { pending_activation: true } : {}
+      }
+    };
+    if (input.id) body.id = input.id;
+    const res = await fetch(`${SUPABASE_URL2}/auth/v1/admin/users`, {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        error: String(
+          data.msg ?? data.message ?? data.error_description ?? data.error ?? `Auth error ${res.status}`
+        )
+      };
+    }
+    return { ok: true, status: res.status, error: "", user: data };
+  } catch (err) {
+    logger.error({ err, email: input.email }, "createAuthUser failed");
+    return { ok: false, status: 500, error: "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u062E\u062F\u0645\u0629 \u0627\u0644\u0645\u0635\u0627\u062F\u0642\u0629." };
+  }
+}
+
+// src/routes/platform.ts
 init_auth();
 init_logger();
 init_study();
 var router4 = (0, import_express4.Router)();
-var SUPABASE_URL2 = process.env.SUPABASE_URL || "https://zjxotgcsbsfwrfqtximw.supabase.co";
+var SUPABASE_URL3 = process.env.SUPABASE_URL || "https://zjxotgcsbsfwrfqtximw.supabase.co";
 function serviceKey() {
   return process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "";
 }
@@ -43268,9 +43379,20 @@ router4.post("/teacher/students", requireAdmin, async (req, res) => {
       res.status(400).json({ error: "\u0627\u0633\u0645 \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
       return;
     }
-    const newStudent = {
-      full_name: name,
-      email: email || `${Date.now()}@student.local`,
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    const realEmail = isRealEmail(cleanEmail);
+    if (realEmail) {
+      const { data: existingProf } = await supabaseQuery(
+        `profiles?select=id&email=eq.${encodeURIComponent(cleanEmail)}&limit=1`
+      );
+      if (existingProf?.[0]) {
+        res.status(409).json({ error: "\u064A\u0648\u062C\u062F \u0637\u0627\u0644\u0628 \u0645\u0633\u062C\u0651\u0644 \u0628\u0647\u0630\u0627 \u0627\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0645\u0633\u0628\u0642\u0627\u064B" });
+        return;
+      }
+    }
+    const baseStudent = {
+      full_name: String(name).trim(),
+      email: realEmail ? cleanEmail : `${Date.now()}@student.local`,
       school: school || DEFAULT_SCHOOL,
       grade: grade || "\u0627\u0644\u0635\u0641 \u0627\u0644\u0639\u0627\u0634\u0631",
       section: section || "\u0623",
@@ -43279,10 +43401,39 @@ router4.post("/teacher/students", requireAdmin, async (req, res) => {
       role: "student",
       status: "\u0646\u0634\u0637"
     };
-    await supabaseQuery("profiles", {
+    if (realEmail) {
+      let authId = (await findAuthUserByEmail(cleanEmail))?.id;
+      if (!authId) {
+        const created = await createAuthUser({
+          email: cleanEmail,
+          metadata: {
+            full_name: baseStudent.full_name,
+            school: baseStudent.school,
+            grade: baseStudent.grade,
+            section: baseStudent.section,
+            gender: baseStudent.gender,
+            phone: baseStudent.phone
+          },
+          pendingActivation: true
+        });
+        if (!created.ok) {
+          authId = (await findAuthUserByEmail(cleanEmail))?.id;
+          if (!authId) {
+            res.status(400).json({ error: created.error || "\u062A\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628 \u0627\u0644\u0637\u0627\u0644\u0628." });
+            return;
+          }
+        } else {
+          authId = created.user?.id;
+        }
+      }
+      if (authId) baseStudent.id = authId;
+    }
+    const { error } = await supabaseQuery("profiles", {
       method: "POST",
-      body: [newStudent]
+      body: [baseStudent],
+      headers: { Prefer: "resolution=merge-duplicates" }
     });
+    if (error) throw new Error(String(error));
     res.json({ success: true, message: "\u062A\u0645\u062A \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0637\u0627\u0644\u0628 \u0628\u0646\u062C\u0627\u062D!" });
   } catch (err) {
     logger.error({ err }, "Error in POST /teacher/students");
@@ -43335,7 +43486,7 @@ router4.delete("/teacher/students/:id", requireAdmin, async (req, res) => {
     const { error } = await supabaseQuery(`profiles?id=eq.${encodeURIComponent(id)}`, { method: "DELETE" });
     if (error) throw new Error(String(error));
     try {
-      const base = SUPABASE_URL2.replace(/\/+$/, "");
+      const base = SUPABASE_URL3.replace(/\/+$/, "");
       const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "";
       if (key) {
         await fetch(`${base}/auth/v1/admin/users/${encodeURIComponent(id)}`, {
@@ -43364,7 +43515,7 @@ router4.patch("/teacher/students/:id/password", requireAdmin, async (req, res) =
       res.status(404).json({ error: "\u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0627\u0644\u0642\u0627\u0639\u062F\u0629" });
       return;
     }
-    const base = SUPABASE_URL2.replace(/\/+$/, "");
+    const base = SUPABASE_URL3.replace(/\/+$/, "");
     const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "";
     if (!key) {
       res.status(500).json({ error: "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062E\u062F\u0645\u0629 \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0641\u064A \u0627\u0644\u0633\u064A\u0631\u0641\u0631 (SUPABASE_SECRET_KEY) \u2014 \u0623\u0636\u0641\u0647 \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u062A\u0634\u063A\u064A\u0644" });
@@ -43402,7 +43553,7 @@ router4.get("/teacher/account", requireAdmin, async (req, res) => {
     try {
       const key = serviceKey();
       if (key) {
-        const r = await fetch(`${SUPABASE_URL2.replace(/\/+$/, "")}/auth/v1/admin/users/${encodeURIComponent(auth.userId)}`, {
+        const r = await fetch(`${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/admin/users/${encodeURIComponent(auth.userId)}`, {
           headers: { apikey: key, Authorization: `Bearer ${key}` }
         });
         if (r.ok) {
@@ -43433,7 +43584,7 @@ router4.patch("/teacher/account/password", requireAdmin, async (req, res) => {
       return;
     }
     const anon = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SECRET_KEY || "";
-    const verify = await fetch(`${SUPABASE_URL2.replace(/\/+$/, "")}/auth/v1/token?grant_type=password`, {
+    const verify = await fetch(`${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/token?grant_type=password`, {
       method: "POST",
       headers: { "Content-Type": "application/json", apikey: anon, Authorization: `Bearer ${anon}` },
       body: JSON.stringify({ email: auth.email, password: currentPassword })
@@ -43447,7 +43598,7 @@ router4.patch("/teacher/account/password", requireAdmin, async (req, res) => {
       res.status(500).json({ error: "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062E\u062F\u0645\u0629 \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0641\u064A \u0627\u0644\u0633\u064A\u0631\u0641\u0631 (SUPABASE_SECRET_KEY)" });
       return;
     }
-    const upd = await fetch(`${SUPABASE_URL2.replace(/\/+$/, "")}/auth/v1/admin/users/${encodeURIComponent(auth.userId)}`, {
+    const upd = await fetch(`${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/admin/users/${encodeURIComponent(auth.userId)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", apikey: key, Authorization: `Bearer ${key}` },
       body: JSON.stringify({ password: newPassword })
@@ -43485,7 +43636,7 @@ router4.patch("/teacher/account/profile", requireAdmin, async (req, res) => {
       try {
         const key = serviceKey();
         if (key) {
-          await fetch(`${SUPABASE_URL2.replace(/\/+$/, "")}/auth/v1/admin/users/${encodeURIComponent(auth.userId)}`, {
+          await fetch(`${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/admin/users/${encodeURIComponent(auth.userId)}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json", apikey: key, Authorization: `Bearer ${key}` },
             body: JSON.stringify({ user_metadata: { full_name: fullName } })
@@ -43523,7 +43674,7 @@ router4.patch("/teacher/account/email", requireAdmin, async (req, res) => {
       if (key) {
         try {
           const lr = await fetch(
-            `${SUPABASE_URL2.replace(/\/+$/, "")}/auth/v1/admin/users?per_page=200`,
+            `${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/admin/users?per_page=200`,
             { headers: { apikey: key, Authorization: `Bearer ${key}` } }
           );
           if (lr.ok) {
@@ -43532,7 +43683,7 @@ router4.patch("/teacher/account/email", requireAdmin, async (req, res) => {
             for (const u of users) {
               if (String(u?.email || "").toLowerCase() === adminEmail) {
                 const dr = await fetch(
-                  `${SUPABASE_URL2.replace(/\/+$/, "")}/auth/v1/admin/users/${encodeURIComponent(String(u.id))}`,
+                  `${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/admin/users/${encodeURIComponent(String(u.id))}`,
                   { method: "DELETE", headers: { apikey: key, Authorization: `Bearer ${key}` } }
                 );
                 if (dr.ok) cleanedAuth++;
@@ -43938,12 +44089,12 @@ function rateLimitAuth(req, res, next) {
   next();
 }
 var authUnavailableMessage = "\u062E\u062F\u0645\u0629 \u0627\u0644\u0645\u0635\u0627\u062F\u0642\u0629 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D\u0629 \u0645\u0624\u0642\u062A\u064B\u0627. \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649 \u0628\u0639\u062F \u0642\u0644\u064A\u0644.";
-var SUPABASE_URL3 = process.env.SUPABASE_URL || "https://zjxotgcsbsfwrfqtximw.supabase.co";
+var SUPABASE_URL4 = process.env.SUPABASE_URL || "https://zjxotgcsbsfwrfqtximw.supabase.co";
 var SUPABASE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SECRET_KEY || "sb_publishable_kPG7zfG0FFZpRTkNnHhO1Q_oXoOq8fg";
 async function supabaseRequest(path, body) {
   let response;
   try {
-    const targetUrl = `${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/${path}`;
+    const targetUrl = `${SUPABASE_URL4.replace(/\/+$/, "")}/auth/v1/${path}`;
     response = await fetch(targetUrl, {
       method: "POST",
       headers: {
@@ -44005,6 +44156,10 @@ function callbackUrlFromRequest(req) {
     } catch {
       origin = null;
     }
+  } else if (headers["x-forwarded-host"] || headers.host) {
+    const rawHost = String(headers["x-forwarded-host"] || headers.host).split(",")[0].trim();
+    const rawProto = String(headers["x-forwarded-proto"] || (process.env.NODE_ENV === "production" ? "https" : "http")).split(",")[0].trim();
+    if (rawHost) origin = `${rawProto}://${rawHost}`;
   }
   if (origin === CALLBACK_ORIGIN || origin === "https://dalilek.online") {
     return CALLBACK_ORIGIN;
@@ -44102,6 +44257,23 @@ async function emailAlreadyRegistered(email) {
     return false;
   }
 }
+async function findProfileByEmail(email) {
+  try {
+    const clean = String(email || "").trim().toLowerCase();
+    if (!clean) return null;
+    const { data } = await supabaseQuery(
+      `profiles?select=id,email,role&email=eq.${encodeURIComponent(clean)}&limit=1`
+    );
+    if (data?.[0]) return data[0];
+    const escaped = clean.replace(/[\\%_]/g, (m) => `\\${m}`);
+    const ci = await supabaseQuery(
+      `profiles?select=id,email,role&email=ilike.${encodeURIComponent(escaped)}&limit=1`
+    );
+    return ci.data?.[0] || null;
+  } catch {
+    return null;
+  }
+}
 async function isAdminEmail(email) {
   const target = String(email || "").trim().toLowerCase();
   if (!target) return false;
@@ -44145,7 +44317,7 @@ async function confirmEmailAndOpenSession(email, password, userId) {
   const secretKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_KEY;
   if (!secretKey) return null;
   try {
-    await fetch(`${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/admin/users/${userId}`, {
+    await fetch(`${SUPABASE_URL4.replace(/\/+$/, "")}/auth/v1/admin/users/${userId}`, {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
@@ -44187,6 +44359,89 @@ router6.post("/auth/register", rateLimitAuth, async (req, res) => {
   }
   const { fullName } = parsed.data;
   const email = emailCheck.email;
+  const existingProfile = await findProfileByEmail(email);
+  if (existingProfile) {
+    if (existingProfile.role === "admin" || existingProfile.role === "observer") {
+      res.status(409).json({
+        error: "\u0647\u0630\u0627 \u0627\u0644\u0628\u0631\u064A\u062F \u0645\u0633\u062C\u0651\u0644 \u0639\u0646\u062F\u0646\u0627 \u0645\u0633\u0628\u0642\u0627\u064B \u2014 \u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628 \u062B\u0627\u0646\u064D \u0644\u0646\u0641\u0633 \u0627\u0644\u0625\u064A\u0645\u064A\u0644.",
+        hasAccount: true
+      });
+      return;
+    }
+    const existingAuth = await findAuthUserByEmail(email);
+    const linkPayload = {
+      full_name: fullName,
+      role: "student",
+      student_number: parsed.data.studentNumber || "",
+      school: parsed.data.school || "\u0645\u062F\u0631\u0633\u0629 \u0648\u0627\u064A\u0644\u062F",
+      branch: parsed.data.branch || "\u0627\u0644\u0645\u0633\u0627\u0631 \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A",
+      grade: parsed.data.grade || "\u0627\u0644\u0635\u0641 \u0627\u0644\u0639\u0627\u0634\u0631",
+      section: parsed.data.section || "\u0623",
+      gender: parsed.data.gender || "\u0637\u0627\u0644\u0628",
+      phone: parsed.data.phone || "",
+      status: "\u0646\u0634\u0637"
+    };
+    let linkedAuthId = existingProfile.id;
+    if (existingAuth) {
+      const meta = existingAuth.user_metadata ?? {};
+      if (!meta.pending_activation) {
+        res.status(409).json({
+          error: "\u0647\u0630\u0627 \u0627\u0644\u0628\u0631\u064A\u062F \u0645\u0633\u062C\u0651\u0644 \u0639\u0646\u062F\u0646\u0627 \u0645\u0633\u0628\u0642\u0627\u064B \u2014 \u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628 \u062B\u0627\u0646\u064D \u0644\u0646\u0641\u0633 \u0627\u0644\u0625\u064A\u0645\u064A\u0644.",
+          hasAccount: true
+        });
+        return;
+      }
+      linkedAuthId = existingAuth.id;
+      const upd = await updateAuthUser(existingAuth.id, {
+        password: parsed.data.password,
+        email_confirm: true,
+        user_metadata: { ...meta, full_name: fullName, pending_activation: false }
+      });
+      if (!upd.ok) {
+        res.status(400).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u0641\u0639\u064A\u0644 \u0627\u0644\u062D\u0633\u0627\u0628. \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
+        return;
+      }
+    } else {
+      const created = await createAuthUser({
+        id: existingProfile.id,
+        email,
+        password: parsed.data.password,
+        metadata: { full_name: fullName }
+      });
+      if (!created.ok) {
+        const already = /already|exists|registered/i.test(created.error);
+        res.status(already ? 409 : 400).json({
+          error: already ? "\u0647\u0630\u0627 \u0627\u0644\u0628\u0631\u064A\u062F \u0645\u0633\u062C\u0651\u0644 \u0639\u0646\u062F\u0646\u0627 \u0645\u0633\u0628\u0642\u0627\u064B \u2014 \u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628 \u062B\u0627\u0646\u064D \u0644\u0646\u0641\u0633 \u0627\u0644\u0625\u064A\u0645\u064A\u0644." : "\u062A\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u062D\u0633\u0627\u0628. \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
+          ...already ? { hasAccount: true } : {}
+        });
+        return;
+      }
+    }
+    const { error: linkError } = await supabaseQuery(
+      `profiles?id=eq.${encodeURIComponent(existingProfile.id)}`,
+      { method: "PATCH", body: linkPayload }
+    );
+    if (linkError) {
+      logger.error({ linkError }, "Failed to update existing profile after signup");
+    }
+    const { response: tokRes, data: tokData } = await supabaseRequest(
+      "token?grant_type=password",
+      { email, password: parsed.data.password }
+    );
+    let session2 = tokRes.ok ? tokData : {};
+    if (!session2.access_token) {
+      const forced = await confirmEmailAndOpenSession(email, parsed.data.password, linkedAuthId);
+      if (forced) session2 = forced;
+    }
+    setSessionCookies(res, session2);
+    res.json(
+      RegisterAccountResponse.parse({
+        message: "\u062A\u0645 \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628\u0643 \u0628\u0646\u062C\u0627\u062D.",
+        user: authUser(session2)
+      })
+    );
+    return;
+  }
   if (await emailAlreadyRegistered(email)) {
     res.status(409).json({
       error: "\u0647\u0630\u0627 \u0627\u0644\u0628\u0631\u064A\u062F \u0645\u0633\u062C\u0651\u0644 \u0639\u0646\u062F\u0646\u0627 \u0645\u0633\u0628\u0642\u0627\u064B \u2014 \u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628 \u062B\u0627\u0646\u064D \u0644\u0646\u0641\u0633 \u0627\u0644\u0625\u064A\u0645\u064A\u0644.",
@@ -44268,7 +44523,22 @@ router6.post("/auth/login", rateLimitAuth, async (req, res) => {
   );
   if (!response.ok) {
     const rawErr = String(data.error_description ?? data.msg ?? data.message ?? "").toLowerCase();
-    const message = /invalid login credentials|invalid credentials|invalid_grant/.test(rawErr) ? "\u0627\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0623\u0648 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629." : /email not confirmed/.test(rawErr) ? "\u0644\u0645 \u064A\u062A\u0645 \u062A\u0623\u0643\u064A\u062F \u0627\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0628\u0639\u062F." : /rate limit|too many/.test(rawErr) ? "\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0643\u062B\u064A\u0631\u0629. \u0627\u0646\u062A\u0638\u0631 \u0642\u0644\u064A\u0644\u0627\u064B \u062B\u0645 \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." : "\u062A\u0639\u0630\u0631 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644. \u0631\u0627\u062C\u0639 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0648\u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.";
+    let message = /invalid login credentials|invalid credentials|invalid_grant/.test(rawErr) ? "\u0627\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0623\u0648 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629." : /email not confirmed/.test(rawErr) ? "\u0644\u0645 \u064A\u062A\u0645 \u062A\u0623\u0643\u064A\u062F \u0627\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0628\u0639\u062F." : /rate limit|too many/.test(rawErr) ? "\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0643\u062B\u064A\u0631\u0629. \u0627\u0646\u062A\u0638\u0631 \u0642\u0644\u064A\u0644\u0627\u064B \u062B\u0645 \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." : "\u062A\u0639\u0630\u0631 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644. \u0631\u0627\u062C\u0639 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0648\u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.";
+    if (/invalid login credentials|invalid credentials|invalid_grant/.test(rawErr)) {
+      try {
+        const existingAuth = await findAuthUserByEmail(String(parsed.data.email || "").trim().toLowerCase());
+        if (existingAuth) {
+          const meta = existingAuth.user_metadata ?? {};
+          const providers = existingAuth.app_metadata?.providers ?? [];
+          if (meta.pending_activation) {
+            message = "\u062D\u0633\u0627\u0628\u0643 \u0644\u0645 \u064A\u064F\u0641\u0639\u064E\u0651\u0644 \u0628\u0639\u062F \u2014 \u0627\u0636\u063A\u0637 \xAB\u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628\xBB \u0648\u0633\u062C\u0651\u0644 \u0628\u0646\u0641\u0633 \u0627\u0644\u0628\u0631\u064A\u062F \u0644\u062A\u0639\u064A\u064A\u0646 \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631.";
+          } else if (providers.length && !providers.includes("email")) {
+            message = "\u0647\u0630\u0627 \u0627\u0644\u062D\u0633\u0627\u0628 \u0623\u064F\u0646\u0634\u0626 \u0639\u0628\u0631 Google \u2014 \u0627\u0636\u063A\u0637 \u0632\u0631 \xAB\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0628\u062C\u0648\u062C\u0644\xBB. \u0648\u0625\u0646 \u0648\u0636\u0639 \u0644\u0643 \u0627\u0644\u0645\u0639\u0644\u0645 \u0643\u0644\u0645\u0629 \u0633\u0631 \u0641\u0627\u0643\u062A\u0628\u0647\u0627 \u0628\u062F\u0642\u0629.";
+          }
+        }
+      } catch {
+      }
+    }
     res.status(response.status === 400 ? 401 : response.status).json({ error: message });
     return;
   }
@@ -44313,7 +44583,7 @@ router6.get("/auth/google", (req, res) => {
       redirect_to: callbackUrl,
       access_type: "offline"
     });
-    const url = `${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/authorize?${params.toString()}`;
+    const url = `${SUPABASE_URL4.replace(/\/+$/, "")}/auth/v1/authorize?${params.toString()}`;
     res.json({ url });
   } catch (err) {
     logger.error({ err }, "Google OAuth URL generation failed");
@@ -44358,11 +44628,12 @@ router6.post("/auth/session", async (req, res) => {
     await syncGoogleAvatar(userId, meta);
     const isAdmin = await promoteToAdmin(userId, userEmail, meta);
     const profile = await fetchProfileById(userId);
-    const needsSetup = isAdmin ? false : profileNeedsSetup(profile);
     const role = isAdmin ? "admin" : String(profile?.role || "student");
+    const isStaff = isAdmin || role === "admin" || role === "observer";
+    const needsSetup = isStaff ? false : profileNeedsSetup(profile);
     if (isFormPost) {
-      let target = isAdmin ? "/teacher" : needsSetup ? "/auth/complete" : "/student";
-      if (!isAdmin && !needsSetup) {
+      let target = isStaff ? "/teacher" : needsSetup ? "/auth/complete" : "/student";
+      if (!isStaff && !needsSetup) {
         const rawNext = pickField("next");
         if (/^\/(student)(\/|$|\?)/.test(rawNext) && !rawNext.startsWith("//") && !rawNext.includes("\\")) {
           target = rawNext;
@@ -44412,7 +44683,7 @@ router6.post("/auth/exchange", async (req, res) => {
   const callbackUrl = callbackUrlFromRequest(req);
   try {
     const response = await fetch(
-      `${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/token?grant_type=pkce`,
+      `${SUPABASE_URL4.replace(/\/+$/, "")}/auth/v1/token?grant_type=pkce`,
       {
         method: "POST",
         headers: {
@@ -44443,8 +44714,10 @@ router6.post("/auth/exchange", async (req, res) => {
     await syncGoogleAvatar(userId, meta);
     const isAdminEmail2 = await promoteToAdmin(userId, userEmail, meta);
     const profile = userId ? await fetchProfileById(userId) : null;
-    const needsSetup = isAdminEmail2 ? false : profileNeedsSetup(profile);
-    const target = isAdminEmail2 ? "/teacher" : needsSetup ? "/auth/complete" : "/student";
+    const role = isAdminEmail2 ? "admin" : String(profile?.role || "student");
+    const isStaff = isAdminEmail2 || role === "admin" || role === "observer";
+    const needsSetup = isStaff ? false : profileNeedsSetup(profile);
+    const target = isStaff ? "/teacher" : needsSetup ? "/auth/complete" : "/student";
     if (isFormPost) {
       res.redirect(303, target);
       return;
@@ -44491,41 +44764,55 @@ router6.get("/auth/me", async (req, res) => {
     isOwner = !!owner && owner === String(user.email ?? "").trim().toLowerCase();
   } catch {
   }
+  const role = String(profile?.role || metadata.role || "student");
+  const isStaff = role === "admin" || role === "observer";
   res.json({
     authenticated: true,
-    needsSetup: profileNeedsSetup(profile),
-    role: String(profile?.role || metadata.role || "student"),
+    needsSetup: isStaff ? false : profileNeedsSetup(profile),
+    role,
     isOwner,
     user: {
       id: userId,
       email: String(user.email ?? ""),
       fullName: String(metadata.full_name ?? metadata.name ?? profile?.full_name ?? ""),
       avatarUrl: syncedPic || String(profile?.avatar_url ?? ""),
-      role: String(profile?.role || metadata.role || "student")
+      role
     }
   });
 });
 router6.post("/auth/complete-profile", async (req, res) => {
-  const accessToken = req.cookies?.supabase_access_token;
-  const user = accessToken ? await getSupabaseUser(accessToken) : null;
+  let accessToken = req.cookies?.supabase_access_token || "";
+  let user = accessToken ? await getSupabaseUser(accessToken) : null;
+  if (!user) {
+    const refreshed = await trySilentRefresh2(req, res);
+    if (refreshed) {
+      accessToken = refreshed;
+      user = await getSupabaseUser(accessToken);
+    }
+  }
   if (!user) {
     res.status(401).json({ error: "\u0627\u0646\u062A\u0647\u062A \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u062C\u0644\u0633\u0629. \u0633\u062C\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u0646 \u062C\u062F\u064A\u062F." });
     return;
   }
+  const userId = String(user.id ?? "");
+  const userEmail = String(user.email ?? "").trim().toLowerCase();
+  const meta = user.user_metadata ?? {};
+  const existingProfile = userId ? await fetchProfileById(userId) : null;
   const body = req.body ?? {};
   const profile = {
-    id: String(user.id ?? ""),
-    email: String(user.email ?? ""),
+    id: userId,
+    email: userEmail,
     full_name: String(body.fullName ?? "").trim(),
-    role: "student",
-    student_number: String(body.studentNumber ?? ""),
+    role: String(existingProfile?.role || "student"),
+    student_number: String(body.studentNumber ?? existingProfile?.student_number ?? ""),
     school: String(body.school ?? "").trim(),
-    branch: String(body.branch ?? "\u0627\u0644\u0645\u0633\u0627\u0631 \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A"),
+    branch: String(body.branch ?? existingProfile?.branch ?? "\u0627\u0644\u0645\u0633\u0627\u0631 \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A"),
     grade: String(body.grade ?? "").trim(),
-    section: String(body.section ?? "\u0623"),
+    section: String(body.section ?? existingProfile?.section ?? "\u0623"),
     gender: String(body.gender ?? ""),
     phone: String(body.phone ?? ""),
-    status: "\u0646\u0634\u0637"
+    status: String(existingProfile?.status || "\u0646\u0634\u0637"),
+    ...existingProfile ? {} : { avatar_url: String(meta.avatar_url ?? meta.picture ?? "") }
   };
   if (!profile.full_name || !profile.grade || !profile.school || !profile.gender) {
     res.status(400).json({ error: "\u0627\u0644\u0627\u0633\u0645 \u0627\u0644\u0643\u0627\u0645\u0644 \u0648\u0627\u0644\u062C\u0646\u0633 \u0648\u0627\u0644\u0635\u0641 \u0648\u0627\u0644\u0645\u062F\u0631\u0633\u0629 \u062D\u0642\u0648\u0644 \u0645\u0637\u0644\u0648\u0628\u0629." });
@@ -44537,7 +44824,20 @@ router6.post("/auth/complete-profile", async (req, res) => {
     return;
   }
   profile.full_name = nameCheck.fullName;
-  const { error } = await supabaseQuery("profiles", {
+  const { error } = existingProfile ? await supabaseQuery(`profiles?id=eq.${encodeURIComponent(userId)}`, {
+    method: "PATCH",
+    body: {
+      email: profile.email,
+      full_name: profile.full_name,
+      student_number: profile.student_number,
+      school: profile.school,
+      branch: profile.branch,
+      grade: profile.grade,
+      section: profile.section,
+      gender: profile.gender,
+      phone: profile.phone
+    }
+  }) : await supabaseQuery("profiles", {
     method: "POST",
     body: [profile],
     headers: { Prefer: "resolution=merge-duplicates" }
@@ -44548,7 +44848,7 @@ router6.post("/auth/complete-profile", async (req, res) => {
     return;
   }
   try {
-    await fetch(`${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/user`, {
+    await fetch(`${SUPABASE_URL4.replace(/\/+$/, "")}/auth/v1/user`, {
       method: "PUT",
       headers: {
         "Content-Type": "application/json",
@@ -44612,7 +44912,7 @@ router6.post("/auth/change-password", async (req, res) => {
       return;
     }
   }
-  const targetUrl = `${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/user`;
+  const targetUrl = `${SUPABASE_URL4.replace(/\/+$/, "")}/auth/v1/user`;
   const upd = await fetch(targetUrl, {
     method: "PUT",
     headers: {

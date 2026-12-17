@@ -1785,7 +1785,6 @@ function useRedirectIfAuthenticated() {
       .then((me) => {
         if (cancelled || !me?.authenticated) return;
         if (me.needsSetup) { setLocation('/auth/complete'); return; }
-        if (me.needsSetup) { setLocation('/auth/complete'); return; }
         if (isStaffRole(me.role)) { setLocation('/teacher'); return; }
         const back = takeReturnUrl();
         setLocation(back && back.startsWith('/student') ? back : '/student');
@@ -2016,47 +2015,54 @@ function SelectField({ name, label, options, testId, optional = false }: { name:
   );
 }
 
+function readInitialOAuthState() {
+  const params = new URLSearchParams(window.location.search);
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  let nextUrl = '';
+  try {
+    const v = sessionStorage.getItem('ard-return-url') || '';
+    if (/^\/student(\/|$|\?)/.test(v) && !v.startsWith('//')) nextUrl = v;
+  } catch { /* تجاهل */ }
+  return {
+    accessToken: hash.get('access_token') || '',
+    refreshToken: hash.get('refresh_token') || '',
+    code: params.get('code') || '',
+    nextUrl,
+    providerError:
+      hash.get('error_description') || hash.get('error') ||
+      params.get('error_description') || params.get('error') || '',
+  };
+}
+
 function AuthCallback() {
   // دخول مباشر بلا شاشة وسطية وبلا fetch: نرسل التوكنات (أو الكود القديم)
   // في نموذج HTML عادي والخادم يفتح الجلسة ويعيد التوجيه للمساحة المناسبة.
-  // هذا يتفادى فشل fetch على سفاري/الجوال («Load failed») ويوجّه الحساب
-  // الجديد مباشرة إلى إكمال البيانات بدل إعادته لصفحة الدخول.
+  // نحفظ القيم في الحالة الأولية مرة واحدة حتى لا تُمحى عند استبدال الرابط
+  // أو عند أي إعادة رسم، فلا يُلغى إرسال النموذج ولا يُعاد المستخدم إلى /login.
   const formRef = useRef<HTMLFormElement | null>(null);
   const submittedRef = useRef(false);
-  const params = new URLSearchParams(window.location.search);
-  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-  const accessToken = hash.get('access_token') || '';
-  const refreshToken = hash.get('refresh_token') || '';
-  const code = params.get('code') || '';
-  const nextUrl = (() => {
-    try {
-      const v = sessionStorage.getItem('ard-return-url') || '';
-      return /^\/student(\/|$|\?)/.test(v) && !v.startsWith('//') ? v : '';
-    } catch { return ''; }
-  })();
-  // أخطاء Supabase/Google تأتي في الهاش أو الاستعلام (error_description) أو ترجع للجذر
-  const providerError =
-    hash.get('error_description') || hash.get('error') ||
-    params.get('error_description') || params.get('error') || '';
+  const [oauth] = useState(readInitialOAuthState);
 
   useEffect(() => {
-    if (providerError) {
-      const desc = friendlyAuthError(providerError, 'تعذر إتمام الدخول عبر Google. حاول مرة أخرى.');
+    if (submittedRef.current) return;
+    if (oauth.providerError) {
+      submittedRef.current = true;
+      const desc = friendlyAuthError(oauth.providerError, 'تعذر إتمام الدخول عبر Google. حاول مرة أخرى.');
       window.location.replace(`/login?google_error=${encodeURIComponent(desc)}`);
       return;
     }
-    if (accessToken || code) {
-      if (submittedRef.current) return;
+    if (oauth.accessToken || oauth.code) {
       submittedRef.current = true;
       try {
         window.history.replaceState(null, '', '/auth/callback');
         sessionStorage.removeItem('ard-return-url');
       } catch { /* تجاهل */ }
-      const timer = window.setTimeout(() => formRef.current?.submit(), 0);
-      return () => window.clearTimeout(timer);
+      formRef.current?.submit();
+      return;
     }
+    submittedRef.current = true;
     window.location.replace('/login');
-  }, [accessToken, code, providerError]);
+  }, [oauth]);
 
   return (
     <div className="auth-new auth-new--flash" dir="rtl">
@@ -2064,15 +2070,15 @@ function AuthCallback() {
         <img src={platformLogoUrl} alt="أرض اللغة" />
         <span className="auth-new__spinner" aria-hidden="true" />
       </div>
-      {accessToken ? (
+      {oauth.accessToken ? (
         <form ref={formRef} method="POST" action="/api/auth/session" hidden>
-          <input type="hidden" name="accessToken" value={accessToken} />
-          <input type="hidden" name="refreshToken" value={refreshToken} />
-          <input type="hidden" name="next" value={nextUrl} />
+          <input type="hidden" name="accessToken" value={oauth.accessToken} />
+          <input type="hidden" name="refreshToken" value={oauth.refreshToken} />
+          <input type="hidden" name="next" value={oauth.nextUrl} />
         </form>
-      ) : code ? (
+      ) : oauth.code ? (
         <form ref={formRef} method="POST" action="/api/auth/exchange" hidden>
-          <input type="hidden" name="code" value={code} />
+          <input type="hidden" name="code" value={oauth.code} />
         </form>
       ) : null}
     </div>
@@ -19715,41 +19721,43 @@ function Router() {
 }
 
 /**
- * يلتقط عودة OAuth أينما وصلت: إن أعاد Supabase التوكنات إلى الجذر
- * (Site URL) أو إلى /auth/callback/ بشرطة زائدة، نحوّلها فوراً إلى
- * /auth/callback مع إبقاء الـ hash/query حتى لا تضيع الجلسة.
+ * يلتقط عودة OAuth فوراً عند تحميل التطبيق: إن أعاد Supabase التوكنات إلى الجذر
+ * (Site URL) أو إلى /auth/callback، نعرض AuthCallback مباشرة بلا إعادة تحميل ثانية
+ * وبلا تحميل مكونات الصفحة الرئيسية التي قد تعيد رسم الشجرة وتقطع إرسال الجلسة.
  */
-function useOAuthLandingCapture() {
-  useEffect(() => {
-    const { pathname, search, hash } = window.location;
-    const clean = pathname.replace(/\/+$/, '') || '/';
-    const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
-    const queryParams = new URLSearchParams(search);
-    const hasHashTokens =
-      hashParams.has('access_token') ||
-      hashParams.has('error_description') ||
-      hashParams.has('error');
-    const hasCodeAtRoot = clean === '/' && queryParams.has('code');
-    if (!hasHashTokens && !hasCodeAtRoot && clean !== '/auth/callback') return;
-    if (clean === '/auth/callback' && pathname !== '/auth/callback') {
-      window.location.replace(`/auth/callback${search}${hash}`);
-      return;
-    }
-    if (clean !== '/auth/callback' && (hasHashTokens || hasCodeAtRoot)) {
-      window.location.replace(`/auth/callback${search}${hash}`);
-    }
-  }, []);
+function isOAuthLandingUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const { pathname, search, hash } = window.location;
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/auth/callback') return true;
+  const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
+  if (
+    hashParams.has('access_token') ||
+    hashParams.has('error_description') ||
+    hashParams.has('error')
+  ) {
+    return true;
+  }
+  const queryParams = new URLSearchParams(search);
+  return (
+    clean === '/' &&
+    (queryParams.has('code') || queryParams.has('error') || queryParams.has('error_description'))
+  );
 }
 
 function App() {
-  useOAuthLandingCapture();
+  const [oauthLanding] = useState(isOAuthLandingUrl);
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
-          <GlobalSiteTimeTracker />
-          <Router />
-        </WouterRouter>
+        {oauthLanding ? (
+          <AuthCallback />
+        ) : (
+          <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+            <GlobalSiteTimeTracker />
+            <Router />
+          </WouterRouter>
+        )}
         <Toaster />
       </TooltipProvider>
     </QueryClientProvider>

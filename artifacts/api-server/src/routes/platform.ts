@@ -13,6 +13,7 @@ import {
   UpdateTeacherSettingsResponse,
 } from "@workspace/api-zod";
 import { supabaseQuery, getSupabaseUser } from "../lib/supabase";
+import { createAuthUser, findAuthUserByEmail, isRealEmail } from "../lib/supabase-auth";
 import { requireAuth, requireAdmin, trySilentRefresh, isStaffRole, type AuthedRequest } from "../middlewares/auth";
 import { logger } from "../lib/logger";
 import { saveError, dateOrNull, firstUuid } from "./study";
@@ -1340,9 +1341,22 @@ router.post("/teacher/students", requireAdmin, async (req, res) => {
       return;
     }
 
-    const newStudent = {
-      full_name: name,
-      email: email || `${Date.now()}@student.local`,
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    const realEmail = isRealEmail(cleanEmail);
+
+    if (realEmail) {
+      const { data: existingProf } = await supabaseQuery<any[]>(
+        `profiles?select=id&email=eq.${encodeURIComponent(cleanEmail)}&limit=1`,
+      );
+      if (existingProf?.[0]) {
+        res.status(409).json({ error: "يوجد طالب مسجّل بهذا البريد الإلكتروني مسبقاً" });
+        return;
+      }
+    }
+
+    const baseStudent: Record<string, any> = {
+      full_name: String(name).trim(),
+      email: realEmail ? cleanEmail : `${Date.now()}@student.local`,
       school: school || DEFAULT_SCHOOL,
       grade: grade || "الصف العاشر",
       section: section || "أ",
@@ -1352,10 +1366,40 @@ router.post("/teacher/students", requireAdmin, async (req, res) => {
       status: "نشط",
     };
 
-    await supabaseQuery("profiles", {
+    if (realEmail) {
+      let authId = (await findAuthUserByEmail(cleanEmail))?.id;
+      if (!authId) {
+        const created = await createAuthUser({
+          email: cleanEmail,
+          metadata: {
+            full_name: baseStudent.full_name,
+            school: baseStudent.school,
+            grade: baseStudent.grade,
+            section: baseStudent.section,
+            gender: baseStudent.gender,
+            phone: baseStudent.phone,
+          },
+          pendingActivation: true,
+        });
+        if (!created.ok) {
+          authId = (await findAuthUserByEmail(cleanEmail))?.id;
+          if (!authId) {
+            res.status(400).json({ error: created.error || "تعذر إنشاء حساب الطالب." });
+            return;
+          }
+        } else {
+          authId = created.user?.id;
+        }
+      }
+      if (authId) baseStudent.id = authId;
+    }
+
+    const { error } = await supabaseQuery("profiles", {
       method: "POST",
-      body: [newStudent],
+      body: [baseStudent],
+      headers: { Prefer: "resolution=merge-duplicates" },
     });
+    if (error) throw new Error(String(error));
 
     res.json({ success: true, message: "تمت إضافة الطالب بنجاح!" });
   } catch (err: any) {
