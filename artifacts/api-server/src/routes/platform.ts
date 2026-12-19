@@ -383,7 +383,11 @@ router.get("/student/dashboard", requireAuth, async (req, res) => {
         supabaseQuery<any[]>(`student_portal_profiles?student_id=eq.${encodeURIComponent(activeStudent.id)}&select=settings&limit=1`).catch(() => ({ data: [] })),
       ]);
 
-    const foundationIntake = portalProfRows?.[0]?.settings?.foundationIntake || null;
+    const portalSettings = portalProfRows?.[0]?.settings && typeof portalProfRows[0].settings === "object" ? portalProfRows[0].settings : {};
+    const foundationIntake = portalSettings.foundationIntake || null;
+    const portalSections: string[] | undefined = Array.isArray(portalSettings.portalSections)
+      ? portalSettings.portalSections
+      : undefined;
     const isFoundationTrack = detectStudentCurriculum(activeStudent) === "التأسيس";
     const foundationStatus: string = foundationIntake?.status
       ? String(foundationIntake.status)
@@ -392,8 +396,9 @@ router.get("/student/dashboard", requireAuth, async (req, res) => {
         : "";
     const accountLocked = isFoundationTrack && (foundationStatus === "pending" || foundationStatus === "rejected");
 
-    let foundationEnabled = !accountLocked && ((isFoundationTrack && foundationStatus === "approved") || ((foundationMemRows || []).length > 0));
-    if (!accountLocked && isFoundationTrack && foundationStatus === "approved" && (foundationMemRows || []).length === 0) {
+    const hiddenByTeacher = portalSections !== undefined && !portalSections.includes("foundation");
+    let foundationEnabled = !accountLocked && !hiddenByTeacher && ((isFoundationTrack && foundationStatus === "approved") || ((foundationMemRows || []).length > 0));
+    if (!accountLocked && !hiddenByTeacher && isFoundationTrack && foundationStatus === "approved" && (foundationMemRows || []).length === 0) {
       await enrollUserInVisibleFoundation(activeStudent.id);
       foundationEnabled = true;
     }
@@ -464,6 +469,7 @@ router.get("/student/dashboard", requireAuth, async (req, res) => {
         foundationStatus,
         foundationRejectionReason: foundationIntake?.rejectionReason || "",
         accountLocked,
+        ...(portalSections ? { portalSections } : {}),
         book: studentBook,
       },
       progress: progressPercent,

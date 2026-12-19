@@ -1229,9 +1229,13 @@ router.get("/teacher/foundation/members", requireAdmin, async (_req, res) => {
     const byUser: Record<string, string[]> = {};
     for (const m of members || []) (byUser[m.user_id] ||= []).push(m.section_id);
     const intakeByUser: Record<string, any> = {};
+    const portalSectionsByUser: Record<string, string[] | null> = {};
     for (const p of portalRows || []) {
       const fi = p?.settings?.foundationIntake;
       if (fi && p?.student_id) intakeByUser[p.student_id] = fi;
+      if (p?.student_id && Array.isArray(p?.settings?.portalSections)) {
+        portalSectionsByUser[p.student_id] = p.settings.portalSections;
+      }
     }
 
     res.json({
@@ -1264,6 +1268,7 @@ router.get("/teacher/foundation/members", requireAdmin, async (_req, res) => {
         avatarUrl: s.avatar_url || "",
         sectionIds: byUser[s.id] || [],
         foundationIntake: intakeByUser[s.id] || null,
+        portalSections: portalSectionsByUser[s.id] ?? null,
       })),
     });
   } catch (err: any) {
@@ -1839,13 +1844,28 @@ router.post("/teacher/foundation/applications/:userId/decision", requireAdmin, a
     const { data: portalRows } = await supabaseQuery<any[]>(
       `student_portal_profiles?student_id=eq.${enc(userId)}&select=settings&limit=1`,
     );
-    const existingIntake = portalRows?.[0]?.settings?.foundationIntake || {};
+    const prevSettings = portalRows?.[0]?.settings && typeof portalRows[0].settings === "object" ? portalRows[0].settings : {};
+    const existingIntake = prevSettings.foundationIntake || {};
     const updatedIntake = await saveFoundationIntake(userId, {
       ...existingIntake,
       status: decision,
       reviewedAt: new Date().toISOString(),
       rejectionReason: decision === "rejected" ? (reason || "لم يتم قبول الطلب حالياً، تواصل مع الدعم الفني لمزيد من التفاصيل.") : "",
     });
+
+    const curSections: string[] = Array.isArray(prevSettings.portalSections)
+      ? prevSettings.portalSections
+      : ["home", "foundation", "profile", "plans", "support"];
+    const nextSections = decision === "approved"
+      ? Array.from(new Set([...curSections, "home", "foundation", "profile"]))
+      : curSections.filter((x) => x !== "foundation");
+    await supabaseQuery(`student_portal_profiles?student_id=eq.${enc(userId)}`, {
+      method: "PATCH",
+      body: {
+        settings: { ...prevSettings, foundationIntake: updatedIntake, portalSections: nextSections },
+        updated_at: new Date().toISOString(),
+      },
+    }).catch(() => {});
 
     await supabaseQuery(`profiles?id=eq.${enc(userId)}`, {
       method: "PATCH",
@@ -1877,6 +1897,87 @@ router.post("/teacher/foundation/applications/:userId/decision", requireAdmin, a
   } catch (err: any) {
     logger.error({ err }, "POST foundation application decision failed");
     res.status(500).json({ error: "تعذر تنفيذ قرار الطلب" });
+  }
+});
+
+/** تحديث صلاحيات ظهور الأقسام لطالب التأسيس (هل يظهر له التأسيس + أي أقسام أخرى تظهر في بوابته) */
+router.put("/teacher/foundation/student-visibility", requireAdmin, async (req, res) => {
+  try {
+    const userId = String(req.body?.userId || "").trim();
+    if (!userId) {
+      res.status(400).json({ error: "معرّف الطالب مطلوب" });
+      return;
+    }
+    const { data: rows } = await supabaseQuery<any[]>(
+      `student_portal_profiles?student_id=eq.${enc(userId)}&select=student_id,settings&limit=1`,
+    );
+    const prevSettings = rows?.[0]?.settings && typeof rows[0].settings === "object" ? rows[0].settings : {};
+    const allowedKeys = new Set([
+      "home",
+      "foundation",
+      "profile",
+      "plans",
+      "support",
+      "courses",
+      "summaries",
+      "notebook",
+      "assessments",
+      "assignments",
+      "announcements",
+    ]);
+
+    let nextSections: string[] = Array.isArray(req.body?.portalSections)
+      ? Array.from(new Set(req.body.portalSections.map((x: any) => String(x)).filter((k: string) => allowedKeys.has(k))))
+      : Array.isArray(prevSettings.portalSections)
+        ? prevSettings.portalSections
+        : ["home", "foundation", "profile", "plans", "support"];
+
+    if (!nextSections.includes("home")) nextSections.unshift("home");
+
+    const nextSettings: Record<string, any> = {
+      ...prevSettings,
+      portalSections: nextSections,
+    };
+
+    if (typeof req.body?.showFoundation === "boolean") {
+      if (req.body.showFoundation) {
+        if (!nextSections.includes("foundation")) nextSections.push("foundation");
+        if (prevSettings.foundationIntake) {
+          nextSettings.foundationIntake = {
+            ...prevSettings.foundationIntake,
+            status: "approved",
+            reviewedAt: new Date().toISOString(),
+            rejectionReason: "",
+          };
+        }
+        await enrollUserInVisibleFoundation(userId);
+      } else {
+        nextSections = nextSections.filter((k) => k !== "foundation");
+        nextSettings.portalSections = nextSections;
+      }
+    }
+
+    if (rows && rows.length > 0) {
+      await supabaseQuery(`student_portal_profiles?student_id=eq.${enc(userId)}`, {
+        method: "PATCH",
+        body: { settings: nextSettings, updated_at: new Date().toISOString() },
+      });
+    } else {
+      await supabaseQuery("student_portal_profiles", {
+        method: "POST",
+        body: [{ student_id: userId, settings: nextSettings, updated_at: new Date().toISOString() }],
+      });
+    }
+
+    res.json({
+      ok: true,
+      userId,
+      portalSections: nextSections,
+      foundationIntake: nextSettings.foundationIntake || null,
+    });
+  } catch (err: any) {
+    logger.error({ err }, "PUT foundation student visibility failed");
+    res.status(500).json({ error: "تعذر حفظ صلاحيات الظهور للطالب" });
   }
 });
 

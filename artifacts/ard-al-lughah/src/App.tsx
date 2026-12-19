@@ -12075,6 +12075,7 @@ function StudentDashboardNew() {
           foundationStatus={String((student as any).foundationStatus || '')}
           foundationRejectionReason={String((student as any).foundationRejectionReason || '')}
           foundationIntake={(student as any).foundationIntake || null}
+          portalSections={Array.isArray((student as any).portalSections) ? (student as any).portalSections : undefined}
           teacherName={(dashOverview.data as any)?.settings?.teacherName || (dashOverview.data as any)?.teacherName}
           teacherBio={(dashOverview.data as any)?.settings?.teacherBio}
           teacherImageUrl={(dashOverview.data as any)?.settings?.teacherImageUrl}
@@ -18614,8 +18615,8 @@ function FoundationCurriculumManager({ onFlash }: { onFlash?: (text: string, ton
     } finally { setSavingLesson(false); }
   };
 
-  const showOverviewPage = !selectedSection && !lessonModal && !previewLesson;
-  const showSectionPage = Boolean(selectedSection) && !lessonModal && !previewLesson;
+  const showOverviewPage = !showMembers && !selectedSection && !lessonModal && !previewLesson;
+  const showSectionPage = !showMembers && Boolean(selectedSection) && !lessonModal && !previewLesson;
   const filteredSelectedLessons = useMemo(() => {
     const q = lessonSearch.trim().toLowerCase();
     if (!q) return selectedLessons;
@@ -19225,8 +19226,10 @@ function FoundationCurriculumManager({ onFlash }: { onFlash?: (text: string, ton
         </div>
       )}
 
-      {/* ═══ نافذة «من يرى التأسيس؟» ═══ */}
-      <FoundationMembersModal open={showMembers} onClose={() => setShowMembers(false)} flash={flash} />
+      {/* ═══ صفحة «طلاب التأسيس وصلاحيات الظهور» الكاملة ═══ */}
+      {showMembers && (
+        <FoundationMembersModal open={showMembers} onClose={() => setShowMembers(false)} flash={flash} />
+      )}
 
       {/* ═══ نافذة إضافة / تعديل المستوى ═══ */}
       {sectionModal && (
@@ -19309,6 +19312,22 @@ function TeacherFoundationPage() {
    الضغط يبدّل مستويات الطالب حالاً ويحفظ فوراً — بلا زر حفظ إضافي، فيرى
    الأستاذ أثره قبل أن يطوي نافذة.
    ═══════════════════════════════════════════════════════════════════════ */
+const PORTAL_SECTION_OPTIONS: Array<{ key: string; label: string }> = [
+  { key: 'home', label: 'الصفحة الرئيسية' },
+  { key: 'foundation', label: 'التأسيس' },
+  { key: 'profile', label: 'ملفي الشخصي' },
+  { key: 'plans', label: 'الخطط الشهرية' },
+  { key: 'support', label: 'الدعم الفني' },
+  { key: 'courses', label: 'الوحدات التعليمية' },
+  { key: 'summaries', label: 'الملخصات' },
+  { key: 'notebook', label: 'دفتري' },
+  { key: 'assessments', label: 'التقييمات' },
+  { key: 'assignments', label: 'الواجبات' },
+  { key: 'announcements', label: 'الإعلانات' },
+];
+
+const DEFAULT_FND_SECTIONS = ['home', 'foundation', 'profile', 'plans', 'support'];
+
 function FoundationMembersModal({ open, onClose, flash }: {
   open: boolean;
   onClose: () => void;
@@ -19318,6 +19337,7 @@ function FoundationMembersModal({ open, onClose, flash }: {
   const [students, setStudents] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [q, setQ] = useState('');
+  const [trackTab, setTrackTab] = useState<'foundation' | 'pending' | 'all'>('foundation');
   const [gradeFilter, setGradeFilter] = useState('الكل');
   const [busyUser, setBusyUser] = useState('');
 
@@ -19336,6 +19356,15 @@ function FoundationMembersModal({ open, onClose, flash }: {
 
   useEffect(() => { if (open) { void load(); } }, [open, load]);
 
+  const isFndStudent = (s: any) =>
+    s.curriculum === 'التأسيس' || s.grade === 'التأسيس' || String(s.branch || '').includes('تأسيس') || Boolean(s.foundationIntake);
+
+  const fndCount = useMemo(() => students.filter(isFndStudent).length, [students]);
+  const pendingCount = useMemo(
+    () => students.filter((s) => isFndStudent(s) && s.foundationIntake?.status !== 'approved' && s.foundationIntake?.status !== 'rejected').length,
+    [students],
+  );
+
   const grades = useMemo(
     () => ['الكل', ...Array.from(new Set(students.map((s) => s.grade).filter(Boolean)))],
     [students],
@@ -19344,15 +19373,18 @@ function FoundationMembersModal({ open, onClose, flash }: {
   const shown = useMemo(() => {
     const needle = foundationFold(q);
     return students.filter((s) => {
+      if (trackTab === 'foundation' && !isFndStudent(s)) return false;
+      if (trackTab === 'pending' && !(isFndStudent(s) && s.foundationIntake?.status !== 'approved' && s.foundationIntake?.status !== 'rejected')) return false;
       if (gradeFilter !== 'الكل' && s.grade !== gradeFilter) return false;
       if (!needle) return true;
       return foundationFold(s.name).includes(needle)
         || foundationFold(s.grade).includes(needle)
-        || foundationFold(s.school || '').includes(needle);
+        || foundationFold(s.school || '').includes(needle)
+        || foundationFold(s.email || '').includes(needle);
     });
-  }, [students, q, gradeFilter]);
+  }, [students, q, gradeFilter, trackTab]);
 
-  /** حفظ فوري: نحدّث الشاشة أولاً ثم نرسل — فلا ينتظر الأستاذ ثانية */
+  /** حفظ فوري لمستويات الطالب */
   const apply = async (student: any, nextIds: string[]) => {
     const before = students;
     setBusyUser(student.id);
@@ -19367,6 +19399,47 @@ function FoundationMembersModal({ open, onClose, flash }: {
     }
   };
 
+  /** حفظ فوري لصلاحيات الظهور (هل يظهر قسم التأسيس + أي أقسام أخرى تظهر للطالب) */
+  const updateVisibility = async (student: any, payload: { showFoundation?: boolean; portalSections?: string[] }) => {
+    const before = students;
+    setBusyUser(student.id);
+    try {
+      const res = await jsonFetch('/api/teacher/foundation/student-visibility', {
+        method: 'PUT',
+        body: { userId: student.id, ...payload },
+      });
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.id === student.id
+            ? {
+                ...s,
+                portalSections: res.portalSections ?? s.portalSections,
+                foundationIntake: res.foundationIntake ?? s.foundationIntake,
+              }
+            : s,
+        ),
+      );
+      if (typeof payload.showFoundation === 'boolean') {
+        flash(payload.showFoundation ? `تم تفعيل قسم التأسيس للطالب ${student.name} ✓` : `تم إخفاء قسم التأسيس عن ${student.name}`);
+        void load();
+      } else {
+        flash(`تم تحديث أقسام البوابة للطالب ${student.name} ✓`);
+      }
+    } catch (err: any) {
+      setStudents(before);
+      flash(err?.message || 'تعذر حفظ الصلاحية', 'err');
+    } finally {
+      setBusyUser('');
+    }
+  };
+
+  const togglePortalSection = (student: any, key: string) => {
+    if (key === 'home') return;
+    const cur: string[] = Array.isArray(student.portalSections) ? student.portalSections : DEFAULT_FND_SECTIONS;
+    const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
+    void updateVisibility(student, { portalSections: next });
+  };
+
   const toggleLevel = (student: any, sectionId: string) => {
     const has = student.sectionIds.includes(sectionId);
     const next = has
@@ -19379,7 +19452,6 @@ function FoundationMembersModal({ open, onClose, flash }: {
     void apply(student, allOn ? [] : sections.map((s) => s.id));
   };
 
-  /** أدوات جماعية — على الطلاب الظاهرين فقط فلا تفتحFoundation لمن لا تراه */
   const bulk = (mode: 'all' | 'none') => {
     const ids = shown.map((s) => s.id);
     if (!ids.length) return;
@@ -19404,228 +19476,350 @@ function FoundationMembersModal({ open, onClose, flash }: {
   if (!open) return null;
 
   return (
-    <Modal
-      title="من يرى التأسيس؟"
-      eyebrow="لكل طالب تختار مستوياته — أو تفتح له الكل بضغطة واحدة"
-      onClose={onClose}
-      maxWidth="max-w-5xl"
-    >
-      <div className="space-y-4 pb-2">
-        {/* ── البحث ── */}
-        <div className="relative">
-          <Search size={19} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="ابحث باسم الطالب أو صفه أو مدرسته..."
-            className={`${touchCls} pr-12`}
-            data-testid="input-foundation-member-search"
-          />
-          {q ? (
-            <button type="button" onClick={() => setQ('')} className="absolute left-3 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-xl text-muted-foreground active:bg-secondary" aria-label="مسح البحث">
-              <X size={18} />
-            </button>
-          ) : null}
+    <div className="space-y-5 animate-in fade-in duration-200" data-testid="page-foundation-members">
+      {/* شريط العودة */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-sm">
+        <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-secondary px-3 py-2 text-primary transition-colors hover:bg-secondary/80"
+            data-testid="button-back-from-members"
+          >
+            <ArrowRight size={15} /> العودة لمستويات التأسيس
+          </button>
+          <span className="text-muted-foreground">/</span>
+          <span className="text-primary">طلاب التأسيس وصلاحيات الظهور والأقسام</span>
         </div>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-extrabold text-primary hover:bg-secondary"
+        >
+          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> تحديث القائمة
+        </button>
+      </div>
 
-        {/* ── الفلاتر + الأدوات الجماعية ── */}
+      {/* ترويسة ملكية */}
+      <div className="rounded-3xl border border-amber-400/35 bg-gradient-to-l from-[#050c24] via-[#0a1f5c] to-[#17398f] p-6 text-white shadow-lg">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/40 bg-amber-300/15 px-3 py-1 text-[11px] font-extrabold text-amber-200">
+              <Sprout size={13} /> إدارة طلاب التأسيس والصلاحيات
+            </span>
+            <h2 className="mt-2 font-display text-2xl font-extrabold text-white">
+              من يرى التأسيس وما الأقسام الظاهرة لكل طالب؟
+            </h2>
+            <p className="mt-1 text-xs font-semibold text-slate-200/85">
+              حدّد قبول كل طالب من التأسيس، وهل يظهر له قسم التأسيس أم لا، والأقسام الظاهرة في بوابته، والمستويات المفتوحة له.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2.5 text-center">
+            <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-2.5">
+              <b className="block font-display text-xl font-black text-amber-300">{fndCount}</b>
+              <span className="text-[11px] font-bold text-slate-200">طلاب التأسيس</span>
+            </div>
+            <div className="rounded-2xl border border-amber-300/30 bg-amber-400/15 px-4 py-2.5">
+              <b className="block font-display text-xl font-black text-white">{pendingCount}</b>
+              <span className="text-[11px] font-bold text-amber-200">بانتظار القبول</span>
+            </div>
+            <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-2.5">
+              <b className="block font-display text-xl font-black text-emerald-300">{students.length}</b>
+              <span className="text-[11px] font-bold text-slate-200">كل الطلاب</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* تبويبات + البحث + الأدوات الجماعية */}
+      <div className="space-y-3 rounded-3xl border border-border bg-card p-4 shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
-          {grades.map((g) => (
+          {[
+            { id: 'foundation' as const, label: `طلاب التأسيس (${fndCount})` },
+            { id: 'pending' as const, label: `طلبات جديدة بانتظار القبول (${pendingCount})` },
+            { id: 'all' as const, label: `جميع طلاب المنصة (${students.length})` },
+          ].map((t) => (
             <button
-              key={g}
+              key={t.id}
               type="button"
-              onClick={() => setGradeFilter(g)}
-              data-testid={`button-member-grade-${g}`}
-              className={`min-h-[44px] rounded-xl px-4 text-xs font-extrabold transition-colors ${gradeFilter === g ? 'bg-primary text-primary-foreground shadow-sm' : 'border-2 border-border bg-card text-muted-foreground active:bg-secondary'}`}
+              onClick={() => setTrackTab(t.id)}
+              className={`min-h-[42px] rounded-xl px-4 text-xs font-extrabold transition-all ${
+                trackTab === t.id
+                  ? 'bg-[#0a1f5c] text-amber-300 shadow-md'
+                  : 'border border-border bg-background text-muted-foreground hover:text-primary'
+              }`}
             >
-              {g}
+              {t.label}
             </button>
           ))}
           <span className="ms-auto flex flex-wrap gap-2">
-            <button type="button" onClick={() => bulk('all')} disabled={busyUser === '__bulk__' || !shown.length} className={`${touchBtnSoft} px-4 py-2.5 text-xs`} data-testid="button-open-all">
-              <Sprout size={15} /> فتح للكل
+            <button type="button" onClick={() => bulk('all')} disabled={busyUser === '__bulk__' || !shown.length} className={`${touchBtnSoft} px-4 py-2 text-xs`} data-testid="button-open-all">
+              <Sprout size={15} /> فتح التأسيس للكل
             </button>
-            <button type="button" onClick={() => bulk('none')} disabled={busyUser === '__bulk__' || !shown.length} className={`${touchBtnGhost} px-4 py-2.5 text-xs`} data-testid="button-close-all">
+            <button type="button" onClick={() => bulk('none')} disabled={busyUser === '__bulk__' || !shown.length} className={`${touchBtnGhost} px-4 py-2 text-xs`} data-testid="button-close-all">
               <Lock size={15} /> إغلاق للكل
             </button>
           </span>
         </div>
 
-        {loading ? <StateNotice type="loading" /> : !students.length ? (
-          <div className="rounded-3xl border border-dashed border-border bg-card px-6 py-14 text-center">
-            <span className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-3xl bg-secondary text-primary"><UsersRound size={30} /></span>
-            <p className="font-display text-lg font-bold text-primary">لا يوجد طلاب بعد</p>
-            <p className="mt-2 text-sm text-muted-foreground">كل حساب يسجّل نفسه يظهر هنا تلقائياً.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[240px] flex-1">
+            <Search size={18} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="ابحث باسم الطالب أو بريده أو مدينته..."
+              className={`${touchCls} pr-11`}
+              data-testid="input-foundation-member-search"
+            />
+            {q ? (
+              <button type="button" onClick={() => setQ('')} className="absolute left-3 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-xl text-muted-foreground hover:bg-secondary">
+                <X size={16} />
+              </button>
+            ) : null}
           </div>
-        ) : !shown.length ? (
-          <div className="rounded-3xl border border-dashed border-border bg-card px-6 py-12 text-center">
-            <p className="font-semibold text-primary">لا نتائج</p>
-            <p className="mt-1 text-sm text-muted-foreground">جرّب اسماً آخر أو غيّر الصف.</p>
-          </div>
-        ) : (
-          /* ── صف لكل طالب ── */
-          <div className="space-y-2.5">
-            {shown.map((s) => {
-              const allOn = sections.length > 0 && sections.every((x) => s.sectionIds.includes(x.id));
-              const noneOn = s.sectionIds.length === 0;
-              const busy = busyUser === s.id;
-              const openNames = sections.filter((x) => s.sectionIds.includes(x.id)).map((x) => x.subtitle || x.title);
-              return (
-                <div
-                  key={s.id}
-                  data-testid={`member-row-${s.id}`}
-                  className={`overflow-hidden rounded-3xl border bg-card transition-all ${noneOn ? 'border-border opacity-75' : 'border-[#6a1b9a]/35'} ${busy ? 'opacity-60' : ''}`}
-                >
-                  <div className="flex flex-wrap items-center gap-3 p-3 sm:gap-4 sm:p-4">
-                    <div className="flex min-w-[190px] flex-1 items-center gap-3">
+          {trackTab === 'all' && grades.map((g) => (
+            <button
+              key={g}
+              type="button"
+              onClick={() => setGradeFilter(g)}
+              data-testid={`button-member-grade-${g}`}
+              className={`min-h-[42px] rounded-xl px-3.5 text-xs font-extrabold transition-colors ${gradeFilter === g ? 'bg-primary text-primary-foreground shadow-sm' : 'border border-border bg-background text-muted-foreground'}`}
+            >
+              {g}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {loading ? <StateNotice type="loading" /> : !shown.length ? (
+        <div className="rounded-3xl border border-dashed border-border bg-card px-6 py-14 text-center">
+          <span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-secondary text-primary"><UsersRound size={26} /></span>
+          <p className="font-display text-lg font-bold text-primary">لا يوجد طلاب في هذا العرض</p>
+          <p className="mt-1 text-sm text-muted-foreground">جرّب التبديل بين تبويبات «طلاب التأسيس» و«جميع طلاب المنصة».</p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {shown.map((s) => {
+            const fndStudent = isFndStudent(s);
+            const curPortalSections: string[] = Array.isArray(s.portalSections)
+              ? s.portalSections
+              : fndStudent
+                ? DEFAULT_FND_SECTIONS
+                : PORTAL_SECTION_OPTIONS.map((o) => o.key);
+            const showFndSection = curPortalSections.includes('foundation') && s.foundationIntake?.status !== 'rejected';
+            const allOn = sections.length > 0 && sections.every((x) => s.sectionIds.includes(x.id));
+            const noneOn = s.sectionIds.length === 0;
+            const busy = busyUser === s.id;
+
+            return (
+              <div
+                key={s.id}
+                data-testid={`member-row-${s.id}`}
+                className={`overflow-hidden rounded-3xl border bg-card shadow-sm transition-all ${
+                  fndStudent ? 'border-amber-400/50' : 'border-border'
+                } ${busy ? 'opacity-65' : ''}`}
+              >
+                <div className="space-y-4 p-4 sm:p-5">
+                  {/* صف معلومات الطالب + قرار القبول + إظهار قسم التأسيس */}
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex min-w-[230px] flex-1 items-start gap-3">
                       <Avatar name={s.name} src={s.avatarUrl} />
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="truncate text-sm font-extrabold text-primary">{s.name}</p>
+                          <p className="truncate text-base font-extrabold text-primary">{s.name}</p>
+                          {fndStudent && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-l from-[#071538] to-[#17398f] px-2.5 py-0.5 text-[10px] font-extrabold text-amber-300">
+                              <Sprout size={11} /> طالب من التأسيس
+                            </span>
+                          )}
                           {s.foundationIntake?.requestRef && (
-                            <span className="rounded-full bg-[#071538] px-2 py-0.5 font-mono text-[10px] font-bold text-[#f7d774]" dir="ltr">
+                            <span className="rounded-full bg-[#071538]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#071538]" dir="ltr">
                               {s.foundationIntake.requestRef}
                             </span>
                           )}
                           {s.foundationIntake?.status && (
-                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
                               s.foundationIntake.status === 'approved'
                                 ? 'bg-emerald-600 text-white'
                                 : s.foundationIntake.status === 'rejected'
                                   ? 'bg-red-600 text-white'
                                   : 'bg-amber-400 text-[#2b1f00]'
                             }`}>
-                              {s.foundationIntake.status === 'approved' ? 'مقبول' : s.foundationIntake.status === 'rejected' ? 'مرفوض' : 'بانتظار القبول'}
+                              {s.foundationIntake.status === 'approved' ? 'مقبول ✓' : s.foundationIntake.status === 'rejected' ? 'مرفوض' : 'بانتظار القبول'}
                             </span>
                           )}
                         </div>
-                        <p className="mt-0.5 truncate text-[11px] font-semibold text-muted-foreground">
-                          {[s.grade, s.section, s.school].filter(Boolean).join(' · ') || 'بلا بيانات'}
+                        <p className="mt-0.5 truncate text-xs font-semibold text-muted-foreground">
+                          {[s.email, s.grade, s.school].filter(Boolean).join(' · ')}
                         </p>
+
                         {s.foundationIntake && (
-                          <>
-                            <p className="mt-1 flex flex-wrap gap-1 text-[10px] font-bold text-[#0a1f5c]">
-                              {s.foundationIntake.age && <span className="rounded-md bg-[#fbf6e9] px-1.5 py-0.5 border border-[#e6dcc0]">العمر {s.foundationIntake.age}</span>}
-                              {s.foundationIntake.educationLevel && <span className="rounded-md bg-[#fbf6e9] px-1.5 py-0.5 border border-[#e6dcc0]">{s.foundationIntake.educationLevel}</span>}
-                              {s.foundationIntake.studyMode && <span className="rounded-md bg-[#fbf6e9] px-1.5 py-0.5 border border-[#e6dcc0]">{s.foundationIntake.studyMode}</span>}
-                              {s.foundationIntake.weeklyDays && <span className="rounded-md bg-[#fbf6e9] px-1.5 py-0.5 border border-[#e6dcc0]">{s.foundationIntake.weeklyDays} أيام/أسبوع</span>}
-                              {(s.foundationIntake.phone || s.phone) && <span className="rounded-md bg-[#fbf6e9] px-1.5 py-0.5 border border-[#e6dcc0]" dir="ltr">{s.foundationIntake.phone || s.phone}</span>}
-                              {s.foundationIntake.learningGoal && <span className="rounded-md bg-[#fff8dc] px-1.5 py-0.5 border border-[#d9a521]/40">الهدف: {s.foundationIntake.learningGoal}</span>}
-                            </p>
-                            <div className="mt-1.5 flex flex-wrap gap-1.5">
-                              <button
-                                type="button"
-                                disabled={busyUser === s.id}
-                                onClick={() => {
-                                  setBusyUser(s.id);
-                                  jsonFetch(`/api/teacher/foundation/applications/${encodeURIComponent(s.id)}/decision`, {
-                                    method: 'POST',
-                                    body: { decision: 'approved' },
-                                  })
-                                    .then(() => { flash(`تم قبول طلب ${s.name}`); return load(); })
-                                    .catch((e: any) => flash(e?.message || 'تعذر القبول', 'err'))
-                                    .finally(() => setBusyUser(''));
-                                }}
-                                className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-emerald-700"
-                              >
-                                ✓ قبول الطلب
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busyUser === s.id}
-                                onClick={() => {
-                                  const reason = window.prompt(`سبب رفض طلب ${s.name} (اختياري):`, '') || '';
-                                  setBusyUser(s.id);
-                                  jsonFetch(`/api/teacher/foundation/applications/${encodeURIComponent(s.id)}/decision`, {
-                                    method: 'POST',
-                                    body: { decision: 'rejected', reason },
-                                  })
-                                    .then(() => { flash(`تم رفض طلب ${s.name}`); return load(); })
-                                    .catch((e: any) => flash(e?.message || 'تعذر الرفض', 'err'))
-                                    .finally(() => setBusyUser(''));
-                                }}
-                                className="rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-red-700"
-                              >
-                                ✕ رفض الطلب
-                              </button>
-                            </div>
-                          </>
+                          <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-bold text-[#0a1f5c]">
+                            {s.foundationIntake.age && <span className="rounded-lg border border-[#e6dcc0] bg-[#fbf6e9] px-2 py-0.5">العمر: {s.foundationIntake.age}</span>}
+                            {s.foundationIntake.country && <span className="rounded-lg border border-[#e6dcc0] bg-[#fbf6e9] px-2 py-0.5">{s.foundationIntake.country}{s.foundationIntake.city ? ` - ${s.foundationIntake.city}` : ''}</span>}
+                            {s.foundationIntake.educationLevel && <span className="rounded-lg border border-[#e6dcc0] bg-[#fbf6e9] px-2 py-0.5">{s.foundationIntake.educationLevel}</span>}
+                            {s.foundationIntake.arabicSelfLevel && <span className="rounded-lg border border-[#e6dcc0] bg-[#fbf6e9] px-2 py-0.5">المستوى: {s.foundationIntake.arabicSelfLevel}</span>}
+                            {s.foundationIntake.studyMode && <span className="rounded-lg border border-[#e6dcc0] bg-[#fbf6e9] px-2 py-0.5">{s.foundationIntake.studyMode}</span>}
+                            {s.foundationIntake.weeklyDays && <span className="rounded-lg border border-[#e6dcc0] bg-[#fbf6e9] px-2 py-0.5">{s.foundationIntake.weeklyDays} أيام/أسبوع</span>}
+                            {(s.foundationIntake.phone || s.phone) && <span className="rounded-lg border border-[#e6dcc0] bg-[#fbf6e9] px-2 py-0.5" dir="ltr">{s.foundationIntake.phone || s.phone}</span>}
+                            {s.foundationIntake.learningGoal && <span className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-0.5">الهدف: {s.foundationIntake.learningGoal}</span>}
+                          </div>
                         )}
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => toggleAll(s)}
-                      aria-pressed={allOn}
-                      data-testid={`button-toggle-all-${s.id}`}
-                      className={`inline-flex min-h-[52px] shrink-0 items-center gap-2 rounded-2xl px-5 text-sm font-extrabold transition-all active:scale-[.97] ${
-                        allOn
-                          ? 'bg-gradient-to-l from-[#6a1b9a] to-[#8a508f] text-white shadow-lg shadow-[#6a1b9a]/30'
-                          : 'border-2 border-border bg-card text-muted-foreground'
-                      }`}
-                    >
-                      {allOn ? <Check size={17} /> : <Sprout size={17} />}
-                      كل المستويات
-                    </button>
+                    {/* أزرار القرار + إظهار/إخفاء قسم التأسيس */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void updateVisibility(s, { showFoundation: !showFndSection })}
+                        className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-extrabold transition-all ${
+                          showFndSection
+                            ? 'bg-emerald-600 text-white shadow-sm hover:bg-emerald-700'
+                            : 'border border-border bg-secondary text-muted-foreground hover:text-primary'
+                        }`}
+                        data-testid={`button-toggle-show-foundation-${s.id}`}
+                      >
+                        {showFndSection ? <Eye size={15} /> : <EyeOff size={15} />}
+                        {showFndSection ? 'قسم التأسيس: ظاهر ✓' : 'قسم التأسيس: مخفي'}
+                      </button>
 
-                    <div className="flex flex-wrap gap-2">
-                      {sections.map((sec, i) => {
-                        const on = s.sectionIds.includes(sec.id);
+                      {s.foundationIntake && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setBusyUser(s.id);
+                              jsonFetch(`/api/teacher/foundation/applications/${encodeURIComponent(s.id)}/decision`, {
+                                method: 'POST',
+                                body: { decision: 'approved' },
+                              })
+                                .then(() => { flash(`تم قبول طلب ${s.name}`); return load(); })
+                                .catch((e: any) => flash(e?.message || 'تعذر القبول', 'err'))
+                                .finally(() => setBusyUser(''));
+                            }}
+                            className="min-h-[42px] rounded-xl bg-[#0a1f5c] px-3.5 text-xs font-extrabold text-amber-300 hover:brightness-110"
+                          >
+                            ✓ قبول الطلب
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              const reason = window.prompt(`سبب رفض طلب ${s.name} (اختياري):`, '') || '';
+                              setBusyUser(s.id);
+                              jsonFetch(`/api/teacher/foundation/applications/${encodeURIComponent(s.id)}/decision`, {
+                                method: 'POST',
+                                body: { decision: 'rejected', reason },
+                              })
+                                .then(() => { flash(`تم رفض طلب ${s.name}`); return load(); })
+                                .catch((e: any) => flash(e?.message || 'تعذر الرفض', 'err'))
+                                .finally(() => setBusyUser(''));
+                            }}
+                            className="min-h-[42px] rounded-xl bg-red-600 px-3.5 text-xs font-extrabold text-white hover:bg-red-700"
+                          >
+                            ✕ رفض
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* قسم تحديد الأقسام الظاهرة للطالب في البوابة */}
+                  <div className="rounded-2xl border border-border bg-background/70 p-3.5">
+                    <p className="mb-2 text-xs font-extrabold text-primary">
+                      الأقسام الظاهرة للطالب في حسابه (اضغط لإظهار أو إخفاء أي قسم):
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PORTAL_SECTION_OPTIONS.map((opt) => {
+                        const on = curPortalSections.includes(opt.key);
+                        const lockedHome = opt.key === 'home';
                         return (
                           <button
-                            key={sec.id}
+                            key={opt.key}
                             type="button"
-                            onClick={() => toggleLevel(s, sec.id)}
-                            aria-pressed={on}
-                            data-testid={`button-toggle-${s.id}-${sec.id}`}
-                            title={sec.title}
-                            className={`inline-flex min-h-[52px] min-w-[78px] flex-col items-center justify-center rounded-2xl px-3 text-center transition-all active:scale-[.97] ${
-                              on ? 'text-white shadow-md' : 'border-2 border-border bg-card text-muted-foreground'
-                            }`}
-                            style={on ? { background: `linear-gradient(135deg, ${sec.color}, ${sec.color}bb)` } : undefined}
+                            disabled={busy || lockedHome}
+                            onClick={() => togglePortalSection(s, opt.key)}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition-all ${
+                              on
+                                ? 'bg-[#0E7490] text-white shadow-sm'
+                                : 'border border-border bg-card text-muted-foreground hover:border-primary/40'
+                            } ${lockedHome ? 'opacity-85 cursor-default' : ''}`}
                           >
-                            <span className="text-[10px] font-extrabold leading-none opacity-85">
-                              {sec.subtitle || `م${i + 1}`}
-                            </span>
-                            <span className="mt-1 text-[11px] font-extrabold leading-tight">
-                              {on ? 'مفتوح' : 'مغلق'}
-                            </span>
+                            {on ? <Check size={13} /> : <Lock size={12} />}
+                            {opt.label}
                           </button>
                         );
                       })}
                     </div>
                   </div>
 
-                  {/* سطر النتيجة — يقول بالحرف ما الذي يرى الطالب */}
-                  <div className="flex items-center gap-2 border-t border-border bg-secondary/40 px-4 py-2 text-[11px] font-bold">
-                    {busy ? (
-                      <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                        <RefreshCw size={12} className="animate-spin" /> جارٍ الحفظ...
-                      </span>
-                    ) : noneOn ? (
-                      <span className="text-muted-foreground">لا يرى التأسيس — مخفي عنه بالكامل</span>
-                    ) : allOn ? (
-                      <span className="inline-flex items-center gap-1.5 text-[#6a1b9a]">
-                        <CheckCircle2 size={13} /> يرى كل المستويات ({s.sectionIds.length})
-                      </span>
-                    ) : (
-                      <span className="truncate text-muted-foreground">
-                        يرى {s.sectionIds.length} من {sections.length} · {openNames.join('، ')}
-                      </span>
-                    )}
+                  {/* مستويات التأسيس الـ 10 */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleAll(s)}
+                      aria-pressed={allOn}
+                      data-testid={`button-toggle-all-${s.id}`}
+                      className={`inline-flex min-h-[46px] shrink-0 items-center gap-2 rounded-2xl px-4 text-xs font-extrabold transition-all ${
+                        allOn
+                          ? 'bg-gradient-to-l from-[#6a1b9a] to-[#8a508f] text-white shadow-md'
+                          : 'border border-border bg-card text-muted-foreground'
+                      }`}
+                    >
+                      {allOn ? <Check size={15} /> : <Sprout size={15} />}
+                      كل المستويات
+                    </button>
+                    {sections.map((sec, i) => {
+                      const on = s.sectionIds.includes(sec.id);
+                      return (
+                        <button
+                          key={sec.id}
+                          type="button"
+                          onClick={() => toggleLevel(s, sec.id)}
+                          aria-pressed={on}
+                          data-testid={`button-toggle-${s.id}-${sec.id}`}
+                          title={sec.title}
+                          className={`inline-flex min-h-[46px] min-w-[72px] flex-col items-center justify-center rounded-2xl px-2.5 text-center transition-all ${
+                            on ? 'text-white shadow-sm' : 'border border-border bg-card text-muted-foreground'
+                          }`}
+                          style={on ? { background: `linear-gradient(135deg, ${sec.color}, ${sec.color}bb)` } : undefined}
+                        >
+                          <span className="text-[10px] font-extrabold leading-none opacity-85">
+                            {sec.subtitle || `م${i + 1}`}
+                          </span>
+                          <span className="mt-1 text-[10px] font-extrabold leading-tight">
+                            {on ? 'مفتوح' : 'مغلق'}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
 
-        <p className="pt-1 text-center text-[11px] font-bold text-muted-foreground">
-          {shown.length} طالب · {sections.length} مستوى — التغيير يُحفظ فور الضغط بلا زر حفظ.
-        </p>
-      </div>
-    </Modal>
+                <div className="flex items-center justify-between gap-2 border-t border-border bg-secondary/40 px-4 py-2 text-[11px] font-bold">
+                  <span>
+                    {busy
+                      ? 'جارٍ الحفظ...'
+                      : noneOn
+                        ? 'مستويات التأسيس: مغلقة بالكامل'
+                        : allOn
+                          ? `مستويات التأسيس: مفتوحة كلها (${s.sectionIds.length})`
+                          : `يرى ${s.sectionIds.length} من ${sections.length} مستوى`}
+                  </span>
+                  <span className="text-primary">
+                    الأقسام المفعّلة: {curPortalSections.length}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 /* ══════════════════ نموذج الدرس (لمس) ══════════════════ */

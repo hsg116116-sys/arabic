@@ -12,6 +12,7 @@ export type NewStudentDashboardProps = {
   foundationStatus?: string;
   foundationRejectionReason?: string;
   foundationIntake?: any;
+  portalSections?: string[];
   teacherName?: string;
   teacherBio?: string;
   teacherImageUrl?: string;
@@ -135,6 +136,7 @@ export function NewStudentDashboard({
   foundationStatus,
   foundationRejectionReason,
   foundationIntake,
+  portalSections,
   teacherName,
   teacherBio,
   teacherImageUrl,
@@ -153,7 +155,9 @@ export function NewStudentDashboard({
   const portal = portalCtx?.portal;
   const trackLabel = curriculum === 'التأسيس' || grade === 'التأسيس' ? 'التأسيس الشامل' : (curriculum || 'المنهج الفلسطيني');
   const isFoundationPrimary = curriculum === 'التأسيس' || grade === 'التأسيس';
-  const showFoundationCard = !accountLocked && (isFoundationPrimary || Boolean(foundationEnabled));
+  const canSee = (key: string) =>
+    portalSections ? portalSections.includes(key) : isFoundationPrimary ? ['home', 'foundation', 'profile', 'plans', 'support'].includes(key) : true;
+  const showFoundationCard = !accountLocked && canSee('foundation') && (isFoundationPrimary || Boolean(foundationEnabled));
 
   const firstName = studentName.split(' ')[0] || 'بطلنا';
   const gradeNum = gradeNumberFromLabel(grade);
@@ -405,15 +409,26 @@ export function NewStudentDashboard({
               ١٠ مستويات متدرجة و١٢٤ درساً تفاعلياً في القراءة والكتابة والإملاء والنحو بإشراف{' '}
               {teacherName || 'المعلم أحمد يحيى الأسطل'}.
             </p>
-            <button
-              type="button"
-              className="btn"
-              style={{ marginTop: '14px', background: 'linear-gradient(180deg,#f7d774,#d9a521)', color: '#1b1400' }}
-              onClick={() => setLocation('/student/foundation')}
-              data-testid="button-open-foundation"
-            >
-              <SpIcon name="ly" /> ابدأ مستويات التأسيس
-            </button>
+            {canSee('foundation') ? (
+              <button
+                type="button"
+                className="btn"
+                style={{ marginTop: '14px', background: 'linear-gradient(180deg,#f7d774,#d9a521)', color: '#1b1400' }}
+                onClick={() => setLocation('/student/foundation')}
+                data-testid="button-open-foundation"
+              >
+                <SpIcon name="ly" /> ابدأ مستويات التأسيس
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn"
+                style={{ marginTop: '14px', background: 'linear-gradient(180deg,#f7d774,#d9a521)', color: '#1b1400' }}
+                onClick={() => setLocation('/student/profile')}
+              >
+                <SpIcon name="user" /> فتح ملفي الشخصي
+              </button>
+            )}
           </div>
         </div>
       ) : (
@@ -493,11 +508,19 @@ export function NewStudentDashboard({
         <div className="space-y-6">
           <div className="grid">
             {[
-              { path: '/student/foundation', title: 'مستويات التأسيس', sub: '١٠ مستويات متدرجة بالدروس والتدريبات والملفات', icon: 'ly', badge: 'ابدأ الآن' },
-              { path: '/student/profile', title: 'ملفي الشخصي', sub: 'بياناتي واستمارة التأسيس وبطاقة الطالب', icon: 'user', badge: 'محدّث' },
-              { action: () => portalCtx?.openPlansSupport('plans'), title: 'الخطط الشهرية', sub: 'استعراض الباقات المتاحة ومزايا المتابعة', icon: 'trophy', badge: 'الباقات' },
-              { action: () => portalCtx?.openPlansSupport('support'), title: 'الدعم الفني', sub: 'التواصل المباشر مع المعلم وفريق المنصة', icon: 'help', badge: 'متصل' },
-            ].map((q: any, i) => (
+              { key: 'foundation', path: '/student/foundation', title: 'مستويات التأسيس', sub: '١٠ مستويات متدرجة بالدروس والتدريبات والملفات', icon: 'ly', badge: 'ابدأ الآن' },
+              { key: 'courses', path: '/student/courses', title: 'الوحدات التعليمية', sub: 'دروس المنهاج والوحدات المفعّلة لك', icon: 'book', badge: `${courses.length} وحدة` },
+              { key: 'summaries', path: '/student/summaries', title: 'الملخصات وأوراق العمل', sub: 'ملخصات الدروس وأوراق العمل', icon: 'file', badge: 'متاح' },
+              { key: 'notebook', path: '/student/notebook', title: 'دفتري', sub: 'صوّر دفترك وسلّمه', icon: 'pen', badge: pendingNotebooksCount ? `${pendingNotebooksCount} بانتظارك` : 'محدّث' },
+              { key: 'assessments', path: '/student/assessments', title: 'التقييمات والاختبارات', sub: 'قياس فهمك أولاً بأول', icon: 'tg', badge: `${activeExamsCount} اختبارات` },
+              { key: 'assignments', path: '/student/assignments', title: 'الواجبات', sub: 'تكليفات الأستاذ', icon: 'ck', badge: 'متاح' },
+              { key: 'announcements', path: '/student/announcements', title: 'الإعلانات', sub: 'رسائل وتنبيهات الأستاذ', icon: 'bell', badge: `${announcements.length}` },
+              { key: 'profile', path: '/student/profile', title: 'ملفي الشخصي', sub: 'بياناتي واستمارة التأسيس وبطاقة الطالب', icon: 'user', badge: 'محدّث' },
+              { key: 'plans', action: () => portalCtx?.openPlansSupport('plans'), title: 'الخطط الشهرية', sub: 'استعراض الباقات المتاحة ومزايا المتابعة', icon: 'trophy', badge: 'الباقات' },
+              { key: 'support', action: () => portalCtx?.openPlansSupport('support'), title: 'الدعم الفني', sub: 'التواصل المباشر مع المعلم وفريق المنصة', icon: 'help', badge: 'متصل' },
+            ]
+              .filter((q) => canSee(q.key))
+              .map((q: any, i) => (
               <div
                 key={q.title}
                 className="card qt rv on"

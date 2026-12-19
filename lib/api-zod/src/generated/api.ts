@@ -100,6 +100,7 @@ export const GetStudentDashboardResponse = zod.object({
   "foundationStatus": zod.string().optional(),
   "foundationRejectionReason": zod.string().optional(),
   "accountLocked": zod.boolean().optional(),
+  "portalSections": zod.array(zod.string()).optional(),
   "foundationIntake": FoundationIntakeSchema.nullable().optional(),
   "book": zod.nullable(BookM)
 }),

@@ -1174,6 +1174,19 @@ export function StudentPortalShell({
   const foundationStatus = String((student as any)?.foundationStatus || '');
   const foundationRejectionReason = String((student as any)?.foundationRejectionReason || '');
   const foundationIntake = (student as any)?.foundationIntake || null;
+  const portalSectionsRaw: string[] | undefined = Array.isArray((student as any)?.portalSections)
+    ? (student as any).portalSections
+    : undefined;
+  const canSeePortalSection = useCallback(
+    (key: string): boolean => {
+      if (portalSectionsRaw) return portalSectionsRaw.includes(key);
+      if (isFoundationTrack) {
+        return ['home', 'foundation', 'profile', 'plans', 'support'].includes(key);
+      }
+      return true;
+    },
+    [portalSectionsRaw, isFoundationTrack],
+  );
 
   const xp = portal?.profile?.xp ?? 0;
   const streak = portal?.profile?.streak ?? 1;
@@ -1181,16 +1194,27 @@ export function StudentPortalShell({
 
   const navItems = useMemo(() => {
     if (isFoundationTrack) {
-      return [
-        { path: '/student', label: 'الصفحة الرئيسية', icon: 'home', locked: false },
+      const fndList: Array<{ path: string; label: string; icon: string; locked?: boolean; key: string }> = [
+        { key: 'home', path: '/student', label: 'الصفحة الرئيسية', icon: 'home', locked: false },
         {
+          key: 'foundation',
           path: '/student/foundation',
           label: accountLocked ? 'التأسيس (مغلق)' : 'التأسيس',
           icon: 'ly',
           locked: accountLocked,
         },
-        { path: '/student/profile', label: 'ملفي الشخصي', icon: 'user', locked: false },
+        { key: 'courses', path: '/student/courses', label: 'الوحدات التعليمية', icon: 'book' },
+        { key: 'summaries', path: '/student/summaries', label: 'الملخصات وأوراق العمل', icon: 'file' },
+        { key: 'notebook', path: '/student/notebook', label: 'دفتري', icon: 'pen' },
+        { key: 'assessments', path: '/student/assessments', label: 'التقييمات', icon: 'tg' },
+        { key: 'assignments', path: '/student/assignments', label: 'الواجبات', icon: 'ck' },
+        { key: 'announcements', path: '/student/announcements', label: 'الإعلانات', icon: 'bell' },
+        { key: 'profile', path: '/student/profile', label: 'ملفي الشخصي', icon: 'user', locked: false },
       ];
+      return fndList.filter((it) => {
+        if (it.key === 'home') return true;
+        return canSeePortalSection(it.key);
+      });
     }
     if (accountLocked) {
       return [
@@ -1205,7 +1229,7 @@ export function StudentPortalShell({
       { path: '/student', label: 'نظرة عامة', icon: 'home' },
       { path: '/student/courses', label: 'الوحدات التعليمية', icon: 'book' },
     ];
-    if (foundationEnabled) {
+    if (foundationEnabled && canSeePortalSection('foundation')) {
       items.push({ path: '/student/foundation', label: 'التأسيس', icon: 'ly' });
     }
     items.push(
@@ -1217,10 +1241,10 @@ export function StudentPortalShell({
       { path: '/student/profile', label: 'ملفي الشخصي', icon: 'user' }
     );
     return items;
-  }, [foundationEnabled, accountLocked, isFoundationTrack]);
+  }, [foundationEnabled, accountLocked, isFoundationTrack, canSeePortalSection]);
 
   const isLockedRoute =
-    accountLocked &&
+    (accountLocked || (location.startsWith('/student/foundation') && !canSeePortalSection('foundation'))) &&
     location !== '/student' &&
     !location.startsWith('/student/profile') &&
     !location.startsWith('/student/card');
@@ -1443,36 +1467,40 @@ export function StudentPortalShell({
               <small>أرض اللغة · بوابة الطالب</small>
             </div>
 
-            <button
-              type="button"
-              className="sup"
-              style={{
-                marginBottom: '8px',
-                background: 'linear-gradient(135deg, rgba(247,215,116,.18), rgba(217,165,33,.12))',
-                borderColor: 'rgba(247,215,116,.45)',
-              }}
-              onClick={() => openPlansSupport('plans')}
-              data-testid="button-sidebar-plans"
-            >
-              <SpIcon name="trophy" />
-              <span>
-                الخطط الشهرية
-                <small>الباقات والأسعار والتفعيل</small>
-              </span>
-            </button>
+            {canSeePortalSection('plans') && (
+              <button
+                type="button"
+                className="sup"
+                style={{
+                  marginBottom: '8px',
+                  background: 'linear-gradient(135deg, rgba(247,215,116,.18), rgba(217,165,33,.12))',
+                  borderColor: 'rgba(247,215,116,.45)',
+                }}
+                onClick={() => openPlansSupport('plans')}
+                data-testid="button-sidebar-plans"
+              >
+                <SpIcon name="trophy" />
+                <span>
+                  الخطط الشهرية
+                  <small>الباقات والأسعار والتفعيل</small>
+                </span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              className="sup"
-              onClick={() => openPlansSupport('support')}
-              data-testid="button-sidebar-support"
-            >
-              <SpIcon name="help" />
-              <span>
-                الدعم الفني
-                <small>تحدّث مع الدعم والأستاذ</small>
-              </span>
-            </button>
+            {canSeePortalSection('support') && (
+              <button
+                type="button"
+                className="sup"
+                onClick={() => openPlansSupport('support')}
+                data-testid="button-sidebar-support"
+              >
+                <SpIcon name="help" />
+                <span>
+                  الدعم الفني
+                  <small>تحدّث مع الدعم والأستاذ</small>
+                </span>
+              </button>
+            )}
           </aside>
 
           <div id="bk" className={drawerOpen ? 'on' : ''} onClick={() => setDrawerOpen(false)} />
@@ -1641,7 +1669,19 @@ export function StudentPortalShell({
         </div>
 
         {isFoundationTrack && (
-          <nav className="sp-fnd-bnav" aria-label="أقسام التأسيس">
+          <nav
+            className="sp-fnd-bnav"
+            aria-label="أقسام التأسيس"
+            style={{
+              gridTemplateColumns: `repeat(${
+                1 +
+                (canSeePortalSection('foundation') ? 1 : 0) +
+                (canSeePortalSection('profile') ? 1 : 0) +
+                (canSeePortalSection('plans') ? 1 : 0) +
+                (canSeePortalSection('support') ? 1 : 0)
+              }, minmax(0, 1fr))`,
+            }}
+          >
             <button
               type="button"
               className={`sp-fnd-bnav__btn ${location === '/student' ? 'act' : ''}`}
@@ -1650,39 +1690,47 @@ export function StudentPortalShell({
               <SpIcon name="home" />
               <span>الرئيسية</span>
             </button>
-            <button
-              type="button"
-              className={`sp-fnd-bnav__btn ${location.startsWith('/student/foundation') ? 'act' : ''} ${accountLocked ? 'is-locked' : ''}`}
-              onClick={() => navigate('/student/foundation')}
-            >
-              {accountLocked && <span className="sp-fnd-bnav__lock">🔒</span>}
-              <SpIcon name="ly" />
-              <span>التأسيس</span>
-            </button>
-            <button
-              type="button"
-              className={`sp-fnd-bnav__btn ${location.startsWith('/student/profile') ? 'act' : ''}`}
-              onClick={() => navigate('/student/profile')}
-            >
-              <SpIcon name="user" />
-              <span>ملفي</span>
-            </button>
-            <button
-              type="button"
-              className="sp-fnd-bnav__btn"
-              onClick={() => openPlansSupport('plans')}
-            >
-              <SpIcon name="trophy" />
-              <span>الخطط</span>
-            </button>
-            <button
-              type="button"
-              className="sp-fnd-bnav__btn"
-              onClick={() => openPlansSupport('support')}
-            >
-              <SpIcon name="help" />
-              <span>الدعم</span>
-            </button>
+            {canSeePortalSection('foundation') && (
+              <button
+                type="button"
+                className={`sp-fnd-bnav__btn ${location.startsWith('/student/foundation') ? 'act' : ''} ${accountLocked ? 'is-locked' : ''}`}
+                onClick={() => navigate('/student/foundation')}
+              >
+                {accountLocked && <span className="sp-fnd-bnav__lock">🔒</span>}
+                <SpIcon name="ly" />
+                <span>التأسيس</span>
+              </button>
+            )}
+            {canSeePortalSection('profile') && (
+              <button
+                type="button"
+                className={`sp-fnd-bnav__btn ${location.startsWith('/student/profile') ? 'act' : ''}`}
+                onClick={() => navigate('/student/profile')}
+              >
+                <SpIcon name="user" />
+                <span>ملفي</span>
+              </button>
+            )}
+            {canSeePortalSection('plans') && (
+              <button
+                type="button"
+                className="sp-fnd-bnav__btn"
+                onClick={() => openPlansSupport('plans')}
+              >
+                <SpIcon name="trophy" />
+                <span>الخطط</span>
+              </button>
+            )}
+            {canSeePortalSection('support') && (
+              <button
+                type="button"
+                className="sp-fnd-bnav__btn"
+                onClick={() => openPlansSupport('support')}
+              >
+                <SpIcon name="help" />
+                <span>الدعم</span>
+              </button>
+            )}
           </nav>
         )}
 

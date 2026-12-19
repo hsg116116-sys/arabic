@@ -33139,6 +33139,7 @@ var init_api = __esm({
         "foundationStatus": stringType().optional(),
         "foundationRejectionReason": stringType().optional(),
         "accountLocked": booleanType().optional(),
+        "portalSections": arrayType(stringType()).optional(),
         "foundationIntake": FoundationIntakeSchema.nullable().optional(),
         "book": nullableType(BookM)
       }),
@@ -38672,9 +38673,13 @@ var init_foundation = __esm({
         const byUser = {};
         for (const m of members || []) (byUser[m.user_id] ||= []).push(m.section_id);
         const intakeByUser = {};
+        const portalSectionsByUser = {};
         for (const p of portalRows || []) {
           const fi = p?.settings?.foundationIntake;
           if (fi && p?.student_id) intakeByUser[p.student_id] = fi;
+          if (p?.student_id && Array.isArray(p?.settings?.portalSections)) {
+            portalSectionsByUser[p.student_id] = p.settings.portalSections;
+          }
         }
         res.json({
           sections: (sections || []).map((s) => ({
@@ -38701,7 +38706,8 @@ var init_foundation = __esm({
             status: s.status || "",
             avatarUrl: s.avatar_url || "",
             sectionIds: byUser[s.id] || [],
-            foundationIntake: intakeByUser[s.id] || null
+            foundationIntake: intakeByUser[s.id] || null,
+            portalSections: portalSectionsByUser[s.id] ?? null
           }))
         });
       } catch (err) {
@@ -39120,12 +39126,23 @@ ${body}` : body;
         const { data: portalRows } = await supabaseQuery(
           `student_portal_profiles?student_id=eq.${enc3(userId)}&select=settings&limit=1`
         );
-        const existingIntake = portalRows?.[0]?.settings?.foundationIntake || {};
+        const prevSettings = portalRows?.[0]?.settings && typeof portalRows[0].settings === "object" ? portalRows[0].settings : {};
+        const existingIntake = prevSettings.foundationIntake || {};
         const updatedIntake = await saveFoundationIntake(userId, {
           ...existingIntake,
           status: decision,
           reviewedAt: (/* @__PURE__ */ new Date()).toISOString(),
           rejectionReason: decision === "rejected" ? reason || "\u0644\u0645 \u064A\u062A\u0645 \u0642\u0628\u0648\u0644 \u0627\u0644\u0637\u0644\u0628 \u062D\u0627\u0644\u064A\u0627\u064B\u060C \u062A\u0648\u0627\u0635\u0644 \u0645\u0639 \u0627\u0644\u062F\u0639\u0645 \u0627\u0644\u0641\u0646\u064A \u0644\u0645\u0632\u064A\u062F \u0645\u0646 \u0627\u0644\u062A\u0641\u0627\u0635\u064A\u0644." : ""
+        });
+        const curSections = Array.isArray(prevSettings.portalSections) ? prevSettings.portalSections : ["home", "foundation", "profile", "plans", "support"];
+        const nextSections = decision === "approved" ? Array.from(/* @__PURE__ */ new Set([...curSections, "home", "foundation", "profile"])) : curSections.filter((x) => x !== "foundation");
+        await supabaseQuery(`student_portal_profiles?student_id=eq.${enc3(userId)}`, {
+          method: "PATCH",
+          body: {
+            settings: { ...prevSettings, foundationIntake: updatedIntake, portalSections: nextSections },
+            updated_at: (/* @__PURE__ */ new Date()).toISOString()
+          }
+        }).catch(() => {
         });
         await supabaseQuery(`profiles?id=eq.${enc3(userId)}`, {
           method: "PATCH",
@@ -39152,6 +39169,75 @@ ${body}` : body;
       } catch (err) {
         logger.error({ err }, "POST foundation application decision failed");
         res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u0646\u0641\u064A\u0630 \u0642\u0631\u0627\u0631 \u0627\u0644\u0637\u0644\u0628" });
+      }
+    });
+    router4.put("/teacher/foundation/student-visibility", requireAdmin, async (req, res) => {
+      try {
+        const userId = String(req.body?.userId || "").trim();
+        if (!userId) {
+          res.status(400).json({ error: "\u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
+          return;
+        }
+        const { data: rows } = await supabaseQuery(
+          `student_portal_profiles?student_id=eq.${enc3(userId)}&select=student_id,settings&limit=1`
+        );
+        const prevSettings = rows?.[0]?.settings && typeof rows[0].settings === "object" ? rows[0].settings : {};
+        const allowedKeys = /* @__PURE__ */ new Set([
+          "home",
+          "foundation",
+          "profile",
+          "plans",
+          "support",
+          "courses",
+          "summaries",
+          "notebook",
+          "assessments",
+          "assignments",
+          "announcements"
+        ]);
+        let nextSections = Array.isArray(req.body?.portalSections) ? Array.from(new Set(req.body.portalSections.map((x) => String(x)).filter((k) => allowedKeys.has(k)))) : Array.isArray(prevSettings.portalSections) ? prevSettings.portalSections : ["home", "foundation", "profile", "plans", "support"];
+        if (!nextSections.includes("home")) nextSections.unshift("home");
+        const nextSettings = {
+          ...prevSettings,
+          portalSections: nextSections
+        };
+        if (typeof req.body?.showFoundation === "boolean") {
+          if (req.body.showFoundation) {
+            if (!nextSections.includes("foundation")) nextSections.push("foundation");
+            if (prevSettings.foundationIntake) {
+              nextSettings.foundationIntake = {
+                ...prevSettings.foundationIntake,
+                status: "approved",
+                reviewedAt: (/* @__PURE__ */ new Date()).toISOString(),
+                rejectionReason: ""
+              };
+            }
+            await enrollUserInVisibleFoundation(userId);
+          } else {
+            nextSections = nextSections.filter((k) => k !== "foundation");
+            nextSettings.portalSections = nextSections;
+          }
+        }
+        if (rows && rows.length > 0) {
+          await supabaseQuery(`student_portal_profiles?student_id=eq.${enc3(userId)}`, {
+            method: "PATCH",
+            body: { settings: nextSettings, updated_at: (/* @__PURE__ */ new Date()).toISOString() }
+          });
+        } else {
+          await supabaseQuery("student_portal_profiles", {
+            method: "POST",
+            body: [{ student_id: userId, settings: nextSettings, updated_at: (/* @__PURE__ */ new Date()).toISOString() }]
+          });
+        }
+        res.json({
+          ok: true,
+          userId,
+          portalSections: nextSections,
+          foundationIntake: nextSettings.foundationIntake || null
+        });
+      } catch (err) {
+        logger.error({ err }, "PUT foundation student visibility failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0635\u0644\u0627\u062D\u064A\u0627\u062A \u0627\u0644\u0638\u0647\u0648\u0631 \u0644\u0644\u0637\u0627\u0644\u0628" });
       }
     });
     router4.get("/teacher/foundation/storage/status", requireAdmin, async (req, res) => {
@@ -39583,12 +39669,15 @@ var init_platform = __esm({
           supabaseQuery(`foundation_members?user_id=eq.${encodeURIComponent(activeStudent.id)}&select=id&limit=1`),
           supabaseQuery(`student_portal_profiles?student_id=eq.${encodeURIComponent(activeStudent.id)}&select=settings&limit=1`).catch(() => ({ data: [] }))
         ]);
-        const foundationIntake = portalProfRows?.[0]?.settings?.foundationIntake || null;
+        const portalSettings = portalProfRows?.[0]?.settings && typeof portalProfRows[0].settings === "object" ? portalProfRows[0].settings : {};
+        const foundationIntake = portalSettings.foundationIntake || null;
+        const portalSections = Array.isArray(portalSettings.portalSections) ? portalSettings.portalSections : void 0;
         const isFoundationTrack2 = detectStudentCurriculum(activeStudent) === "\u0627\u0644\u062A\u0623\u0633\u064A\u0633";
         const foundationStatus = foundationIntake?.status ? String(foundationIntake.status) : isFoundationTrack2 ? "approved" : "";
         const accountLocked = isFoundationTrack2 && (foundationStatus === "pending" || foundationStatus === "rejected");
-        let foundationEnabled = !accountLocked && (isFoundationTrack2 && foundationStatus === "approved" || (foundationMemRows || []).length > 0);
-        if (!accountLocked && isFoundationTrack2 && foundationStatus === "approved" && (foundationMemRows || []).length === 0) {
+        const hiddenByTeacher = portalSections !== void 0 && !portalSections.includes("foundation");
+        let foundationEnabled = !accountLocked && !hiddenByTeacher && (isFoundationTrack2 && foundationStatus === "approved" || (foundationMemRows || []).length > 0);
+        if (!accountLocked && !hiddenByTeacher && isFoundationTrack2 && foundationStatus === "approved" && (foundationMemRows || []).length === 0) {
           await enrollUserInVisibleFoundation(activeStudent.id);
           foundationEnabled = true;
         }
@@ -39644,6 +39733,7 @@ var init_platform = __esm({
             foundationStatus,
             foundationRejectionReason: foundationIntake?.rejectionReason || "",
             accountLocked,
+            ...portalSections ? { portalSections } : {},
             book: studentBook
           },
           progress: progressPercent,
