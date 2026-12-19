@@ -8,6 +8,7 @@ import {
   useLogoutAccount,
 } from '@workspace/api-client-react';
 import { SpIcon } from './StudentPortalIcons';
+import { PlansAndSupportModal } from './PlansAndSupportModal';
 import { getCairoDayIndex, getDailyGoalXp, getFocusTimerXp, type DailyGoalStatus } from '../lib/focus-goals';
 import {
   getCairoMinuteOfDay,
@@ -108,6 +109,7 @@ type PortalCtxValue = {
   dark: boolean;
   toggleDark: () => void;
   updatePortalProfile: (patch: Record<string, unknown>) => Promise<boolean>;
+  openPlansSupport: (mode: 'plans' | 'support', planName?: string) => void;
   reminders: {
     permission: BrowserNotifPermission;
     pushConnected: boolean;
@@ -472,6 +474,8 @@ export function StudentPortalShell({
   const [portal, setPortal] = useState<PortalOverview | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [ddOpen, setDdOpen] = useState<'notif' | 'profile' | null>(null);
+  const [plansModalMode, setPlansModalMode] = useState<'plans' | 'support' | null>(null);
+  const [plansPrefillPlan, setPlansPrefillPlan] = useState('');
   const [notifFilter, setNotifFilter] = useState<'all' | 'u' | 'task'>('all');
   const [readIds, setReadIds] = useState<string[]>(() => {
     try {
@@ -1159,15 +1163,45 @@ export function StudentPortalShell({
   const fullName = student?.name || 'طالب أرض اللغة';
   const firstName = fullName.split(' ')[0] || 'بطلنا';
   const grade = student?.grade || 'الصف العاشر';
+  const curriculumLabel =
+    (student as any)?.curriculum ||
+    ((student as any)?.branch === 'التأسيس' || grade === 'التأسيس' ? 'التأسيس الشامل' : 'المنهج الفلسطيني');
+  const isFoundationTrack =
+    curriculumLabel === 'التأسيس' || curriculumLabel === 'التأسيس الشامل' || grade === 'التأسيس';
   const progress = dashQuery.data?.progress ?? 0;
-  const foundationEnabled = Boolean((student as any)?.foundationEnabled);
+  const foundationEnabled = Boolean((student as any)?.foundationEnabled) || (isFoundationTrack && !(student as any)?.accountLocked);
+  const accountLocked = Boolean((student as any)?.accountLocked);
+  const foundationStatus = String((student as any)?.foundationStatus || '');
+  const foundationRejectionReason = String((student as any)?.foundationRejectionReason || '');
+  const foundationIntake = (student as any)?.foundationIntake || null;
 
   const xp = portal?.profile?.xp ?? 0;
   const streak = portal?.profile?.streak ?? 1;
   const lvl = computeLevel(xp);
 
   const navItems = useMemo(() => {
-    const items: Array<{ path: string; label: string; icon: string }> = [
+    if (isFoundationTrack) {
+      return [
+        { path: '/student', label: 'الصفحة الرئيسية', icon: 'home', locked: false },
+        {
+          path: '/student/foundation',
+          label: accountLocked ? 'التأسيس (مغلق)' : 'التأسيس',
+          icon: 'ly',
+          locked: accountLocked,
+        },
+        { path: '/student/profile', label: 'ملفي الشخصي', icon: 'user', locked: false },
+      ];
+    }
+    if (accountLocked) {
+      return [
+        { path: '/student', label: 'الصفحة الرئيسية', icon: 'home', locked: false },
+        { path: '/student/profile', label: 'ملفي الشخصي', icon: 'user', locked: false },
+        { path: '/student/foundation', label: 'التأسيس (مغلق)', icon: 'ly', locked: true },
+        { path: '/student/courses', label: 'الدروس (مغلق)', icon: 'book', locked: true },
+        { path: '/student/assessments', label: 'الاختبارات (مغلق)', icon: 'tg', locked: true },
+      ];
+    }
+    const items: Array<{ path: string; label: string; icon: string; locked?: boolean }> = [
       { path: '/student', label: 'نظرة عامة', icon: 'home' },
       { path: '/student/courses', label: 'الوحدات التعليمية', icon: 'book' },
     ];
@@ -1183,7 +1217,13 @@ export function StudentPortalShell({
       { path: '/student/profile', label: 'ملفي الشخصي', icon: 'user' }
     );
     return items;
-  }, [foundationEnabled]);
+  }, [foundationEnabled, accountLocked, isFoundationTrack]);
+
+  const isLockedRoute =
+    accountLocked &&
+    location !== '/student' &&
+    !location.startsWith('/student/profile') &&
+    !location.startsWith('/student/card');
 
   const pageTitle = useMemo(() => {
     const found = ROUTE_TITLES.find(([prefix]) => location.startsWith(prefix));
@@ -1281,9 +1321,16 @@ export function StudentPortalShell({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const openPlansSupport = useCallback((mode: 'plans' | 'support', planName = '') => {
+    setDrawerOpen(false);
+    setDdOpen(null);
+    setPlansPrefillPlan(planName);
+    setPlansModalMode(mode);
+  }, []);
+
   const ctxValue = useMemo<PortalCtxValue>(
     () => ({
-      portal, reloadPortal, toast, dark, toggleDark, updatePortalProfile,
+      portal, reloadPortal, toast, dark, toggleDark, updatePortalProfile, openPlansSupport,
       reminders: {
         permission: notifPermission,
         pushConnected,
@@ -1310,14 +1357,21 @@ export function StudentPortalShell({
         showDock: showFocusDock,
       },
     }),
-    [portal, reloadPortal, toast, dark, toggleDark, updatePortalProfile, notifPermission, pushConnected, pushSupported, reminderBusy, refreshPermission, toggleReminderWithPermission, requestAndSyncPush, sendTestNotification, focusTimer, setFocusDuration, toggleFocusTimer, resetFocusTimer, hideFocusDock, showFocusDock]
+    [portal, reloadPortal, toast, dark, toggleDark, updatePortalProfile, openPlansSupport, notifPermission, pushConnected, pushSupported, reminderBusy, refreshPermission, toggleReminderWithPermission, requestAndSyncPush, sendTestNotification, focusTimer, setFocusDuration, toggleFocusTimer, resetFocusTimer, hideFocusDock, showFocusDock]
   );
 
   const isHome = location === '/student';
 
   return (
     <PortalCtx.Provider value={ctxValue}>
-      <div className="sp-root" data-t={dark ? 'dark' : ''} data-c="pal" data-g="10" data-focus-dock={focusTimer.engaged && focusTimer.dockVisible ? 'on' : undefined}>
+      <div
+        className="sp-root"
+        data-t={dark ? 'dark' : ''}
+        data-c="pal"
+        data-g="10"
+        data-fnd-track={isFoundationTrack ? '1' : undefined}
+        data-focus-dock={focusTimer.engaged && focusTimer.dockVisible ? 'on' : undefined}
+      >
         <div id="sp-app" className="on">
           {/* SIDEBAR */}
           <aside id="sd" className={drawerOpen ? 'on' : ''}>
@@ -1341,7 +1395,7 @@ export function StudentPortalShell({
                 <span className="av">{firstName[0]}</span>
                 <div>
                   <b className="dp">{fullName}</b>
-                  <small>{grade} · المنهج الفلسطيني</small>
+                  <small>{grade === 'التأسيس' ? 'التأسيس الشامل من الصفر' : `${grade} · ${curriculumLabel}`}</small>
                 </div>
               </div>
               <div style={{ marginTop: '12px', fontSize: '.8rem', display: 'flex', justifyContent: 'space-between' }}>
@@ -1369,10 +1423,13 @@ export function StudentPortalShell({
                     key={n.path}
                     onClick={() => navigate(n.path)}
                     className={active ? 'act' : ''}
-                    style={{ animationDelay: `${i * 50}ms` }}
+                    style={{
+                      animationDelay: `${i * 50}ms`,
+                      ...(n.locked ? { opacity: 0.65 } : {}),
+                    }}
                   >
                     <span className="ib">
-                      <SpIcon name={n.icon} />
+                      <SpIcon name={n.locked ? 'lock' : n.icon} />
                     </span>
                     {n.label}
                     <SpIcon name="ch" className="ch" />
@@ -1389,12 +1446,31 @@ export function StudentPortalShell({
             <button
               type="button"
               className="sup"
-              onClick={() => navigate('/student/profile?tab=help')}
+              style={{
+                marginBottom: '8px',
+                background: 'linear-gradient(135deg, rgba(247,215,116,.18), rgba(217,165,33,.12))',
+                borderColor: 'rgba(247,215,116,.45)',
+              }}
+              onClick={() => openPlansSupport('plans')}
+              data-testid="button-sidebar-plans"
+            >
+              <SpIcon name="trophy" />
+              <span>
+                الخطط الشهرية
+                <small>الباقات والأسعار والتفعيل</small>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="sup"
+              onClick={() => openPlansSupport('support')}
+              data-testid="button-sidebar-support"
             >
               <SpIcon name="help" />
               <span>
                 الدعم الفني
-                <small>أسئلة شائعة وراسل الأستاذ</small>
+                <small>تحدّث مع الدعم والأستاذ</small>
               </span>
             </button>
           </aside>
@@ -1404,14 +1480,16 @@ export function StudentPortalShell({
           {/* MAIN CONTENT */}
           <main onClick={() => ddOpen && setDdOpen(null)}>
             <header>
-              <button
-                type="button"
-                className="ib2 mm"
-                onClick={() => setDrawerOpen(true)}
-                aria-label="القائمة"
-              >
-                <SpIcon name="menu" />
-              </button>
+              {!isFoundationTrack && (
+                <button
+                  type="button"
+                  className="ib2 mm"
+                  onClick={() => setDrawerOpen(true)}
+                  aria-label="القائمة"
+                >
+                  <SpIcon name="menu" />
+                </button>
+              )}
               <div className="bc">
                 <small>{platformName} / بوابة الطالب</small>
                 <b>{pageTitle}</b>
@@ -1487,10 +1565,126 @@ export function StudentPortalShell({
                   </div>
                 </div>
               )}
-              {children}
+              {isLockedRoute ? (
+                <div
+                  className="card"
+                  style={{
+                    padding: '34px 26px',
+                    textAlign: 'center',
+                    background: 'linear-gradient(160deg, #071538 0%, #0a1f5c 52%, #050c24 100%)',
+                    color: '#fff',
+                    border: '2px solid #d9a521',
+                    borderRadius: '28px',
+                    boxShadow: '0 26px 60px -24px rgba(5,12,36,.85)',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '74px',
+                      height: '74px',
+                      margin: '0 auto 14px',
+                      borderRadius: '50%',
+                      background: 'linear-gradient(180deg, #f7d774, #d9a521)',
+                      color: '#2b1f00',
+                      display: 'grid',
+                      placeItems: 'center',
+                      boxShadow: '0 0 0 8px rgba(247,215,116,.18)',
+                    }}
+                  >
+                    <SpIcon name="lock" />
+                  </div>
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      padding: '4px 14px',
+                      borderRadius: '999px',
+                      fontSize: '.78rem',
+                      fontWeight: 900,
+                      background: foundationStatus === 'rejected' ? 'rgba(239,68,68,.2)' : 'rgba(247,215,116,.16)',
+                      color: foundationStatus === 'rejected' ? '#fecaca' : '#f7d774',
+                      border: '1px solid rgba(247,215,116,.45)',
+                    }}
+                  >
+                    {foundationStatus === 'rejected'
+                      ? 'لم يتم تفعيل الطلب'
+                      : 'طلب الالتحاق قيد مراجعة الأستاذ'}
+                    {foundationIntake?.requestRef ? ` · ${foundationIntake.requestRef}` : ''}
+                  </span>
+                  <h2 style={{ marginTop: '12px', fontSize: '1.6rem', fontWeight: 900, color: '#fff' }}>
+                    هذا القسم مغلق حالياً لحسابك
+                  </h2>
+                  <p style={{ maxWidth: '540px', margin: '8px auto 0', color: '#cfdcff', lineHeight: 1.8 }}>
+                    {foundationStatus === 'rejected'
+                      ? (foundationRejectionReason || 'تم رفض طلب التأسيس حالياً. يمكنك التواصل مع الدعم الفني للاستفسار أو مراجعة ملفك الشخصي.')
+                      : 'تم إرسال طلبك في برنامج التأسيس إلى الأستاذ بنجاح. تبقى الدروس والاختبارات مغلقة حتى يوافق الأستاذ أو يتم التفعيل عبر الدعم الفني.'}
+                  </p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '10px', marginTop: '22px' }}>
+                    <button type="button" className="btn" onClick={() => navigate('/student')}>
+                      <SpIcon name="home" /> الصفحة الرئيسية
+                    </button>
+                    <button type="button" className="btn" style={{ background: '#fff', color: '#071538' }} onClick={() => navigate('/student/profile')}>
+                      <SpIcon name="user" /> ملفي الشخصي
+                    </button>
+                    <button type="button" className="btn" style={{ background: 'linear-gradient(180deg,#f7d774,#d9a521)', color: '#2b1f00' }} onClick={() => openPlansSupport('plans')}>
+                      <SpIcon name="trophy" /> الخطط الشهرية
+                    </button>
+                    <button type="button" className="btn gh" style={{ color: '#fff', borderColor: 'rgba(255,255,255,.35)' }} onClick={() => openPlansSupport('support')}>
+                      <SpIcon name="help" /> الدعم الفني
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                children
+              )}
             </div>
           </main>
         </div>
+
+        {isFoundationTrack && (
+          <nav className="sp-fnd-bnav" aria-label="أقسام التأسيس">
+            <button
+              type="button"
+              className={`sp-fnd-bnav__btn ${location === '/student' ? 'act' : ''}`}
+              onClick={() => navigate('/student')}
+            >
+              <SpIcon name="home" />
+              <span>الرئيسية</span>
+            </button>
+            <button
+              type="button"
+              className={`sp-fnd-bnav__btn ${location.startsWith('/student/foundation') ? 'act' : ''} ${accountLocked ? 'is-locked' : ''}`}
+              onClick={() => navigate('/student/foundation')}
+            >
+              {accountLocked && <span className="sp-fnd-bnav__lock">🔒</span>}
+              <SpIcon name="ly" />
+              <span>التأسيس</span>
+            </button>
+            <button
+              type="button"
+              className={`sp-fnd-bnav__btn ${location.startsWith('/student/profile') ? 'act' : ''}`}
+              onClick={() => navigate('/student/profile')}
+            >
+              <SpIcon name="user" />
+              <span>ملفي</span>
+            </button>
+            <button
+              type="button"
+              className="sp-fnd-bnav__btn"
+              onClick={() => openPlansSupport('plans')}
+            >
+              <SpIcon name="trophy" />
+              <span>الخطط</span>
+            </button>
+            <button
+              type="button"
+              className="sp-fnd-bnav__btn"
+              onClick={() => openPlansSupport('support')}
+            >
+              <SpIcon name="help" />
+              <span>الدعم</span>
+            </button>
+          </nav>
+        )}
 
         {/* NOTIFICATIONS POPOVER */}
         <div
@@ -1585,7 +1779,7 @@ export function StudentPortalShell({
               </span>
               <div>
                 <h4>{fullName}</h4>
-                <small>{grade} · المنهج الفلسطيني</small>
+                <small>{grade === 'التأسيس' ? 'التأسيس الشامل من الصفر' : `${grade} · ${curriculumLabel}`}</small>
               </div>
             </div>
             <div className="lvt">
@@ -1710,6 +1904,17 @@ export function StudentPortalShell({
           ))}
         </div>
         <StudentFocusDock />
+        <PlansAndSupportModal
+          open={plansModalMode !== null}
+          initialMode={plansModalMode || 'plans'}
+          prefill={{
+            name: fullName,
+            email: (student as any)?.email || '',
+            phone: (student as any)?.phone || foundationIntake?.phone || '',
+            planName: plansPrefillPlan,
+          }}
+          onClose={() => setPlansModalMode(null)}
+        />
       </div>
     </PortalCtx.Provider>
   );

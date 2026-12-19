@@ -17,6 +17,7 @@ import { createAuthUser, findAuthUserByEmail, isRealEmail } from "../lib/supabas
 import { requireAuth, requireAdmin, trySilentRefresh, isStaffRole, type AuthedRequest } from "../middlewares/auth";
 import { logger } from "../lib/logger";
 import { saveError, dateOrNull, firstUuid } from "./study";
+import { enrollUserInVisibleFoundation } from "./foundation";
 
 const router: IRouter = Router();
 
@@ -69,7 +70,7 @@ async function getOwnerEmail(): Promise<string> {
 // ============================================================================
 
 /** هل تفعل بدل الطالب النشط؟ حل الملف الشخصي من جلسة الدخول إن وُجدت */
-async function resolveProfileFromSession(accessToken?: string): Promise<any | null> {
+export async function resolveProfileFromSession(accessToken?: string): Promise<any | null> {
   if (!accessToken) return null;
   try {
     const user = await getSupabaseUser(accessToken);
@@ -117,14 +118,22 @@ async function getActiveStudent(req?: any, res?: any): Promise<any | null> {
 const DEFAULT_SCHOOL = "مدرسة وايلد";
 
 /** تحويل سجل الملف الشخصي إلى الشكل المطلوب في واجهات المنصة */
-function toStudentShape(profile: any, progress: number): any {
+function detectStudentCurriculum(profile: any): "التأسيس" | "المنهج الخليجي" | "المنهج الفلسطيني" {
+  const b = String(profile?.branch || "");
+  const g = String(profile?.grade || "").trim();
+  if (b.includes("تأسيس") || g === "التأسيس") return "التأسيس";
+  if (b.includes("خليجي")) return "المنهج الخليجي";
+  return "المنهج الفلسطيني";
+}
+
+function toStudentShape(profile: any, progress: number, foundationEnabled?: boolean, foundationIntake?: any): any {
   return {
     id: profile.id,
     name: profile.full_name,
     email: profile.email || "",
     school: profile.school || "",
     branch: profile.branch || "",
-    curriculum: String(profile.branch || "").includes("خليجي") ? "المنهج الخليجي" : "المنهج الفلسطيني",
+    curriculum: detectStudentCurriculum(profile),
     grade: profile.grade || "",
     section: profile.section || "",
     gender: profile.gender || "",
@@ -132,6 +141,8 @@ function toStudentShape(profile: any, progress: number): any {
     progress,
     status: profile.status || "نشط",
     avatarUrl: profile.avatar_url || "",
+    ...(foundationEnabled !== undefined ? { foundationEnabled } : {}),
+    ...(foundationIntake !== undefined ? { foundationIntake } : {}),
   };
 }
 
@@ -360,7 +371,7 @@ router.get("/student/dashboard", requireAuth, async (req, res) => {
       return;
     }
 
-    const [{ data: coursesData }, { data: announcementsData }, booksData, { data: settingsData }, { completed, total }, courseProgressMap] =
+    const [{ data: coursesData }, { data: announcementsData }, booksData, { data: settingsData }, { completed, total }, courseProgressMap, { data: foundationMemRows }, { data: portalProfRows }] =
       await Promise.all([
         supabaseQuery<any[]>("courses?published=eq.true&order=sort_order.asc"),
         supabaseQuery<any[]>("announcements?published=eq.true&order=published_at.desc&limit=5"),
@@ -368,10 +379,29 @@ router.get("/student/dashboard", requireAuth, async (req, res) => {
         supabaseQuery<any[]>("platform_settings?select=*&limit=1"),
         getCompletedLessons(activeStudent.id, activeStudent.grade),
         getCourseProgressMap(activeStudent.id),
+        supabaseQuery<any[]>(`foundation_members?user_id=eq.${encodeURIComponent(activeStudent.id)}&select=id&limit=1`),
+        supabaseQuery<any[]>(`student_portal_profiles?student_id=eq.${encodeURIComponent(activeStudent.id)}&select=settings&limit=1`).catch(() => ({ data: [] })),
       ]);
 
+    const foundationIntake = portalProfRows?.[0]?.settings?.foundationIntake || null;
+    const isFoundationTrack = detectStudentCurriculum(activeStudent) === "التأسيس";
+    const foundationStatus: string = foundationIntake?.status
+      ? String(foundationIntake.status)
+      : isFoundationTrack
+        ? "approved"
+        : "";
+    const accountLocked = isFoundationTrack && (foundationStatus === "pending" || foundationStatus === "rejected");
+
+    let foundationEnabled = !accountLocked && ((isFoundationTrack && foundationStatus === "approved") || ((foundationMemRows || []).length > 0));
+    if (!accountLocked && isFoundationTrack && foundationStatus === "approved" && (foundationMemRows || []).length === 0) {
+      await enrollUserInVisibleFoundation(activeStudent.id);
+      foundationEnabled = true;
+    }
+
     const semester = settingsData?.[0]?.semester || "الفصل الأول";
-    const termBook = (booksData || []).find((b) => normalizeArabic(b.term) === normalizeArabic(semester) && b.grade === activeStudent.grade);
+    const termBook = accountLocked
+      ? null
+      : (booksData || []).find((b) => normalizeArabic(b.term) === normalizeArabic(semester) && b.grade === activeStudent.grade);
     const studentBook = termBook
       ? {
           id: termBook.id,
@@ -383,9 +413,9 @@ router.get("/student/dashboard", requireAuth, async (req, res) => {
         }
       : null;
 
-    const progressPercent = total > 0 ? Math.min(Math.round((completed / total) * 100), 100) : 0;
+    const progressPercent = accountLocked ? 0 : (total > 0 ? Math.min(Math.round((completed / total) * 100), 100) : 0);
 
-    const nextUp = (coursesData || [])
+    const nextUp = accountLocked ? [] : (coursesData || [])
       // لوحة الطالب تعرض وحدات صفه ومدرسته فقط — لا وحدات الصفوف الأخرى.
       // (بلا صف في الملف نعرض الكل كما كان، حتى لا تفرغ اللوحة فجأة)
       .filter((c: any) => {
@@ -429,11 +459,17 @@ router.get("/student/dashboard", requireAuth, async (req, res) => {
       }));
 
     const studentDashboard = {
-      student: { ...toStudentShape(activeStudent, progressPercent), book: studentBook },
+      student: {
+        ...toStudentShape(activeStudent, progressPercent, foundationEnabled, foundationIntake),
+        foundationStatus,
+        foundationRejectionReason: foundationIntake?.rejectionReason || "",
+        accountLocked,
+        book: studentBook,
+      },
       progress: progressPercent,
-      completedLessons: completed,
+      completedLessons: accountLocked ? 0 : completed,
       nextUp,
-      announcements,
+      announcements: accountLocked ? [] : announcements,
     };
 
     res.json(GetStudentDashboardResponse.parse(studentDashboard));
@@ -1161,13 +1197,19 @@ router.delete("/teacher/books/:id", requireAdmin, async (req, res) => {
 // 9. Teacher Students
 router.get("/teacher/students", requireAdmin, async (_req, res) => {
   try {
-    const [{ data }, progressAvg] = await Promise.all([
+    const [{ data }, progressAvg, portalRes] = await Promise.all([
       supabaseQuery<any[]>("profiles?order=created_at.desc"),
       getStudentProgressAvg(),
+      supabaseQuery<any[]>("student_portal_profiles?select=student_id,settings&limit=5000").catch(() => ({ data: [] })),
     ]);
+    const intakeByUser: Record<string, any> = {};
+    for (const r of portalRes?.data || []) {
+      const fi = r?.settings?.foundationIntake;
+      if (fi && r?.student_id) intakeByUser[r.student_id] = fi;
+    }
     const parsed = (data || [])
       .filter((s) => s.role === "student")
-      .map((s) => toStudentShape(s, progressAvg[s.id] || 0));
+      .map((s) => toStudentShape(s, progressAvg[s.id] || 0, undefined, intakeByUser[s.id] || null));
 
     res.json(ListStudentsResponse.parse(parsed));
   } catch (err: any) {
@@ -1250,7 +1292,7 @@ router.get("/teacher/students/report", requireAdmin, async (req, res) => {
         phone: p.phone || "",
         school: p.school || "",
         branch: p.branch || "",
-        curriculum: String(p.branch || "").includes("خليجي") ? "المنهج الخليجي" : "المنهج الفلسطيني",
+        curriculum: detectStudentCurriculum(p),
         grade: p.grade || "",
         section: p.section || "",
         gender: p.gender || "",

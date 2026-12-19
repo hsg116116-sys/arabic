@@ -29119,6 +29119,4536 @@ var init_auth = __esm({
   }
 });
 
+// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/helpers/util.js
+var util, objectUtil, ZodParsedType, getParsedType;
+var init_util = __esm({
+  "../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/helpers/util.js"() {
+    (function(util2) {
+      util2.assertEqual = (_) => {
+      };
+      function assertIs(_arg) {
+      }
+      util2.assertIs = assertIs;
+      function assertNever(_x) {
+        throw new Error();
+      }
+      util2.assertNever = assertNever;
+      util2.arrayToEnum = (items) => {
+        const obj = {};
+        for (const item of items) {
+          obj[item] = item;
+        }
+        return obj;
+      };
+      util2.getValidEnumValues = (obj) => {
+        const validKeys = util2.objectKeys(obj).filter((k) => typeof obj[obj[k]] !== "number");
+        const filtered = {};
+        for (const k of validKeys) {
+          filtered[k] = obj[k];
+        }
+        return util2.objectValues(filtered);
+      };
+      util2.objectValues = (obj) => {
+        return util2.objectKeys(obj).map(function(e) {
+          return obj[e];
+        });
+      };
+      util2.objectKeys = typeof Object.keys === "function" ? (obj) => Object.keys(obj) : (object) => {
+        const keys = [];
+        for (const key in object) {
+          if (Object.prototype.hasOwnProperty.call(object, key)) {
+            keys.push(key);
+          }
+        }
+        return keys;
+      };
+      util2.find = (arr, checker) => {
+        for (const item of arr) {
+          if (checker(item))
+            return item;
+        }
+        return void 0;
+      };
+      util2.isInteger = typeof Number.isInteger === "function" ? (val) => Number.isInteger(val) : (val) => typeof val === "number" && Number.isFinite(val) && Math.floor(val) === val;
+      function joinValues(array, separator = " | ") {
+        return array.map((val) => typeof val === "string" ? `'${val}'` : val).join(separator);
+      }
+      util2.joinValues = joinValues;
+      util2.jsonStringifyReplacer = (_, value) => {
+        if (typeof value === "bigint") {
+          return value.toString();
+        }
+        return value;
+      };
+    })(util || (util = {}));
+    (function(objectUtil2) {
+      objectUtil2.mergeShapes = (first, second) => {
+        return {
+          ...first,
+          ...second
+          // second overwrites first
+        };
+      };
+    })(objectUtil || (objectUtil = {}));
+    ZodParsedType = util.arrayToEnum([
+      "string",
+      "nan",
+      "number",
+      "integer",
+      "float",
+      "boolean",
+      "date",
+      "bigint",
+      "symbol",
+      "function",
+      "undefined",
+      "null",
+      "array",
+      "object",
+      "unknown",
+      "promise",
+      "void",
+      "never",
+      "map",
+      "set"
+    ]);
+    getParsedType = (data) => {
+      const t = typeof data;
+      switch (t) {
+        case "undefined":
+          return ZodParsedType.undefined;
+        case "string":
+          return ZodParsedType.string;
+        case "number":
+          return Number.isNaN(data) ? ZodParsedType.nan : ZodParsedType.number;
+        case "boolean":
+          return ZodParsedType.boolean;
+        case "function":
+          return ZodParsedType.function;
+        case "bigint":
+          return ZodParsedType.bigint;
+        case "symbol":
+          return ZodParsedType.symbol;
+        case "object":
+          if (Array.isArray(data)) {
+            return ZodParsedType.array;
+          }
+          if (data === null) {
+            return ZodParsedType.null;
+          }
+          if (data.then && typeof data.then === "function" && data.catch && typeof data.catch === "function") {
+            return ZodParsedType.promise;
+          }
+          if (typeof Map !== "undefined" && data instanceof Map) {
+            return ZodParsedType.map;
+          }
+          if (typeof Set !== "undefined" && data instanceof Set) {
+            return ZodParsedType.set;
+          }
+          if (typeof Date !== "undefined" && data instanceof Date) {
+            return ZodParsedType.date;
+          }
+          return ZodParsedType.object;
+        default:
+          return ZodParsedType.unknown;
+      }
+    };
+  }
+});
+
+// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/ZodError.js
+var ZodIssueCode, ZodError;
+var init_ZodError = __esm({
+  "../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/ZodError.js"() {
+    init_util();
+    ZodIssueCode = util.arrayToEnum([
+      "invalid_type",
+      "invalid_literal",
+      "custom",
+      "invalid_union",
+      "invalid_union_discriminator",
+      "invalid_enum_value",
+      "unrecognized_keys",
+      "invalid_arguments",
+      "invalid_return_type",
+      "invalid_date",
+      "invalid_string",
+      "too_small",
+      "too_big",
+      "invalid_intersection_types",
+      "not_multiple_of",
+      "not_finite"
+    ]);
+    ZodError = class _ZodError extends Error {
+      get errors() {
+        return this.issues;
+      }
+      constructor(issues) {
+        super();
+        this.issues = [];
+        this.addIssue = (sub) => {
+          this.issues = [...this.issues, sub];
+        };
+        this.addIssues = (subs = []) => {
+          this.issues = [...this.issues, ...subs];
+        };
+        const actualProto = new.target.prototype;
+        if (Object.setPrototypeOf) {
+          Object.setPrototypeOf(this, actualProto);
+        } else {
+          this.__proto__ = actualProto;
+        }
+        this.name = "ZodError";
+        this.issues = issues;
+      }
+      format(_mapper) {
+        const mapper = _mapper || function(issue) {
+          return issue.message;
+        };
+        const fieldErrors = { _errors: [] };
+        const processError = (error) => {
+          for (const issue of error.issues) {
+            if (issue.code === "invalid_union") {
+              issue.unionErrors.map(processError);
+            } else if (issue.code === "invalid_return_type") {
+              processError(issue.returnTypeError);
+            } else if (issue.code === "invalid_arguments") {
+              processError(issue.argumentsError);
+            } else if (issue.path.length === 0) {
+              fieldErrors._errors.push(mapper(issue));
+            } else {
+              let curr = fieldErrors;
+              let i = 0;
+              while (i < issue.path.length) {
+                const el = issue.path[i];
+                const terminal = i === issue.path.length - 1;
+                if (!terminal) {
+                  curr[el] = curr[el] || { _errors: [] };
+                } else {
+                  curr[el] = curr[el] || { _errors: [] };
+                  curr[el]._errors.push(mapper(issue));
+                }
+                curr = curr[el];
+                i++;
+              }
+            }
+          }
+        };
+        processError(this);
+        return fieldErrors;
+      }
+      static assert(value) {
+        if (!(value instanceof _ZodError)) {
+          throw new Error(`Not a ZodError: ${value}`);
+        }
+      }
+      toString() {
+        return this.message;
+      }
+      get message() {
+        return JSON.stringify(this.issues, util.jsonStringifyReplacer, 2);
+      }
+      get isEmpty() {
+        return this.issues.length === 0;
+      }
+      flatten(mapper = (issue) => issue.message) {
+        const fieldErrors = {};
+        const formErrors = [];
+        for (const sub of this.issues) {
+          if (sub.path.length > 0) {
+            const firstEl = sub.path[0];
+            fieldErrors[firstEl] = fieldErrors[firstEl] || [];
+            fieldErrors[firstEl].push(mapper(sub));
+          } else {
+            formErrors.push(mapper(sub));
+          }
+        }
+        return { formErrors, fieldErrors };
+      }
+      get formErrors() {
+        return this.flatten();
+      }
+    };
+    ZodError.create = (issues) => {
+      const error = new ZodError(issues);
+      return error;
+    };
+  }
+});
+
+// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/locales/en.js
+var errorMap, en_default;
+var init_en = __esm({
+  "../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/locales/en.js"() {
+    init_ZodError();
+    init_util();
+    errorMap = (issue, _ctx) => {
+      let message;
+      switch (issue.code) {
+        case ZodIssueCode.invalid_type:
+          if (issue.received === ZodParsedType.undefined) {
+            message = "Required";
+          } else {
+            message = `Expected ${issue.expected}, received ${issue.received}`;
+          }
+          break;
+        case ZodIssueCode.invalid_literal:
+          message = `Invalid literal value, expected ${JSON.stringify(issue.expected, util.jsonStringifyReplacer)}`;
+          break;
+        case ZodIssueCode.unrecognized_keys:
+          message = `Unrecognized key(s) in object: ${util.joinValues(issue.keys, ", ")}`;
+          break;
+        case ZodIssueCode.invalid_union:
+          message = `Invalid input`;
+          break;
+        case ZodIssueCode.invalid_union_discriminator:
+          message = `Invalid discriminator value. Expected ${util.joinValues(issue.options)}`;
+          break;
+        case ZodIssueCode.invalid_enum_value:
+          message = `Invalid enum value. Expected ${util.joinValues(issue.options)}, received '${issue.received}'`;
+          break;
+        case ZodIssueCode.invalid_arguments:
+          message = `Invalid function arguments`;
+          break;
+        case ZodIssueCode.invalid_return_type:
+          message = `Invalid function return type`;
+          break;
+        case ZodIssueCode.invalid_date:
+          message = `Invalid date`;
+          break;
+        case ZodIssueCode.invalid_string:
+          if (typeof issue.validation === "object") {
+            if ("includes" in issue.validation) {
+              message = `Invalid input: must include "${issue.validation.includes}"`;
+              if (typeof issue.validation.position === "number") {
+                message = `${message} at one or more positions greater than or equal to ${issue.validation.position}`;
+              }
+            } else if ("startsWith" in issue.validation) {
+              message = `Invalid input: must start with "${issue.validation.startsWith}"`;
+            } else if ("endsWith" in issue.validation) {
+              message = `Invalid input: must end with "${issue.validation.endsWith}"`;
+            } else {
+              util.assertNever(issue.validation);
+            }
+          } else if (issue.validation !== "regex") {
+            message = `Invalid ${issue.validation}`;
+          } else {
+            message = "Invalid";
+          }
+          break;
+        case ZodIssueCode.too_small:
+          if (issue.type === "array")
+            message = `Array must contain ${issue.exact ? "exactly" : issue.inclusive ? `at least` : `more than`} ${issue.minimum} element(s)`;
+          else if (issue.type === "string")
+            message = `String must contain ${issue.exact ? "exactly" : issue.inclusive ? `at least` : `over`} ${issue.minimum} character(s)`;
+          else if (issue.type === "number")
+            message = `Number must be ${issue.exact ? `exactly equal to ` : issue.inclusive ? `greater than or equal to ` : `greater than `}${issue.minimum}`;
+          else if (issue.type === "bigint")
+            message = `Number must be ${issue.exact ? `exactly equal to ` : issue.inclusive ? `greater than or equal to ` : `greater than `}${issue.minimum}`;
+          else if (issue.type === "date")
+            message = `Date must be ${issue.exact ? `exactly equal to ` : issue.inclusive ? `greater than or equal to ` : `greater than `}${new Date(Number(issue.minimum))}`;
+          else
+            message = "Invalid input";
+          break;
+        case ZodIssueCode.too_big:
+          if (issue.type === "array")
+            message = `Array must contain ${issue.exact ? `exactly` : issue.inclusive ? `at most` : `less than`} ${issue.maximum} element(s)`;
+          else if (issue.type === "string")
+            message = `String must contain ${issue.exact ? `exactly` : issue.inclusive ? `at most` : `under`} ${issue.maximum} character(s)`;
+          else if (issue.type === "number")
+            message = `Number must be ${issue.exact ? `exactly` : issue.inclusive ? `less than or equal to` : `less than`} ${issue.maximum}`;
+          else if (issue.type === "bigint")
+            message = `BigInt must be ${issue.exact ? `exactly` : issue.inclusive ? `less than or equal to` : `less than`} ${issue.maximum}`;
+          else if (issue.type === "date")
+            message = `Date must be ${issue.exact ? `exactly` : issue.inclusive ? `smaller than or equal to` : `smaller than`} ${new Date(Number(issue.maximum))}`;
+          else
+            message = "Invalid input";
+          break;
+        case ZodIssueCode.custom:
+          message = `Invalid input`;
+          break;
+        case ZodIssueCode.invalid_intersection_types:
+          message = `Intersection results could not be merged`;
+          break;
+        case ZodIssueCode.not_multiple_of:
+          message = `Number must be a multiple of ${issue.multipleOf}`;
+          break;
+        case ZodIssueCode.not_finite:
+          message = "Number must be finite";
+          break;
+        default:
+          message = _ctx.defaultError;
+          util.assertNever(issue);
+      }
+      return { message };
+    };
+    en_default = errorMap;
+  }
+});
+
+// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/errors.js
+function getErrorMap() {
+  return overrideErrorMap;
+}
+var overrideErrorMap;
+var init_errors = __esm({
+  "../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/errors.js"() {
+    init_en();
+    overrideErrorMap = en_default;
+  }
+});
+
+// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/helpers/parseUtil.js
+function addIssueToContext(ctx, issueData) {
+  const overrideMap = getErrorMap();
+  const issue = makeIssue({
+    issueData,
+    data: ctx.data,
+    path: ctx.path,
+    errorMaps: [
+      ctx.common.contextualErrorMap,
+      // contextual error map is first priority
+      ctx.schemaErrorMap,
+      // then schema-bound map if available
+      overrideMap,
+      // then global override map
+      overrideMap === en_default ? void 0 : en_default
+      // then global default map
+    ].filter((x) => !!x)
+  });
+  ctx.common.issues.push(issue);
+}
+var makeIssue, ParseStatus, INVALID, DIRTY, OK, isAborted, isDirty, isValid, isAsync;
+var init_parseUtil = __esm({
+  "../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/helpers/parseUtil.js"() {
+    init_errors();
+    init_en();
+    makeIssue = (params) => {
+      const { data, path, errorMaps, issueData } = params;
+      const fullPath = [...path, ...issueData.path || []];
+      const fullIssue = {
+        ...issueData,
+        path: fullPath
+      };
+      if (issueData.message !== void 0) {
+        return {
+          ...issueData,
+          path: fullPath,
+          message: issueData.message
+        };
+      }
+      let errorMessage = "";
+      const maps = errorMaps.filter((m) => !!m).slice().reverse();
+      for (const map of maps) {
+        errorMessage = map(fullIssue, { data, defaultError: errorMessage }).message;
+      }
+      return {
+        ...issueData,
+        path: fullPath,
+        message: errorMessage
+      };
+    };
+    ParseStatus = class _ParseStatus {
+      constructor() {
+        this.value = "valid";
+      }
+      dirty() {
+        if (this.value === "valid")
+          this.value = "dirty";
+      }
+      abort() {
+        if (this.value !== "aborted")
+          this.value = "aborted";
+      }
+      static mergeArray(status, results) {
+        const arrayValue = [];
+        for (const s of results) {
+          if (s.status === "aborted")
+            return INVALID;
+          if (s.status === "dirty")
+            status.dirty();
+          arrayValue.push(s.value);
+        }
+        return { status: status.value, value: arrayValue };
+      }
+      static async mergeObjectAsync(status, pairs) {
+        const syncPairs = [];
+        for (const pair of pairs) {
+          const key = await pair.key;
+          const value = await pair.value;
+          syncPairs.push({
+            key,
+            value
+          });
+        }
+        return _ParseStatus.mergeObjectSync(status, syncPairs);
+      }
+      static mergeObjectSync(status, pairs) {
+        const finalObject = {};
+        for (const pair of pairs) {
+          const { key, value } = pair;
+          if (key.status === "aborted")
+            return INVALID;
+          if (value.status === "aborted")
+            return INVALID;
+          if (key.status === "dirty")
+            status.dirty();
+          if (value.status === "dirty")
+            status.dirty();
+          if (key.value !== "__proto__" && (typeof value.value !== "undefined" || pair.alwaysSet)) {
+            finalObject[key.value] = value.value;
+          }
+        }
+        return { status: status.value, value: finalObject };
+      }
+    };
+    INVALID = Object.freeze({
+      status: "aborted"
+    });
+    DIRTY = (value) => ({ status: "dirty", value });
+    OK = (value) => ({ status: "valid", value });
+    isAborted = (x) => x.status === "aborted";
+    isDirty = (x) => x.status === "dirty";
+    isValid = (x) => x.status === "valid";
+    isAsync = (x) => typeof Promise !== "undefined" && x instanceof Promise;
+  }
+});
+
+// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/helpers/typeAliases.js
+var init_typeAliases = __esm({
+  "../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/helpers/typeAliases.js"() {
+  }
+});
+
+// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/helpers/errorUtil.js
+var errorUtil;
+var init_errorUtil = __esm({
+  "../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/helpers/errorUtil.js"() {
+    (function(errorUtil2) {
+      errorUtil2.errToObj = (message) => typeof message === "string" ? { message } : message || {};
+      errorUtil2.toString = (message) => typeof message === "string" ? message : message?.message;
+    })(errorUtil || (errorUtil = {}));
+  }
+});
+
+// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/types.js
+function processCreateParams(params) {
+  if (!params)
+    return {};
+  const { errorMap: errorMap2, invalid_type_error, required_error, description } = params;
+  if (errorMap2 && (invalid_type_error || required_error)) {
+    throw new Error(`Can't use "invalid_type_error" or "required_error" in conjunction with custom error map.`);
+  }
+  if (errorMap2)
+    return { errorMap: errorMap2, description };
+  const customMap = (iss, ctx) => {
+    const { message } = params;
+    if (iss.code === "invalid_enum_value") {
+      return { message: message ?? ctx.defaultError };
+    }
+    if (typeof ctx.data === "undefined") {
+      return { message: message ?? required_error ?? ctx.defaultError };
+    }
+    if (iss.code !== "invalid_type")
+      return { message: ctx.defaultError };
+    return { message: message ?? invalid_type_error ?? ctx.defaultError };
+  };
+  return { errorMap: customMap, description };
+}
+function timeRegexSource(args) {
+  let secondsRegexSource = `[0-5]\\d`;
+  if (args.precision) {
+    secondsRegexSource = `${secondsRegexSource}\\.\\d{${args.precision}}`;
+  } else if (args.precision == null) {
+    secondsRegexSource = `${secondsRegexSource}(\\.\\d+)?`;
+  }
+  const secondsQuantifier = args.precision ? "+" : "?";
+  return `([01]\\d|2[0-3]):[0-5]\\d(:${secondsRegexSource})${secondsQuantifier}`;
+}
+function timeRegex(args) {
+  return new RegExp(`^${timeRegexSource(args)}$`);
+}
+function datetimeRegex(args) {
+  let regex = `${dateRegexSource}T${timeRegexSource(args)}`;
+  const opts = [];
+  opts.push(args.local ? `Z?` : `Z`);
+  if (args.offset)
+    opts.push(`([+-]\\d{2}:?\\d{2})`);
+  regex = `${regex}(${opts.join("|")})`;
+  return new RegExp(`^${regex}$`);
+}
+function isValidIP(ip, version) {
+  if ((version === "v4" || !version) && ipv4Regex.test(ip)) {
+    return true;
+  }
+  if ((version === "v6" || !version) && ipv6Regex.test(ip)) {
+    return true;
+  }
+  return false;
+}
+function isValidJWT(jwt, alg) {
+  if (!jwtRegex.test(jwt))
+    return false;
+  try {
+    const [header] = jwt.split(".");
+    if (!header)
+      return false;
+    const base64 = header.replace(/-/g, "+").replace(/_/g, "/").padEnd(header.length + (4 - header.length % 4) % 4, "=");
+    const decoded = JSON.parse(atob(base64));
+    if (typeof decoded !== "object" || decoded === null)
+      return false;
+    if ("typ" in decoded && decoded?.typ !== "JWT")
+      return false;
+    if (!decoded.alg)
+      return false;
+    if (alg && decoded.alg !== alg)
+      return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+function isValidCidr(ip, version) {
+  if ((version === "v4" || !version) && ipv4CidrRegex.test(ip)) {
+    return true;
+  }
+  if ((version === "v6" || !version) && ipv6CidrRegex.test(ip)) {
+    return true;
+  }
+  return false;
+}
+function floatSafeRemainder(val, step) {
+  const valDecCount = (val.toString().split(".")[1] || "").length;
+  const stepDecCount = (step.toString().split(".")[1] || "").length;
+  const decCount = valDecCount > stepDecCount ? valDecCount : stepDecCount;
+  const valInt = Number.parseInt(val.toFixed(decCount).replace(".", ""));
+  const stepInt = Number.parseInt(step.toFixed(decCount).replace(".", ""));
+  return valInt % stepInt / 10 ** decCount;
+}
+function deepPartialify(schema) {
+  if (schema instanceof ZodObject) {
+    const newShape = {};
+    for (const key in schema.shape) {
+      const fieldSchema = schema.shape[key];
+      newShape[key] = ZodOptional.create(deepPartialify(fieldSchema));
+    }
+    return new ZodObject({
+      ...schema._def,
+      shape: () => newShape
+    });
+  } else if (schema instanceof ZodArray) {
+    return new ZodArray({
+      ...schema._def,
+      type: deepPartialify(schema.element)
+    });
+  } else if (schema instanceof ZodOptional) {
+    return ZodOptional.create(deepPartialify(schema.unwrap()));
+  } else if (schema instanceof ZodNullable) {
+    return ZodNullable.create(deepPartialify(schema.unwrap()));
+  } else if (schema instanceof ZodTuple) {
+    return ZodTuple.create(schema.items.map((item) => deepPartialify(item)));
+  } else {
+    return schema;
+  }
+}
+function mergeValues(a, b) {
+  const aType = getParsedType(a);
+  const bType = getParsedType(b);
+  if (a === b) {
+    return { valid: true, data: a };
+  } else if (aType === ZodParsedType.object && bType === ZodParsedType.object) {
+    const bKeys = util.objectKeys(b);
+    const sharedKeys = util.objectKeys(a).filter((key) => bKeys.indexOf(key) !== -1);
+    const newObj = { ...a, ...b };
+    for (const key of sharedKeys) {
+      const sharedValue = mergeValues(a[key], b[key]);
+      if (!sharedValue.valid) {
+        return { valid: false };
+      }
+      newObj[key] = sharedValue.data;
+    }
+    return { valid: true, data: newObj };
+  } else if (aType === ZodParsedType.array && bType === ZodParsedType.array) {
+    if (a.length !== b.length) {
+      return { valid: false };
+    }
+    const newArray = [];
+    for (let index = 0; index < a.length; index++) {
+      const itemA = a[index];
+      const itemB = b[index];
+      const sharedValue = mergeValues(itemA, itemB);
+      if (!sharedValue.valid) {
+        return { valid: false };
+      }
+      newArray.push(sharedValue.data);
+    }
+    return { valid: true, data: newArray };
+  } else if (aType === ZodParsedType.date && bType === ZodParsedType.date && +a === +b) {
+    return { valid: true, data: a };
+  } else {
+    return { valid: false };
+  }
+}
+function createZodEnum(values, params) {
+  return new ZodEnum({
+    values,
+    typeName: ZodFirstPartyTypeKind.ZodEnum,
+    ...processCreateParams(params)
+  });
+}
+var ParseInputLazyPath, handleResult, ZodType, cuidRegex, cuid2Regex, ulidRegex, uuidRegex, nanoidRegex, jwtRegex, durationRegex, emailRegex, _emojiRegex, emojiRegex, ipv4Regex, ipv4CidrRegex, ipv6Regex, ipv6CidrRegex, base64Regex, base64urlRegex, dateRegexSource, dateRegex, ZodString, ZodNumber, ZodBigInt, ZodBoolean, ZodDate, ZodSymbol, ZodUndefined, ZodNull, ZodAny, ZodUnknown, ZodNever, ZodVoid, ZodArray, ZodObject, ZodUnion, getDiscriminator, ZodDiscriminatedUnion, ZodIntersection, ZodTuple, ZodRecord, ZodMap, ZodSet, ZodFunction, ZodLazy, ZodLiteral, ZodEnum, ZodNativeEnum, ZodPromise, ZodEffects, ZodOptional, ZodNullable, ZodDefault, ZodCatch, ZodNaN, ZodBranded, ZodPipeline, ZodReadonly, late, ZodFirstPartyTypeKind, stringType, numberType, nanType, bigIntType, booleanType, dateType, symbolType, undefinedType, nullType, anyType, unknownType, neverType, voidType, arrayType, objectType, strictObjectType, unionType, discriminatedUnionType, intersectionType, tupleType, recordType, mapType, setType, functionType, lazyType, literalType, enumType, nativeEnumType, promiseType, effectsType, optionalType, nullableType, preprocessType, pipelineType;
+var init_types = __esm({
+  "../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/types.js"() {
+    init_ZodError();
+    init_errors();
+    init_errorUtil();
+    init_parseUtil();
+    init_util();
+    ParseInputLazyPath = class {
+      constructor(parent, value, path, key) {
+        this._cachedPath = [];
+        this.parent = parent;
+        this.data = value;
+        this._path = path;
+        this._key = key;
+      }
+      get path() {
+        if (!this._cachedPath.length) {
+          if (Array.isArray(this._key)) {
+            this._cachedPath.push(...this._path, ...this._key);
+          } else {
+            this._cachedPath.push(...this._path, this._key);
+          }
+        }
+        return this._cachedPath;
+      }
+    };
+    handleResult = (ctx, result) => {
+      if (isValid(result)) {
+        return { success: true, data: result.value };
+      } else {
+        if (!ctx.common.issues.length) {
+          throw new Error("Validation failed but no issues detected.");
+        }
+        return {
+          success: false,
+          get error() {
+            if (this._error)
+              return this._error;
+            const error = new ZodError(ctx.common.issues);
+            this._error = error;
+            return this._error;
+          }
+        };
+      }
+    };
+    ZodType = class {
+      get description() {
+        return this._def.description;
+      }
+      _getType(input) {
+        return getParsedType(input.data);
+      }
+      _getOrReturnCtx(input, ctx) {
+        return ctx || {
+          common: input.parent.common,
+          data: input.data,
+          parsedType: getParsedType(input.data),
+          schemaErrorMap: this._def.errorMap,
+          path: input.path,
+          parent: input.parent
+        };
+      }
+      _processInputParams(input) {
+        return {
+          status: new ParseStatus(),
+          ctx: {
+            common: input.parent.common,
+            data: input.data,
+            parsedType: getParsedType(input.data),
+            schemaErrorMap: this._def.errorMap,
+            path: input.path,
+            parent: input.parent
+          }
+        };
+      }
+      _parseSync(input) {
+        const result = this._parse(input);
+        if (isAsync(result)) {
+          throw new Error("Synchronous parse encountered promise.");
+        }
+        return result;
+      }
+      _parseAsync(input) {
+        const result = this._parse(input);
+        return Promise.resolve(result);
+      }
+      parse(data, params) {
+        const result = this.safeParse(data, params);
+        if (result.success)
+          return result.data;
+        throw result.error;
+      }
+      safeParse(data, params) {
+        const ctx = {
+          common: {
+            issues: [],
+            async: params?.async ?? false,
+            contextualErrorMap: params?.errorMap
+          },
+          path: params?.path || [],
+          schemaErrorMap: this._def.errorMap,
+          parent: null,
+          data,
+          parsedType: getParsedType(data)
+        };
+        const result = this._parseSync({ data, path: ctx.path, parent: ctx });
+        return handleResult(ctx, result);
+      }
+      "~validate"(data) {
+        const ctx = {
+          common: {
+            issues: [],
+            async: !!this["~standard"].async
+          },
+          path: [],
+          schemaErrorMap: this._def.errorMap,
+          parent: null,
+          data,
+          parsedType: getParsedType(data)
+        };
+        if (!this["~standard"].async) {
+          try {
+            const result = this._parseSync({ data, path: [], parent: ctx });
+            return isValid(result) ? {
+              value: result.value
+            } : {
+              issues: ctx.common.issues
+            };
+          } catch (err) {
+            if (err?.message?.toLowerCase()?.includes("encountered")) {
+              this["~standard"].async = true;
+            }
+            ctx.common = {
+              issues: [],
+              async: true
+            };
+          }
+        }
+        return this._parseAsync({ data, path: [], parent: ctx }).then((result) => isValid(result) ? {
+          value: result.value
+        } : {
+          issues: ctx.common.issues
+        });
+      }
+      async parseAsync(data, params) {
+        const result = await this.safeParseAsync(data, params);
+        if (result.success)
+          return result.data;
+        throw result.error;
+      }
+      async safeParseAsync(data, params) {
+        const ctx = {
+          common: {
+            issues: [],
+            contextualErrorMap: params?.errorMap,
+            async: true
+          },
+          path: params?.path || [],
+          schemaErrorMap: this._def.errorMap,
+          parent: null,
+          data,
+          parsedType: getParsedType(data)
+        };
+        const maybeAsyncResult = this._parse({ data, path: ctx.path, parent: ctx });
+        const result = await (isAsync(maybeAsyncResult) ? maybeAsyncResult : Promise.resolve(maybeAsyncResult));
+        return handleResult(ctx, result);
+      }
+      refine(check, message) {
+        const getIssueProperties = (val) => {
+          if (typeof message === "string" || typeof message === "undefined") {
+            return { message };
+          } else if (typeof message === "function") {
+            return message(val);
+          } else {
+            return message;
+          }
+        };
+        return this._refinement((val, ctx) => {
+          const result = check(val);
+          const setError = () => ctx.addIssue({
+            code: ZodIssueCode.custom,
+            ...getIssueProperties(val)
+          });
+          if (typeof Promise !== "undefined" && result instanceof Promise) {
+            return result.then((data) => {
+              if (!data) {
+                setError();
+                return false;
+              } else {
+                return true;
+              }
+            });
+          }
+          if (!result) {
+            setError();
+            return false;
+          } else {
+            return true;
+          }
+        });
+      }
+      refinement(check, refinementData) {
+        return this._refinement((val, ctx) => {
+          if (!check(val)) {
+            ctx.addIssue(typeof refinementData === "function" ? refinementData(val, ctx) : refinementData);
+            return false;
+          } else {
+            return true;
+          }
+        });
+      }
+      _refinement(refinement) {
+        return new ZodEffects({
+          schema: this,
+          typeName: ZodFirstPartyTypeKind.ZodEffects,
+          effect: { type: "refinement", refinement }
+        });
+      }
+      superRefine(refinement) {
+        return this._refinement(refinement);
+      }
+      constructor(def) {
+        this.spa = this.safeParseAsync;
+        this._def = def;
+        this.parse = this.parse.bind(this);
+        this.safeParse = this.safeParse.bind(this);
+        this.parseAsync = this.parseAsync.bind(this);
+        this.safeParseAsync = this.safeParseAsync.bind(this);
+        this.spa = this.spa.bind(this);
+        this.refine = this.refine.bind(this);
+        this.refinement = this.refinement.bind(this);
+        this.superRefine = this.superRefine.bind(this);
+        this.optional = this.optional.bind(this);
+        this.nullable = this.nullable.bind(this);
+        this.nullish = this.nullish.bind(this);
+        this.array = this.array.bind(this);
+        this.promise = this.promise.bind(this);
+        this.or = this.or.bind(this);
+        this.and = this.and.bind(this);
+        this.transform = this.transform.bind(this);
+        this.brand = this.brand.bind(this);
+        this.default = this.default.bind(this);
+        this.catch = this.catch.bind(this);
+        this.describe = this.describe.bind(this);
+        this.pipe = this.pipe.bind(this);
+        this.readonly = this.readonly.bind(this);
+        this.isNullable = this.isNullable.bind(this);
+        this.isOptional = this.isOptional.bind(this);
+        this["~standard"] = {
+          version: 1,
+          vendor: "zod",
+          validate: (data) => this["~validate"](data)
+        };
+      }
+      optional() {
+        return ZodOptional.create(this, this._def);
+      }
+      nullable() {
+        return ZodNullable.create(this, this._def);
+      }
+      nullish() {
+        return this.nullable().optional();
+      }
+      array() {
+        return ZodArray.create(this);
+      }
+      promise() {
+        return ZodPromise.create(this, this._def);
+      }
+      or(option) {
+        return ZodUnion.create([this, option], this._def);
+      }
+      and(incoming) {
+        return ZodIntersection.create(this, incoming, this._def);
+      }
+      transform(transform) {
+        return new ZodEffects({
+          ...processCreateParams(this._def),
+          schema: this,
+          typeName: ZodFirstPartyTypeKind.ZodEffects,
+          effect: { type: "transform", transform }
+        });
+      }
+      default(def) {
+        const defaultValueFunc = typeof def === "function" ? def : () => def;
+        return new ZodDefault({
+          ...processCreateParams(this._def),
+          innerType: this,
+          defaultValue: defaultValueFunc,
+          typeName: ZodFirstPartyTypeKind.ZodDefault
+        });
+      }
+      brand() {
+        return new ZodBranded({
+          typeName: ZodFirstPartyTypeKind.ZodBranded,
+          type: this,
+          ...processCreateParams(this._def)
+        });
+      }
+      catch(def) {
+        const catchValueFunc = typeof def === "function" ? def : () => def;
+        return new ZodCatch({
+          ...processCreateParams(this._def),
+          innerType: this,
+          catchValue: catchValueFunc,
+          typeName: ZodFirstPartyTypeKind.ZodCatch
+        });
+      }
+      describe(description) {
+        const This = this.constructor;
+        return new This({
+          ...this._def,
+          description
+        });
+      }
+      pipe(target) {
+        return ZodPipeline.create(this, target);
+      }
+      readonly() {
+        return ZodReadonly.create(this);
+      }
+      isOptional() {
+        return this.safeParse(void 0).success;
+      }
+      isNullable() {
+        return this.safeParse(null).success;
+      }
+    };
+    cuidRegex = /^c[^\s-]{8,}$/i;
+    cuid2Regex = /^[0-9a-z]+$/;
+    ulidRegex = /^[0-9A-HJKMNP-TV-Z]{26}$/i;
+    uuidRegex = /^[0-9a-fA-F]{8}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{12}$/i;
+    nanoidRegex = /^[a-z0-9_-]{21}$/i;
+    jwtRegex = /^[A-Za-z0-9-_]+\.[A-Za-z0-9-_]+\.[A-Za-z0-9-_]*$/;
+    durationRegex = /^[-+]?P(?!$)(?:(?:[-+]?\d+Y)|(?:[-+]?\d+[.,]\d+Y$))?(?:(?:[-+]?\d+M)|(?:[-+]?\d+[.,]\d+M$))?(?:(?:[-+]?\d+W)|(?:[-+]?\d+[.,]\d+W$))?(?:(?:[-+]?\d+D)|(?:[-+]?\d+[.,]\d+D$))?(?:T(?=[\d+-])(?:(?:[-+]?\d+H)|(?:[-+]?\d+[.,]\d+H$))?(?:(?:[-+]?\d+M)|(?:[-+]?\d+[.,]\d+M$))?(?:[-+]?\d+(?:[.,]\d+)?S)?)??$/;
+    emailRegex = /^(?!\.)(?!.*\.\.)([A-Z0-9_'+\-\.]*)[A-Z0-9_+-]@([A-Z0-9][A-Z0-9\-]*\.)+[A-Z]{2,}$/i;
+    _emojiRegex = `^(\\p{Extended_Pictographic}|\\p{Emoji_Component})+$`;
+    ipv4Regex = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$/;
+    ipv4CidrRegex = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\/(3[0-2]|[12]?[0-9])$/;
+    ipv6Regex = /^(([0-9a-fA-F]{1,4}:){7,7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:)|fe80:(:[0-9a-fA-F]{0,4}){0,4}%[0-9a-zA-Z]{1,}|::(ffff(:0{1,4}){0,1}:){0,1}((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])|([0-9a-fA-F]{1,4}:){1,4}:((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9]))$/;
+    ipv6CidrRegex = /^(([0-9a-fA-F]{1,4}:){7,7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:)|fe80:(:[0-9a-fA-F]{0,4}){0,4}%[0-9a-zA-Z]{1,}|::(ffff(:0{1,4}){0,1}:){0,1}((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])|([0-9a-fA-F]{1,4}:){1,4}:((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9]))\/(12[0-8]|1[01][0-9]|[1-9]?[0-9])$/;
+    base64Regex = /^([0-9a-zA-Z+/]{4})*(([0-9a-zA-Z+/]{2}==)|([0-9a-zA-Z+/]{3}=))?$/;
+    base64urlRegex = /^([0-9a-zA-Z-_]{4})*(([0-9a-zA-Z-_]{2}(==)?)|([0-9a-zA-Z-_]{3}(=)?))?$/;
+    dateRegexSource = `((\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-((0[13578]|1[02])-(0[1-9]|[12]\\d|3[01])|(0[469]|11)-(0[1-9]|[12]\\d|30)|(02)-(0[1-9]|1\\d|2[0-8])))`;
+    dateRegex = new RegExp(`^${dateRegexSource}$`);
+    ZodString = class _ZodString extends ZodType {
+      _parse(input) {
+        if (this._def.coerce) {
+          input.data = String(input.data);
+        }
+        const parsedType = this._getType(input);
+        if (parsedType !== ZodParsedType.string) {
+          const ctx2 = this._getOrReturnCtx(input);
+          addIssueToContext(ctx2, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.string,
+            received: ctx2.parsedType
+          });
+          return INVALID;
+        }
+        const status = new ParseStatus();
+        let ctx = void 0;
+        for (const check of this._def.checks) {
+          if (check.kind === "min") {
+            if (input.data.length < check.value) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.too_small,
+                minimum: check.value,
+                type: "string",
+                inclusive: true,
+                exact: false,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "max") {
+            if (input.data.length > check.value) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.too_big,
+                maximum: check.value,
+                type: "string",
+                inclusive: true,
+                exact: false,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "length") {
+            const tooBig = input.data.length > check.value;
+            const tooSmall = input.data.length < check.value;
+            if (tooBig || tooSmall) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              if (tooBig) {
+                addIssueToContext(ctx, {
+                  code: ZodIssueCode.too_big,
+                  maximum: check.value,
+                  type: "string",
+                  inclusive: true,
+                  exact: true,
+                  message: check.message
+                });
+              } else if (tooSmall) {
+                addIssueToContext(ctx, {
+                  code: ZodIssueCode.too_small,
+                  minimum: check.value,
+                  type: "string",
+                  inclusive: true,
+                  exact: true,
+                  message: check.message
+                });
+              }
+              status.dirty();
+            }
+          } else if (check.kind === "email") {
+            if (!emailRegex.test(input.data)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                validation: "email",
+                code: ZodIssueCode.invalid_string,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "emoji") {
+            if (!emojiRegex) {
+              emojiRegex = new RegExp(_emojiRegex, "u");
+            }
+            if (!emojiRegex.test(input.data)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                validation: "emoji",
+                code: ZodIssueCode.invalid_string,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "uuid") {
+            if (!uuidRegex.test(input.data)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                validation: "uuid",
+                code: ZodIssueCode.invalid_string,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "nanoid") {
+            if (!nanoidRegex.test(input.data)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                validation: "nanoid",
+                code: ZodIssueCode.invalid_string,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "cuid") {
+            if (!cuidRegex.test(input.data)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                validation: "cuid",
+                code: ZodIssueCode.invalid_string,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "cuid2") {
+            if (!cuid2Regex.test(input.data)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                validation: "cuid2",
+                code: ZodIssueCode.invalid_string,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "ulid") {
+            if (!ulidRegex.test(input.data)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                validation: "ulid",
+                code: ZodIssueCode.invalid_string,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "url") {
+            try {
+              new URL(input.data);
+            } catch {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                validation: "url",
+                code: ZodIssueCode.invalid_string,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "regex") {
+            check.regex.lastIndex = 0;
+            const testResult = check.regex.test(input.data);
+            if (!testResult) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                validation: "regex",
+                code: ZodIssueCode.invalid_string,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "trim") {
+            input.data = input.data.trim();
+          } else if (check.kind === "includes") {
+            if (!input.data.includes(check.value, check.position)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.invalid_string,
+                validation: { includes: check.value, position: check.position },
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "toLowerCase") {
+            input.data = input.data.toLowerCase();
+          } else if (check.kind === "toUpperCase") {
+            input.data = input.data.toUpperCase();
+          } else if (check.kind === "startsWith") {
+            if (!input.data.startsWith(check.value)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.invalid_string,
+                validation: { startsWith: check.value },
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "endsWith") {
+            if (!input.data.endsWith(check.value)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.invalid_string,
+                validation: { endsWith: check.value },
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "datetime") {
+            const regex = datetimeRegex(check);
+            if (!regex.test(input.data)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.invalid_string,
+                validation: "datetime",
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "date") {
+            const regex = dateRegex;
+            if (!regex.test(input.data)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.invalid_string,
+                validation: "date",
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "time") {
+            const regex = timeRegex(check);
+            if (!regex.test(input.data)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.invalid_string,
+                validation: "time",
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "duration") {
+            if (!durationRegex.test(input.data)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                validation: "duration",
+                code: ZodIssueCode.invalid_string,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "ip") {
+            if (!isValidIP(input.data, check.version)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                validation: "ip",
+                code: ZodIssueCode.invalid_string,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "jwt") {
+            if (!isValidJWT(input.data, check.alg)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                validation: "jwt",
+                code: ZodIssueCode.invalid_string,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "cidr") {
+            if (!isValidCidr(input.data, check.version)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                validation: "cidr",
+                code: ZodIssueCode.invalid_string,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "base64") {
+            if (!base64Regex.test(input.data)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                validation: "base64",
+                code: ZodIssueCode.invalid_string,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "base64url") {
+            if (!base64urlRegex.test(input.data)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                validation: "base64url",
+                code: ZodIssueCode.invalid_string,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else {
+            util.assertNever(check);
+          }
+        }
+        return { status: status.value, value: input.data };
+      }
+      _regex(regex, validation, message) {
+        return this.refinement((data) => regex.test(data), {
+          validation,
+          code: ZodIssueCode.invalid_string,
+          ...errorUtil.errToObj(message)
+        });
+      }
+      _addCheck(check) {
+        return new _ZodString({
+          ...this._def,
+          checks: [...this._def.checks, check]
+        });
+      }
+      email(message) {
+        return this._addCheck({ kind: "email", ...errorUtil.errToObj(message) });
+      }
+      url(message) {
+        return this._addCheck({ kind: "url", ...errorUtil.errToObj(message) });
+      }
+      emoji(message) {
+        return this._addCheck({ kind: "emoji", ...errorUtil.errToObj(message) });
+      }
+      uuid(message) {
+        return this._addCheck({ kind: "uuid", ...errorUtil.errToObj(message) });
+      }
+      nanoid(message) {
+        return this._addCheck({ kind: "nanoid", ...errorUtil.errToObj(message) });
+      }
+      cuid(message) {
+        return this._addCheck({ kind: "cuid", ...errorUtil.errToObj(message) });
+      }
+      cuid2(message) {
+        return this._addCheck({ kind: "cuid2", ...errorUtil.errToObj(message) });
+      }
+      ulid(message) {
+        return this._addCheck({ kind: "ulid", ...errorUtil.errToObj(message) });
+      }
+      base64(message) {
+        return this._addCheck({ kind: "base64", ...errorUtil.errToObj(message) });
+      }
+      base64url(message) {
+        return this._addCheck({
+          kind: "base64url",
+          ...errorUtil.errToObj(message)
+        });
+      }
+      jwt(options) {
+        return this._addCheck({ kind: "jwt", ...errorUtil.errToObj(options) });
+      }
+      ip(options) {
+        return this._addCheck({ kind: "ip", ...errorUtil.errToObj(options) });
+      }
+      cidr(options) {
+        return this._addCheck({ kind: "cidr", ...errorUtil.errToObj(options) });
+      }
+      datetime(options) {
+        if (typeof options === "string") {
+          return this._addCheck({
+            kind: "datetime",
+            precision: null,
+            offset: false,
+            local: false,
+            message: options
+          });
+        }
+        return this._addCheck({
+          kind: "datetime",
+          precision: typeof options?.precision === "undefined" ? null : options?.precision,
+          offset: options?.offset ?? false,
+          local: options?.local ?? false,
+          ...errorUtil.errToObj(options?.message)
+        });
+      }
+      date(message) {
+        return this._addCheck({ kind: "date", message });
+      }
+      time(options) {
+        if (typeof options === "string") {
+          return this._addCheck({
+            kind: "time",
+            precision: null,
+            message: options
+          });
+        }
+        return this._addCheck({
+          kind: "time",
+          precision: typeof options?.precision === "undefined" ? null : options?.precision,
+          ...errorUtil.errToObj(options?.message)
+        });
+      }
+      duration(message) {
+        return this._addCheck({ kind: "duration", ...errorUtil.errToObj(message) });
+      }
+      regex(regex, message) {
+        return this._addCheck({
+          kind: "regex",
+          regex,
+          ...errorUtil.errToObj(message)
+        });
+      }
+      includes(value, options) {
+        return this._addCheck({
+          kind: "includes",
+          value,
+          position: options?.position,
+          ...errorUtil.errToObj(options?.message)
+        });
+      }
+      startsWith(value, message) {
+        return this._addCheck({
+          kind: "startsWith",
+          value,
+          ...errorUtil.errToObj(message)
+        });
+      }
+      endsWith(value, message) {
+        return this._addCheck({
+          kind: "endsWith",
+          value,
+          ...errorUtil.errToObj(message)
+        });
+      }
+      min(minLength, message) {
+        return this._addCheck({
+          kind: "min",
+          value: minLength,
+          ...errorUtil.errToObj(message)
+        });
+      }
+      max(maxLength, message) {
+        return this._addCheck({
+          kind: "max",
+          value: maxLength,
+          ...errorUtil.errToObj(message)
+        });
+      }
+      length(len, message) {
+        return this._addCheck({
+          kind: "length",
+          value: len,
+          ...errorUtil.errToObj(message)
+        });
+      }
+      /**
+       * Equivalent to `.min(1)`
+       */
+      nonempty(message) {
+        return this.min(1, errorUtil.errToObj(message));
+      }
+      trim() {
+        return new _ZodString({
+          ...this._def,
+          checks: [...this._def.checks, { kind: "trim" }]
+        });
+      }
+      toLowerCase() {
+        return new _ZodString({
+          ...this._def,
+          checks: [...this._def.checks, { kind: "toLowerCase" }]
+        });
+      }
+      toUpperCase() {
+        return new _ZodString({
+          ...this._def,
+          checks: [...this._def.checks, { kind: "toUpperCase" }]
+        });
+      }
+      get isDatetime() {
+        return !!this._def.checks.find((ch) => ch.kind === "datetime");
+      }
+      get isDate() {
+        return !!this._def.checks.find((ch) => ch.kind === "date");
+      }
+      get isTime() {
+        return !!this._def.checks.find((ch) => ch.kind === "time");
+      }
+      get isDuration() {
+        return !!this._def.checks.find((ch) => ch.kind === "duration");
+      }
+      get isEmail() {
+        return !!this._def.checks.find((ch) => ch.kind === "email");
+      }
+      get isURL() {
+        return !!this._def.checks.find((ch) => ch.kind === "url");
+      }
+      get isEmoji() {
+        return !!this._def.checks.find((ch) => ch.kind === "emoji");
+      }
+      get isUUID() {
+        return !!this._def.checks.find((ch) => ch.kind === "uuid");
+      }
+      get isNANOID() {
+        return !!this._def.checks.find((ch) => ch.kind === "nanoid");
+      }
+      get isCUID() {
+        return !!this._def.checks.find((ch) => ch.kind === "cuid");
+      }
+      get isCUID2() {
+        return !!this._def.checks.find((ch) => ch.kind === "cuid2");
+      }
+      get isULID() {
+        return !!this._def.checks.find((ch) => ch.kind === "ulid");
+      }
+      get isIP() {
+        return !!this._def.checks.find((ch) => ch.kind === "ip");
+      }
+      get isCIDR() {
+        return !!this._def.checks.find((ch) => ch.kind === "cidr");
+      }
+      get isBase64() {
+        return !!this._def.checks.find((ch) => ch.kind === "base64");
+      }
+      get isBase64url() {
+        return !!this._def.checks.find((ch) => ch.kind === "base64url");
+      }
+      get minLength() {
+        let min = null;
+        for (const ch of this._def.checks) {
+          if (ch.kind === "min") {
+            if (min === null || ch.value > min)
+              min = ch.value;
+          }
+        }
+        return min;
+      }
+      get maxLength() {
+        let max = null;
+        for (const ch of this._def.checks) {
+          if (ch.kind === "max") {
+            if (max === null || ch.value < max)
+              max = ch.value;
+          }
+        }
+        return max;
+      }
+    };
+    ZodString.create = (params) => {
+      return new ZodString({
+        checks: [],
+        typeName: ZodFirstPartyTypeKind.ZodString,
+        coerce: params?.coerce ?? false,
+        ...processCreateParams(params)
+      });
+    };
+    ZodNumber = class _ZodNumber extends ZodType {
+      constructor() {
+        super(...arguments);
+        this.min = this.gte;
+        this.max = this.lte;
+        this.step = this.multipleOf;
+      }
+      _parse(input) {
+        if (this._def.coerce) {
+          input.data = Number(input.data);
+        }
+        const parsedType = this._getType(input);
+        if (parsedType !== ZodParsedType.number) {
+          const ctx2 = this._getOrReturnCtx(input);
+          addIssueToContext(ctx2, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.number,
+            received: ctx2.parsedType
+          });
+          return INVALID;
+        }
+        let ctx = void 0;
+        const status = new ParseStatus();
+        for (const check of this._def.checks) {
+          if (check.kind === "int") {
+            if (!util.isInteger(input.data)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.invalid_type,
+                expected: "integer",
+                received: "float",
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "min") {
+            const tooSmall = check.inclusive ? input.data < check.value : input.data <= check.value;
+            if (tooSmall) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.too_small,
+                minimum: check.value,
+                type: "number",
+                inclusive: check.inclusive,
+                exact: false,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "max") {
+            const tooBig = check.inclusive ? input.data > check.value : input.data >= check.value;
+            if (tooBig) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.too_big,
+                maximum: check.value,
+                type: "number",
+                inclusive: check.inclusive,
+                exact: false,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "multipleOf") {
+            if (floatSafeRemainder(input.data, check.value) !== 0) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.not_multiple_of,
+                multipleOf: check.value,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "finite") {
+            if (!Number.isFinite(input.data)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.not_finite,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else {
+            util.assertNever(check);
+          }
+        }
+        return { status: status.value, value: input.data };
+      }
+      gte(value, message) {
+        return this.setLimit("min", value, true, errorUtil.toString(message));
+      }
+      gt(value, message) {
+        return this.setLimit("min", value, false, errorUtil.toString(message));
+      }
+      lte(value, message) {
+        return this.setLimit("max", value, true, errorUtil.toString(message));
+      }
+      lt(value, message) {
+        return this.setLimit("max", value, false, errorUtil.toString(message));
+      }
+      setLimit(kind, value, inclusive, message) {
+        return new _ZodNumber({
+          ...this._def,
+          checks: [
+            ...this._def.checks,
+            {
+              kind,
+              value,
+              inclusive,
+              message: errorUtil.toString(message)
+            }
+          ]
+        });
+      }
+      _addCheck(check) {
+        return new _ZodNumber({
+          ...this._def,
+          checks: [...this._def.checks, check]
+        });
+      }
+      int(message) {
+        return this._addCheck({
+          kind: "int",
+          message: errorUtil.toString(message)
+        });
+      }
+      positive(message) {
+        return this._addCheck({
+          kind: "min",
+          value: 0,
+          inclusive: false,
+          message: errorUtil.toString(message)
+        });
+      }
+      negative(message) {
+        return this._addCheck({
+          kind: "max",
+          value: 0,
+          inclusive: false,
+          message: errorUtil.toString(message)
+        });
+      }
+      nonpositive(message) {
+        return this._addCheck({
+          kind: "max",
+          value: 0,
+          inclusive: true,
+          message: errorUtil.toString(message)
+        });
+      }
+      nonnegative(message) {
+        return this._addCheck({
+          kind: "min",
+          value: 0,
+          inclusive: true,
+          message: errorUtil.toString(message)
+        });
+      }
+      multipleOf(value, message) {
+        return this._addCheck({
+          kind: "multipleOf",
+          value,
+          message: errorUtil.toString(message)
+        });
+      }
+      finite(message) {
+        return this._addCheck({
+          kind: "finite",
+          message: errorUtil.toString(message)
+        });
+      }
+      safe(message) {
+        return this._addCheck({
+          kind: "min",
+          inclusive: true,
+          value: Number.MIN_SAFE_INTEGER,
+          message: errorUtil.toString(message)
+        })._addCheck({
+          kind: "max",
+          inclusive: true,
+          value: Number.MAX_SAFE_INTEGER,
+          message: errorUtil.toString(message)
+        });
+      }
+      get minValue() {
+        let min = null;
+        for (const ch of this._def.checks) {
+          if (ch.kind === "min") {
+            if (min === null || ch.value > min)
+              min = ch.value;
+          }
+        }
+        return min;
+      }
+      get maxValue() {
+        let max = null;
+        for (const ch of this._def.checks) {
+          if (ch.kind === "max") {
+            if (max === null || ch.value < max)
+              max = ch.value;
+          }
+        }
+        return max;
+      }
+      get isInt() {
+        return !!this._def.checks.find((ch) => ch.kind === "int" || ch.kind === "multipleOf" && util.isInteger(ch.value));
+      }
+      get isFinite() {
+        let max = null;
+        let min = null;
+        for (const ch of this._def.checks) {
+          if (ch.kind === "finite" || ch.kind === "int" || ch.kind === "multipleOf") {
+            return true;
+          } else if (ch.kind === "min") {
+            if (min === null || ch.value > min)
+              min = ch.value;
+          } else if (ch.kind === "max") {
+            if (max === null || ch.value < max)
+              max = ch.value;
+          }
+        }
+        return Number.isFinite(min) && Number.isFinite(max);
+      }
+    };
+    ZodNumber.create = (params) => {
+      return new ZodNumber({
+        checks: [],
+        typeName: ZodFirstPartyTypeKind.ZodNumber,
+        coerce: params?.coerce || false,
+        ...processCreateParams(params)
+      });
+    };
+    ZodBigInt = class _ZodBigInt extends ZodType {
+      constructor() {
+        super(...arguments);
+        this.min = this.gte;
+        this.max = this.lte;
+      }
+      _parse(input) {
+        if (this._def.coerce) {
+          try {
+            input.data = BigInt(input.data);
+          } catch {
+            return this._getInvalidInput(input);
+          }
+        }
+        const parsedType = this._getType(input);
+        if (parsedType !== ZodParsedType.bigint) {
+          return this._getInvalidInput(input);
+        }
+        let ctx = void 0;
+        const status = new ParseStatus();
+        for (const check of this._def.checks) {
+          if (check.kind === "min") {
+            const tooSmall = check.inclusive ? input.data < check.value : input.data <= check.value;
+            if (tooSmall) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.too_small,
+                type: "bigint",
+                minimum: check.value,
+                inclusive: check.inclusive,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "max") {
+            const tooBig = check.inclusive ? input.data > check.value : input.data >= check.value;
+            if (tooBig) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.too_big,
+                type: "bigint",
+                maximum: check.value,
+                inclusive: check.inclusive,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "multipleOf") {
+            if (input.data % check.value !== BigInt(0)) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.not_multiple_of,
+                multipleOf: check.value,
+                message: check.message
+              });
+              status.dirty();
+            }
+          } else {
+            util.assertNever(check);
+          }
+        }
+        return { status: status.value, value: input.data };
+      }
+      _getInvalidInput(input) {
+        const ctx = this._getOrReturnCtx(input);
+        addIssueToContext(ctx, {
+          code: ZodIssueCode.invalid_type,
+          expected: ZodParsedType.bigint,
+          received: ctx.parsedType
+        });
+        return INVALID;
+      }
+      gte(value, message) {
+        return this.setLimit("min", value, true, errorUtil.toString(message));
+      }
+      gt(value, message) {
+        return this.setLimit("min", value, false, errorUtil.toString(message));
+      }
+      lte(value, message) {
+        return this.setLimit("max", value, true, errorUtil.toString(message));
+      }
+      lt(value, message) {
+        return this.setLimit("max", value, false, errorUtil.toString(message));
+      }
+      setLimit(kind, value, inclusive, message) {
+        return new _ZodBigInt({
+          ...this._def,
+          checks: [
+            ...this._def.checks,
+            {
+              kind,
+              value,
+              inclusive,
+              message: errorUtil.toString(message)
+            }
+          ]
+        });
+      }
+      _addCheck(check) {
+        return new _ZodBigInt({
+          ...this._def,
+          checks: [...this._def.checks, check]
+        });
+      }
+      positive(message) {
+        return this._addCheck({
+          kind: "min",
+          value: BigInt(0),
+          inclusive: false,
+          message: errorUtil.toString(message)
+        });
+      }
+      negative(message) {
+        return this._addCheck({
+          kind: "max",
+          value: BigInt(0),
+          inclusive: false,
+          message: errorUtil.toString(message)
+        });
+      }
+      nonpositive(message) {
+        return this._addCheck({
+          kind: "max",
+          value: BigInt(0),
+          inclusive: true,
+          message: errorUtil.toString(message)
+        });
+      }
+      nonnegative(message) {
+        return this._addCheck({
+          kind: "min",
+          value: BigInt(0),
+          inclusive: true,
+          message: errorUtil.toString(message)
+        });
+      }
+      multipleOf(value, message) {
+        return this._addCheck({
+          kind: "multipleOf",
+          value,
+          message: errorUtil.toString(message)
+        });
+      }
+      get minValue() {
+        let min = null;
+        for (const ch of this._def.checks) {
+          if (ch.kind === "min") {
+            if (min === null || ch.value > min)
+              min = ch.value;
+          }
+        }
+        return min;
+      }
+      get maxValue() {
+        let max = null;
+        for (const ch of this._def.checks) {
+          if (ch.kind === "max") {
+            if (max === null || ch.value < max)
+              max = ch.value;
+          }
+        }
+        return max;
+      }
+    };
+    ZodBigInt.create = (params) => {
+      return new ZodBigInt({
+        checks: [],
+        typeName: ZodFirstPartyTypeKind.ZodBigInt,
+        coerce: params?.coerce ?? false,
+        ...processCreateParams(params)
+      });
+    };
+    ZodBoolean = class extends ZodType {
+      _parse(input) {
+        if (this._def.coerce) {
+          input.data = Boolean(input.data);
+        }
+        const parsedType = this._getType(input);
+        if (parsedType !== ZodParsedType.boolean) {
+          const ctx = this._getOrReturnCtx(input);
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.boolean,
+            received: ctx.parsedType
+          });
+          return INVALID;
+        }
+        return OK(input.data);
+      }
+    };
+    ZodBoolean.create = (params) => {
+      return new ZodBoolean({
+        typeName: ZodFirstPartyTypeKind.ZodBoolean,
+        coerce: params?.coerce || false,
+        ...processCreateParams(params)
+      });
+    };
+    ZodDate = class _ZodDate extends ZodType {
+      _parse(input) {
+        if (this._def.coerce) {
+          input.data = new Date(input.data);
+        }
+        const parsedType = this._getType(input);
+        if (parsedType !== ZodParsedType.date) {
+          const ctx2 = this._getOrReturnCtx(input);
+          addIssueToContext(ctx2, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.date,
+            received: ctx2.parsedType
+          });
+          return INVALID;
+        }
+        if (Number.isNaN(input.data.getTime())) {
+          const ctx2 = this._getOrReturnCtx(input);
+          addIssueToContext(ctx2, {
+            code: ZodIssueCode.invalid_date
+          });
+          return INVALID;
+        }
+        const status = new ParseStatus();
+        let ctx = void 0;
+        for (const check of this._def.checks) {
+          if (check.kind === "min") {
+            if (input.data.getTime() < check.value) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.too_small,
+                message: check.message,
+                inclusive: true,
+                exact: false,
+                minimum: check.value,
+                type: "date"
+              });
+              status.dirty();
+            }
+          } else if (check.kind === "max") {
+            if (input.data.getTime() > check.value) {
+              ctx = this._getOrReturnCtx(input, ctx);
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.too_big,
+                message: check.message,
+                inclusive: true,
+                exact: false,
+                maximum: check.value,
+                type: "date"
+              });
+              status.dirty();
+            }
+          } else {
+            util.assertNever(check);
+          }
+        }
+        return {
+          status: status.value,
+          value: new Date(input.data.getTime())
+        };
+      }
+      _addCheck(check) {
+        return new _ZodDate({
+          ...this._def,
+          checks: [...this._def.checks, check]
+        });
+      }
+      min(minDate, message) {
+        return this._addCheck({
+          kind: "min",
+          value: minDate.getTime(),
+          message: errorUtil.toString(message)
+        });
+      }
+      max(maxDate, message) {
+        return this._addCheck({
+          kind: "max",
+          value: maxDate.getTime(),
+          message: errorUtil.toString(message)
+        });
+      }
+      get minDate() {
+        let min = null;
+        for (const ch of this._def.checks) {
+          if (ch.kind === "min") {
+            if (min === null || ch.value > min)
+              min = ch.value;
+          }
+        }
+        return min != null ? new Date(min) : null;
+      }
+      get maxDate() {
+        let max = null;
+        for (const ch of this._def.checks) {
+          if (ch.kind === "max") {
+            if (max === null || ch.value < max)
+              max = ch.value;
+          }
+        }
+        return max != null ? new Date(max) : null;
+      }
+    };
+    ZodDate.create = (params) => {
+      return new ZodDate({
+        checks: [],
+        coerce: params?.coerce || false,
+        typeName: ZodFirstPartyTypeKind.ZodDate,
+        ...processCreateParams(params)
+      });
+    };
+    ZodSymbol = class extends ZodType {
+      _parse(input) {
+        const parsedType = this._getType(input);
+        if (parsedType !== ZodParsedType.symbol) {
+          const ctx = this._getOrReturnCtx(input);
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.symbol,
+            received: ctx.parsedType
+          });
+          return INVALID;
+        }
+        return OK(input.data);
+      }
+    };
+    ZodSymbol.create = (params) => {
+      return new ZodSymbol({
+        typeName: ZodFirstPartyTypeKind.ZodSymbol,
+        ...processCreateParams(params)
+      });
+    };
+    ZodUndefined = class extends ZodType {
+      _parse(input) {
+        const parsedType = this._getType(input);
+        if (parsedType !== ZodParsedType.undefined) {
+          const ctx = this._getOrReturnCtx(input);
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.undefined,
+            received: ctx.parsedType
+          });
+          return INVALID;
+        }
+        return OK(input.data);
+      }
+    };
+    ZodUndefined.create = (params) => {
+      return new ZodUndefined({
+        typeName: ZodFirstPartyTypeKind.ZodUndefined,
+        ...processCreateParams(params)
+      });
+    };
+    ZodNull = class extends ZodType {
+      _parse(input) {
+        const parsedType = this._getType(input);
+        if (parsedType !== ZodParsedType.null) {
+          const ctx = this._getOrReturnCtx(input);
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.null,
+            received: ctx.parsedType
+          });
+          return INVALID;
+        }
+        return OK(input.data);
+      }
+    };
+    ZodNull.create = (params) => {
+      return new ZodNull({
+        typeName: ZodFirstPartyTypeKind.ZodNull,
+        ...processCreateParams(params)
+      });
+    };
+    ZodAny = class extends ZodType {
+      constructor() {
+        super(...arguments);
+        this._any = true;
+      }
+      _parse(input) {
+        return OK(input.data);
+      }
+    };
+    ZodAny.create = (params) => {
+      return new ZodAny({
+        typeName: ZodFirstPartyTypeKind.ZodAny,
+        ...processCreateParams(params)
+      });
+    };
+    ZodUnknown = class extends ZodType {
+      constructor() {
+        super(...arguments);
+        this._unknown = true;
+      }
+      _parse(input) {
+        return OK(input.data);
+      }
+    };
+    ZodUnknown.create = (params) => {
+      return new ZodUnknown({
+        typeName: ZodFirstPartyTypeKind.ZodUnknown,
+        ...processCreateParams(params)
+      });
+    };
+    ZodNever = class extends ZodType {
+      _parse(input) {
+        const ctx = this._getOrReturnCtx(input);
+        addIssueToContext(ctx, {
+          code: ZodIssueCode.invalid_type,
+          expected: ZodParsedType.never,
+          received: ctx.parsedType
+        });
+        return INVALID;
+      }
+    };
+    ZodNever.create = (params) => {
+      return new ZodNever({
+        typeName: ZodFirstPartyTypeKind.ZodNever,
+        ...processCreateParams(params)
+      });
+    };
+    ZodVoid = class extends ZodType {
+      _parse(input) {
+        const parsedType = this._getType(input);
+        if (parsedType !== ZodParsedType.undefined) {
+          const ctx = this._getOrReturnCtx(input);
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.void,
+            received: ctx.parsedType
+          });
+          return INVALID;
+        }
+        return OK(input.data);
+      }
+    };
+    ZodVoid.create = (params) => {
+      return new ZodVoid({
+        typeName: ZodFirstPartyTypeKind.ZodVoid,
+        ...processCreateParams(params)
+      });
+    };
+    ZodArray = class _ZodArray extends ZodType {
+      _parse(input) {
+        const { ctx, status } = this._processInputParams(input);
+        const def = this._def;
+        if (ctx.parsedType !== ZodParsedType.array) {
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.array,
+            received: ctx.parsedType
+          });
+          return INVALID;
+        }
+        if (def.exactLength !== null) {
+          const tooBig = ctx.data.length > def.exactLength.value;
+          const tooSmall = ctx.data.length < def.exactLength.value;
+          if (tooBig || tooSmall) {
+            addIssueToContext(ctx, {
+              code: tooBig ? ZodIssueCode.too_big : ZodIssueCode.too_small,
+              minimum: tooSmall ? def.exactLength.value : void 0,
+              maximum: tooBig ? def.exactLength.value : void 0,
+              type: "array",
+              inclusive: true,
+              exact: true,
+              message: def.exactLength.message
+            });
+            status.dirty();
+          }
+        }
+        if (def.minLength !== null) {
+          if (ctx.data.length < def.minLength.value) {
+            addIssueToContext(ctx, {
+              code: ZodIssueCode.too_small,
+              minimum: def.minLength.value,
+              type: "array",
+              inclusive: true,
+              exact: false,
+              message: def.minLength.message
+            });
+            status.dirty();
+          }
+        }
+        if (def.maxLength !== null) {
+          if (ctx.data.length > def.maxLength.value) {
+            addIssueToContext(ctx, {
+              code: ZodIssueCode.too_big,
+              maximum: def.maxLength.value,
+              type: "array",
+              inclusive: true,
+              exact: false,
+              message: def.maxLength.message
+            });
+            status.dirty();
+          }
+        }
+        if (ctx.common.async) {
+          return Promise.all([...ctx.data].map((item, i) => {
+            return def.type._parseAsync(new ParseInputLazyPath(ctx, item, ctx.path, i));
+          })).then((result2) => {
+            return ParseStatus.mergeArray(status, result2);
+          });
+        }
+        const result = [...ctx.data].map((item, i) => {
+          return def.type._parseSync(new ParseInputLazyPath(ctx, item, ctx.path, i));
+        });
+        return ParseStatus.mergeArray(status, result);
+      }
+      get element() {
+        return this._def.type;
+      }
+      min(minLength, message) {
+        return new _ZodArray({
+          ...this._def,
+          minLength: { value: minLength, message: errorUtil.toString(message) }
+        });
+      }
+      max(maxLength, message) {
+        return new _ZodArray({
+          ...this._def,
+          maxLength: { value: maxLength, message: errorUtil.toString(message) }
+        });
+      }
+      length(len, message) {
+        return new _ZodArray({
+          ...this._def,
+          exactLength: { value: len, message: errorUtil.toString(message) }
+        });
+      }
+      nonempty(message) {
+        return this.min(1, message);
+      }
+    };
+    ZodArray.create = (schema, params) => {
+      return new ZodArray({
+        type: schema,
+        minLength: null,
+        maxLength: null,
+        exactLength: null,
+        typeName: ZodFirstPartyTypeKind.ZodArray,
+        ...processCreateParams(params)
+      });
+    };
+    ZodObject = class _ZodObject extends ZodType {
+      constructor() {
+        super(...arguments);
+        this._cached = null;
+        this.nonstrict = this.passthrough;
+        this.augment = this.extend;
+      }
+      _getCached() {
+        if (this._cached !== null)
+          return this._cached;
+        const shape = this._def.shape();
+        const keys = util.objectKeys(shape);
+        this._cached = { shape, keys };
+        return this._cached;
+      }
+      _parse(input) {
+        const parsedType = this._getType(input);
+        if (parsedType !== ZodParsedType.object) {
+          const ctx2 = this._getOrReturnCtx(input);
+          addIssueToContext(ctx2, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.object,
+            received: ctx2.parsedType
+          });
+          return INVALID;
+        }
+        const { status, ctx } = this._processInputParams(input);
+        const { shape, keys: shapeKeys } = this._getCached();
+        const extraKeys = [];
+        if (!(this._def.catchall instanceof ZodNever && this._def.unknownKeys === "strip")) {
+          for (const key in ctx.data) {
+            if (!shapeKeys.includes(key)) {
+              extraKeys.push(key);
+            }
+          }
+        }
+        const pairs = [];
+        for (const key of shapeKeys) {
+          const keyValidator = shape[key];
+          const value = ctx.data[key];
+          pairs.push({
+            key: { status: "valid", value: key },
+            value: keyValidator._parse(new ParseInputLazyPath(ctx, value, ctx.path, key)),
+            alwaysSet: key in ctx.data
+          });
+        }
+        if (this._def.catchall instanceof ZodNever) {
+          const unknownKeys = this._def.unknownKeys;
+          if (unknownKeys === "passthrough") {
+            for (const key of extraKeys) {
+              pairs.push({
+                key: { status: "valid", value: key },
+                value: { status: "valid", value: ctx.data[key] }
+              });
+            }
+          } else if (unknownKeys === "strict") {
+            if (extraKeys.length > 0) {
+              addIssueToContext(ctx, {
+                code: ZodIssueCode.unrecognized_keys,
+                keys: extraKeys
+              });
+              status.dirty();
+            }
+          } else if (unknownKeys === "strip") {
+          } else {
+            throw new Error(`Internal ZodObject error: invalid unknownKeys value.`);
+          }
+        } else {
+          const catchall = this._def.catchall;
+          for (const key of extraKeys) {
+            const value = ctx.data[key];
+            pairs.push({
+              key: { status: "valid", value: key },
+              value: catchall._parse(
+                new ParseInputLazyPath(ctx, value, ctx.path, key)
+                //, ctx.child(key), value, getParsedType(value)
+              ),
+              alwaysSet: key in ctx.data
+            });
+          }
+        }
+        if (ctx.common.async) {
+          return Promise.resolve().then(async () => {
+            const syncPairs = [];
+            for (const pair of pairs) {
+              const key = await pair.key;
+              const value = await pair.value;
+              syncPairs.push({
+                key,
+                value,
+                alwaysSet: pair.alwaysSet
+              });
+            }
+            return syncPairs;
+          }).then((syncPairs) => {
+            return ParseStatus.mergeObjectSync(status, syncPairs);
+          });
+        } else {
+          return ParseStatus.mergeObjectSync(status, pairs);
+        }
+      }
+      get shape() {
+        return this._def.shape();
+      }
+      strict(message) {
+        errorUtil.errToObj;
+        return new _ZodObject({
+          ...this._def,
+          unknownKeys: "strict",
+          ...message !== void 0 ? {
+            errorMap: (issue, ctx) => {
+              const defaultError = this._def.errorMap?.(issue, ctx).message ?? ctx.defaultError;
+              if (issue.code === "unrecognized_keys")
+                return {
+                  message: errorUtil.errToObj(message).message ?? defaultError
+                };
+              return {
+                message: defaultError
+              };
+            }
+          } : {}
+        });
+      }
+      strip() {
+        return new _ZodObject({
+          ...this._def,
+          unknownKeys: "strip"
+        });
+      }
+      passthrough() {
+        return new _ZodObject({
+          ...this._def,
+          unknownKeys: "passthrough"
+        });
+      }
+      // const AugmentFactory =
+      //   <Def extends ZodObjectDef>(def: Def) =>
+      //   <Augmentation extends ZodRawShape>(
+      //     augmentation: Augmentation
+      //   ): ZodObject<
+      //     extendShape<ReturnType<Def["shape"]>, Augmentation>,
+      //     Def["unknownKeys"],
+      //     Def["catchall"]
+      //   > => {
+      //     return new ZodObject({
+      //       ...def,
+      //       shape: () => ({
+      //         ...def.shape(),
+      //         ...augmentation,
+      //       }),
+      //     }) as any;
+      //   };
+      extend(augmentation) {
+        return new _ZodObject({
+          ...this._def,
+          shape: () => ({
+            ...this._def.shape(),
+            ...augmentation
+          })
+        });
+      }
+      /**
+       * Prior to zod@1.0.12 there was a bug in the
+       * inferred type of merged objects. Please
+       * upgrade if you are experiencing issues.
+       */
+      merge(merging) {
+        const merged = new _ZodObject({
+          unknownKeys: merging._def.unknownKeys,
+          catchall: merging._def.catchall,
+          shape: () => ({
+            ...this._def.shape(),
+            ...merging._def.shape()
+          }),
+          typeName: ZodFirstPartyTypeKind.ZodObject
+        });
+        return merged;
+      }
+      // merge<
+      //   Incoming extends AnyZodObject,
+      //   Augmentation extends Incoming["shape"],
+      //   NewOutput extends {
+      //     [k in keyof Augmentation | keyof Output]: k extends keyof Augmentation
+      //       ? Augmentation[k]["_output"]
+      //       : k extends keyof Output
+      //       ? Output[k]
+      //       : never;
+      //   },
+      //   NewInput extends {
+      //     [k in keyof Augmentation | keyof Input]: k extends keyof Augmentation
+      //       ? Augmentation[k]["_input"]
+      //       : k extends keyof Input
+      //       ? Input[k]
+      //       : never;
+      //   }
+      // >(
+      //   merging: Incoming
+      // ): ZodObject<
+      //   extendShape<T, ReturnType<Incoming["_def"]["shape"]>>,
+      //   Incoming["_def"]["unknownKeys"],
+      //   Incoming["_def"]["catchall"],
+      //   NewOutput,
+      //   NewInput
+      // > {
+      //   const merged: any = new ZodObject({
+      //     unknownKeys: merging._def.unknownKeys,
+      //     catchall: merging._def.catchall,
+      //     shape: () =>
+      //       objectUtil.mergeShapes(this._def.shape(), merging._def.shape()),
+      //     typeName: ZodFirstPartyTypeKind.ZodObject,
+      //   }) as any;
+      //   return merged;
+      // }
+      setKey(key, schema) {
+        return this.augment({ [key]: schema });
+      }
+      // merge<Incoming extends AnyZodObject>(
+      //   merging: Incoming
+      // ): //ZodObject<T & Incoming["_shape"], UnknownKeys, Catchall> = (merging) => {
+      // ZodObject<
+      //   extendShape<T, ReturnType<Incoming["_def"]["shape"]>>,
+      //   Incoming["_def"]["unknownKeys"],
+      //   Incoming["_def"]["catchall"]
+      // > {
+      //   // const mergedShape = objectUtil.mergeShapes(
+      //   //   this._def.shape(),
+      //   //   merging._def.shape()
+      //   // );
+      //   const merged: any = new ZodObject({
+      //     unknownKeys: merging._def.unknownKeys,
+      //     catchall: merging._def.catchall,
+      //     shape: () =>
+      //       objectUtil.mergeShapes(this._def.shape(), merging._def.shape()),
+      //     typeName: ZodFirstPartyTypeKind.ZodObject,
+      //   }) as any;
+      //   return merged;
+      // }
+      catchall(index) {
+        return new _ZodObject({
+          ...this._def,
+          catchall: index
+        });
+      }
+      pick(mask) {
+        const shape = {};
+        for (const key of util.objectKeys(mask)) {
+          if (mask[key] && this.shape[key]) {
+            shape[key] = this.shape[key];
+          }
+        }
+        return new _ZodObject({
+          ...this._def,
+          shape: () => shape
+        });
+      }
+      omit(mask) {
+        const shape = {};
+        for (const key of util.objectKeys(this.shape)) {
+          if (!mask[key]) {
+            shape[key] = this.shape[key];
+          }
+        }
+        return new _ZodObject({
+          ...this._def,
+          shape: () => shape
+        });
+      }
+      /**
+       * @deprecated
+       */
+      deepPartial() {
+        return deepPartialify(this);
+      }
+      partial(mask) {
+        const newShape = {};
+        for (const key of util.objectKeys(this.shape)) {
+          const fieldSchema = this.shape[key];
+          if (mask && !mask[key]) {
+            newShape[key] = fieldSchema;
+          } else {
+            newShape[key] = fieldSchema.optional();
+          }
+        }
+        return new _ZodObject({
+          ...this._def,
+          shape: () => newShape
+        });
+      }
+      required(mask) {
+        const newShape = {};
+        for (const key of util.objectKeys(this.shape)) {
+          if (mask && !mask[key]) {
+            newShape[key] = this.shape[key];
+          } else {
+            const fieldSchema = this.shape[key];
+            let newField = fieldSchema;
+            while (newField instanceof ZodOptional) {
+              newField = newField._def.innerType;
+            }
+            newShape[key] = newField;
+          }
+        }
+        return new _ZodObject({
+          ...this._def,
+          shape: () => newShape
+        });
+      }
+      keyof() {
+        return createZodEnum(util.objectKeys(this.shape));
+      }
+    };
+    ZodObject.create = (shape, params) => {
+      return new ZodObject({
+        shape: () => shape,
+        unknownKeys: "strip",
+        catchall: ZodNever.create(),
+        typeName: ZodFirstPartyTypeKind.ZodObject,
+        ...processCreateParams(params)
+      });
+    };
+    ZodObject.strictCreate = (shape, params) => {
+      return new ZodObject({
+        shape: () => shape,
+        unknownKeys: "strict",
+        catchall: ZodNever.create(),
+        typeName: ZodFirstPartyTypeKind.ZodObject,
+        ...processCreateParams(params)
+      });
+    };
+    ZodObject.lazycreate = (shape, params) => {
+      return new ZodObject({
+        shape,
+        unknownKeys: "strip",
+        catchall: ZodNever.create(),
+        typeName: ZodFirstPartyTypeKind.ZodObject,
+        ...processCreateParams(params)
+      });
+    };
+    ZodUnion = class extends ZodType {
+      _parse(input) {
+        const { ctx } = this._processInputParams(input);
+        const options = this._def.options;
+        function handleResults(results) {
+          for (const result of results) {
+            if (result.result.status === "valid") {
+              return result.result;
+            }
+          }
+          for (const result of results) {
+            if (result.result.status === "dirty") {
+              ctx.common.issues.push(...result.ctx.common.issues);
+              return result.result;
+            }
+          }
+          const unionErrors = results.map((result) => new ZodError(result.ctx.common.issues));
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_union,
+            unionErrors
+          });
+          return INVALID;
+        }
+        if (ctx.common.async) {
+          return Promise.all(options.map(async (option) => {
+            const childCtx = {
+              ...ctx,
+              common: {
+                ...ctx.common,
+                issues: []
+              },
+              parent: null
+            };
+            return {
+              result: await option._parseAsync({
+                data: ctx.data,
+                path: ctx.path,
+                parent: childCtx
+              }),
+              ctx: childCtx
+            };
+          })).then(handleResults);
+        } else {
+          let dirty = void 0;
+          const issues = [];
+          for (const option of options) {
+            const childCtx = {
+              ...ctx,
+              common: {
+                ...ctx.common,
+                issues: []
+              },
+              parent: null
+            };
+            const result = option._parseSync({
+              data: ctx.data,
+              path: ctx.path,
+              parent: childCtx
+            });
+            if (result.status === "valid") {
+              return result;
+            } else if (result.status === "dirty" && !dirty) {
+              dirty = { result, ctx: childCtx };
+            }
+            if (childCtx.common.issues.length) {
+              issues.push(childCtx.common.issues);
+            }
+          }
+          if (dirty) {
+            ctx.common.issues.push(...dirty.ctx.common.issues);
+            return dirty.result;
+          }
+          const unionErrors = issues.map((issues2) => new ZodError(issues2));
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_union,
+            unionErrors
+          });
+          return INVALID;
+        }
+      }
+      get options() {
+        return this._def.options;
+      }
+    };
+    ZodUnion.create = (types, params) => {
+      return new ZodUnion({
+        options: types,
+        typeName: ZodFirstPartyTypeKind.ZodUnion,
+        ...processCreateParams(params)
+      });
+    };
+    getDiscriminator = (type) => {
+      if (type instanceof ZodLazy) {
+        return getDiscriminator(type.schema);
+      } else if (type instanceof ZodEffects) {
+        return getDiscriminator(type.innerType());
+      } else if (type instanceof ZodLiteral) {
+        return [type.value];
+      } else if (type instanceof ZodEnum) {
+        return type.options;
+      } else if (type instanceof ZodNativeEnum) {
+        return util.objectValues(type.enum);
+      } else if (type instanceof ZodDefault) {
+        return getDiscriminator(type._def.innerType);
+      } else if (type instanceof ZodUndefined) {
+        return [void 0];
+      } else if (type instanceof ZodNull) {
+        return [null];
+      } else if (type instanceof ZodOptional) {
+        return [void 0, ...getDiscriminator(type.unwrap())];
+      } else if (type instanceof ZodNullable) {
+        return [null, ...getDiscriminator(type.unwrap())];
+      } else if (type instanceof ZodBranded) {
+        return getDiscriminator(type.unwrap());
+      } else if (type instanceof ZodReadonly) {
+        return getDiscriminator(type.unwrap());
+      } else if (type instanceof ZodCatch) {
+        return getDiscriminator(type._def.innerType);
+      } else {
+        return [];
+      }
+    };
+    ZodDiscriminatedUnion = class _ZodDiscriminatedUnion extends ZodType {
+      _parse(input) {
+        const { ctx } = this._processInputParams(input);
+        if (ctx.parsedType !== ZodParsedType.object) {
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.object,
+            received: ctx.parsedType
+          });
+          return INVALID;
+        }
+        const discriminator = this.discriminator;
+        const discriminatorValue = ctx.data[discriminator];
+        const option = this.optionsMap.get(discriminatorValue);
+        if (!option) {
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_union_discriminator,
+            options: Array.from(this.optionsMap.keys()),
+            path: [discriminator]
+          });
+          return INVALID;
+        }
+        if (ctx.common.async) {
+          return option._parseAsync({
+            data: ctx.data,
+            path: ctx.path,
+            parent: ctx
+          });
+        } else {
+          return option._parseSync({
+            data: ctx.data,
+            path: ctx.path,
+            parent: ctx
+          });
+        }
+      }
+      get discriminator() {
+        return this._def.discriminator;
+      }
+      get options() {
+        return this._def.options;
+      }
+      get optionsMap() {
+        return this._def.optionsMap;
+      }
+      /**
+       * The constructor of the discriminated union schema. Its behaviour is very similar to that of the normal z.union() constructor.
+       * However, it only allows a union of objects, all of which need to share a discriminator property. This property must
+       * have a different value for each object in the union.
+       * @param discriminator the name of the discriminator property
+       * @param types an array of object schemas
+       * @param params
+       */
+      static create(discriminator, options, params) {
+        const optionsMap = /* @__PURE__ */ new Map();
+        for (const type of options) {
+          const discriminatorValues = getDiscriminator(type.shape[discriminator]);
+          if (!discriminatorValues.length) {
+            throw new Error(`A discriminator value for key \`${discriminator}\` could not be extracted from all schema options`);
+          }
+          for (const value of discriminatorValues) {
+            if (optionsMap.has(value)) {
+              throw new Error(`Discriminator property ${String(discriminator)} has duplicate value ${String(value)}`);
+            }
+            optionsMap.set(value, type);
+          }
+        }
+        return new _ZodDiscriminatedUnion({
+          typeName: ZodFirstPartyTypeKind.ZodDiscriminatedUnion,
+          discriminator,
+          options,
+          optionsMap,
+          ...processCreateParams(params)
+        });
+      }
+    };
+    ZodIntersection = class extends ZodType {
+      _parse(input) {
+        const { status, ctx } = this._processInputParams(input);
+        const handleParsed = (parsedLeft, parsedRight) => {
+          if (isAborted(parsedLeft) || isAborted(parsedRight)) {
+            return INVALID;
+          }
+          const merged = mergeValues(parsedLeft.value, parsedRight.value);
+          if (!merged.valid) {
+            addIssueToContext(ctx, {
+              code: ZodIssueCode.invalid_intersection_types
+            });
+            return INVALID;
+          }
+          if (isDirty(parsedLeft) || isDirty(parsedRight)) {
+            status.dirty();
+          }
+          return { status: status.value, value: merged.data };
+        };
+        if (ctx.common.async) {
+          return Promise.all([
+            this._def.left._parseAsync({
+              data: ctx.data,
+              path: ctx.path,
+              parent: ctx
+            }),
+            this._def.right._parseAsync({
+              data: ctx.data,
+              path: ctx.path,
+              parent: ctx
+            })
+          ]).then(([left, right]) => handleParsed(left, right));
+        } else {
+          return handleParsed(this._def.left._parseSync({
+            data: ctx.data,
+            path: ctx.path,
+            parent: ctx
+          }), this._def.right._parseSync({
+            data: ctx.data,
+            path: ctx.path,
+            parent: ctx
+          }));
+        }
+      }
+    };
+    ZodIntersection.create = (left, right, params) => {
+      return new ZodIntersection({
+        left,
+        right,
+        typeName: ZodFirstPartyTypeKind.ZodIntersection,
+        ...processCreateParams(params)
+      });
+    };
+    ZodTuple = class _ZodTuple extends ZodType {
+      _parse(input) {
+        const { status, ctx } = this._processInputParams(input);
+        if (ctx.parsedType !== ZodParsedType.array) {
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.array,
+            received: ctx.parsedType
+          });
+          return INVALID;
+        }
+        if (ctx.data.length < this._def.items.length) {
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.too_small,
+            minimum: this._def.items.length,
+            inclusive: true,
+            exact: false,
+            type: "array"
+          });
+          return INVALID;
+        }
+        const rest = this._def.rest;
+        if (!rest && ctx.data.length > this._def.items.length) {
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.too_big,
+            maximum: this._def.items.length,
+            inclusive: true,
+            exact: false,
+            type: "array"
+          });
+          status.dirty();
+        }
+        const items = [...ctx.data].map((item, itemIndex) => {
+          const schema = this._def.items[itemIndex] || this._def.rest;
+          if (!schema)
+            return null;
+          return schema._parse(new ParseInputLazyPath(ctx, item, ctx.path, itemIndex));
+        }).filter((x) => !!x);
+        if (ctx.common.async) {
+          return Promise.all(items).then((results) => {
+            return ParseStatus.mergeArray(status, results);
+          });
+        } else {
+          return ParseStatus.mergeArray(status, items);
+        }
+      }
+      get items() {
+        return this._def.items;
+      }
+      rest(rest) {
+        return new _ZodTuple({
+          ...this._def,
+          rest
+        });
+      }
+    };
+    ZodTuple.create = (schemas, params) => {
+      if (!Array.isArray(schemas)) {
+        throw new Error("You must pass an array of schemas to z.tuple([ ... ])");
+      }
+      return new ZodTuple({
+        items: schemas,
+        typeName: ZodFirstPartyTypeKind.ZodTuple,
+        rest: null,
+        ...processCreateParams(params)
+      });
+    };
+    ZodRecord = class _ZodRecord extends ZodType {
+      get keySchema() {
+        return this._def.keyType;
+      }
+      get valueSchema() {
+        return this._def.valueType;
+      }
+      _parse(input) {
+        const { status, ctx } = this._processInputParams(input);
+        if (ctx.parsedType !== ZodParsedType.object) {
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.object,
+            received: ctx.parsedType
+          });
+          return INVALID;
+        }
+        const pairs = [];
+        const keyType = this._def.keyType;
+        const valueType = this._def.valueType;
+        for (const key in ctx.data) {
+          pairs.push({
+            key: keyType._parse(new ParseInputLazyPath(ctx, key, ctx.path, key)),
+            value: valueType._parse(new ParseInputLazyPath(ctx, ctx.data[key], ctx.path, key)),
+            alwaysSet: key in ctx.data
+          });
+        }
+        if (ctx.common.async) {
+          return ParseStatus.mergeObjectAsync(status, pairs);
+        } else {
+          return ParseStatus.mergeObjectSync(status, pairs);
+        }
+      }
+      get element() {
+        return this._def.valueType;
+      }
+      static create(first, second, third) {
+        if (second instanceof ZodType) {
+          return new _ZodRecord({
+            keyType: first,
+            valueType: second,
+            typeName: ZodFirstPartyTypeKind.ZodRecord,
+            ...processCreateParams(third)
+          });
+        }
+        return new _ZodRecord({
+          keyType: ZodString.create(),
+          valueType: first,
+          typeName: ZodFirstPartyTypeKind.ZodRecord,
+          ...processCreateParams(second)
+        });
+      }
+    };
+    ZodMap = class extends ZodType {
+      get keySchema() {
+        return this._def.keyType;
+      }
+      get valueSchema() {
+        return this._def.valueType;
+      }
+      _parse(input) {
+        const { status, ctx } = this._processInputParams(input);
+        if (ctx.parsedType !== ZodParsedType.map) {
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.map,
+            received: ctx.parsedType
+          });
+          return INVALID;
+        }
+        const keyType = this._def.keyType;
+        const valueType = this._def.valueType;
+        const pairs = [...ctx.data.entries()].map(([key, value], index) => {
+          return {
+            key: keyType._parse(new ParseInputLazyPath(ctx, key, ctx.path, [index, "key"])),
+            value: valueType._parse(new ParseInputLazyPath(ctx, value, ctx.path, [index, "value"]))
+          };
+        });
+        if (ctx.common.async) {
+          const finalMap = /* @__PURE__ */ new Map();
+          return Promise.resolve().then(async () => {
+            for (const pair of pairs) {
+              const key = await pair.key;
+              const value = await pair.value;
+              if (key.status === "aborted" || value.status === "aborted") {
+                return INVALID;
+              }
+              if (key.status === "dirty" || value.status === "dirty") {
+                status.dirty();
+              }
+              finalMap.set(key.value, value.value);
+            }
+            return { status: status.value, value: finalMap };
+          });
+        } else {
+          const finalMap = /* @__PURE__ */ new Map();
+          for (const pair of pairs) {
+            const key = pair.key;
+            const value = pair.value;
+            if (key.status === "aborted" || value.status === "aborted") {
+              return INVALID;
+            }
+            if (key.status === "dirty" || value.status === "dirty") {
+              status.dirty();
+            }
+            finalMap.set(key.value, value.value);
+          }
+          return { status: status.value, value: finalMap };
+        }
+      }
+    };
+    ZodMap.create = (keyType, valueType, params) => {
+      return new ZodMap({
+        valueType,
+        keyType,
+        typeName: ZodFirstPartyTypeKind.ZodMap,
+        ...processCreateParams(params)
+      });
+    };
+    ZodSet = class _ZodSet extends ZodType {
+      _parse(input) {
+        const { status, ctx } = this._processInputParams(input);
+        if (ctx.parsedType !== ZodParsedType.set) {
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.set,
+            received: ctx.parsedType
+          });
+          return INVALID;
+        }
+        const def = this._def;
+        if (def.minSize !== null) {
+          if (ctx.data.size < def.minSize.value) {
+            addIssueToContext(ctx, {
+              code: ZodIssueCode.too_small,
+              minimum: def.minSize.value,
+              type: "set",
+              inclusive: true,
+              exact: false,
+              message: def.minSize.message
+            });
+            status.dirty();
+          }
+        }
+        if (def.maxSize !== null) {
+          if (ctx.data.size > def.maxSize.value) {
+            addIssueToContext(ctx, {
+              code: ZodIssueCode.too_big,
+              maximum: def.maxSize.value,
+              type: "set",
+              inclusive: true,
+              exact: false,
+              message: def.maxSize.message
+            });
+            status.dirty();
+          }
+        }
+        const valueType = this._def.valueType;
+        function finalizeSet(elements2) {
+          const parsedSet = /* @__PURE__ */ new Set();
+          for (const element of elements2) {
+            if (element.status === "aborted")
+              return INVALID;
+            if (element.status === "dirty")
+              status.dirty();
+            parsedSet.add(element.value);
+          }
+          return { status: status.value, value: parsedSet };
+        }
+        const elements = [...ctx.data.values()].map((item, i) => valueType._parse(new ParseInputLazyPath(ctx, item, ctx.path, i)));
+        if (ctx.common.async) {
+          return Promise.all(elements).then((elements2) => finalizeSet(elements2));
+        } else {
+          return finalizeSet(elements);
+        }
+      }
+      min(minSize, message) {
+        return new _ZodSet({
+          ...this._def,
+          minSize: { value: minSize, message: errorUtil.toString(message) }
+        });
+      }
+      max(maxSize, message) {
+        return new _ZodSet({
+          ...this._def,
+          maxSize: { value: maxSize, message: errorUtil.toString(message) }
+        });
+      }
+      size(size, message) {
+        return this.min(size, message).max(size, message);
+      }
+      nonempty(message) {
+        return this.min(1, message);
+      }
+    };
+    ZodSet.create = (valueType, params) => {
+      return new ZodSet({
+        valueType,
+        minSize: null,
+        maxSize: null,
+        typeName: ZodFirstPartyTypeKind.ZodSet,
+        ...processCreateParams(params)
+      });
+    };
+    ZodFunction = class _ZodFunction extends ZodType {
+      constructor() {
+        super(...arguments);
+        this.validate = this.implement;
+      }
+      _parse(input) {
+        const { ctx } = this._processInputParams(input);
+        if (ctx.parsedType !== ZodParsedType.function) {
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.function,
+            received: ctx.parsedType
+          });
+          return INVALID;
+        }
+        function makeArgsIssue(args, error) {
+          return makeIssue({
+            data: args,
+            path: ctx.path,
+            errorMaps: [ctx.common.contextualErrorMap, ctx.schemaErrorMap, getErrorMap(), en_default].filter((x) => !!x),
+            issueData: {
+              code: ZodIssueCode.invalid_arguments,
+              argumentsError: error
+            }
+          });
+        }
+        function makeReturnsIssue(returns, error) {
+          return makeIssue({
+            data: returns,
+            path: ctx.path,
+            errorMaps: [ctx.common.contextualErrorMap, ctx.schemaErrorMap, getErrorMap(), en_default].filter((x) => !!x),
+            issueData: {
+              code: ZodIssueCode.invalid_return_type,
+              returnTypeError: error
+            }
+          });
+        }
+        const params = { errorMap: ctx.common.contextualErrorMap };
+        const fn = ctx.data;
+        if (this._def.returns instanceof ZodPromise) {
+          const me = this;
+          return OK(async function(...args) {
+            const error = new ZodError([]);
+            const parsedArgs = await me._def.args.parseAsync(args, params).catch((e) => {
+              error.addIssue(makeArgsIssue(args, e));
+              throw error;
+            });
+            const result = await Reflect.apply(fn, this, parsedArgs);
+            const parsedReturns = await me._def.returns._def.type.parseAsync(result, params).catch((e) => {
+              error.addIssue(makeReturnsIssue(result, e));
+              throw error;
+            });
+            return parsedReturns;
+          });
+        } else {
+          const me = this;
+          return OK(function(...args) {
+            const parsedArgs = me._def.args.safeParse(args, params);
+            if (!parsedArgs.success) {
+              throw new ZodError([makeArgsIssue(args, parsedArgs.error)]);
+            }
+            const result = Reflect.apply(fn, this, parsedArgs.data);
+            const parsedReturns = me._def.returns.safeParse(result, params);
+            if (!parsedReturns.success) {
+              throw new ZodError([makeReturnsIssue(result, parsedReturns.error)]);
+            }
+            return parsedReturns.data;
+          });
+        }
+      }
+      parameters() {
+        return this._def.args;
+      }
+      returnType() {
+        return this._def.returns;
+      }
+      args(...items) {
+        return new _ZodFunction({
+          ...this._def,
+          args: ZodTuple.create(items).rest(ZodUnknown.create())
+        });
+      }
+      returns(returnType) {
+        return new _ZodFunction({
+          ...this._def,
+          returns: returnType
+        });
+      }
+      implement(func) {
+        const validatedFunc = this.parse(func);
+        return validatedFunc;
+      }
+      strictImplement(func) {
+        const validatedFunc = this.parse(func);
+        return validatedFunc;
+      }
+      static create(args, returns, params) {
+        return new _ZodFunction({
+          args: args ? args : ZodTuple.create([]).rest(ZodUnknown.create()),
+          returns: returns || ZodUnknown.create(),
+          typeName: ZodFirstPartyTypeKind.ZodFunction,
+          ...processCreateParams(params)
+        });
+      }
+    };
+    ZodLazy = class extends ZodType {
+      get schema() {
+        return this._def.getter();
+      }
+      _parse(input) {
+        const { ctx } = this._processInputParams(input);
+        const lazySchema = this._def.getter();
+        return lazySchema._parse({ data: ctx.data, path: ctx.path, parent: ctx });
+      }
+    };
+    ZodLazy.create = (getter, params) => {
+      return new ZodLazy({
+        getter,
+        typeName: ZodFirstPartyTypeKind.ZodLazy,
+        ...processCreateParams(params)
+      });
+    };
+    ZodLiteral = class extends ZodType {
+      _parse(input) {
+        if (input.data !== this._def.value) {
+          const ctx = this._getOrReturnCtx(input);
+          addIssueToContext(ctx, {
+            received: ctx.data,
+            code: ZodIssueCode.invalid_literal,
+            expected: this._def.value
+          });
+          return INVALID;
+        }
+        return { status: "valid", value: input.data };
+      }
+      get value() {
+        return this._def.value;
+      }
+    };
+    ZodLiteral.create = (value, params) => {
+      return new ZodLiteral({
+        value,
+        typeName: ZodFirstPartyTypeKind.ZodLiteral,
+        ...processCreateParams(params)
+      });
+    };
+    ZodEnum = class _ZodEnum extends ZodType {
+      _parse(input) {
+        if (typeof input.data !== "string") {
+          const ctx = this._getOrReturnCtx(input);
+          const expectedValues = this._def.values;
+          addIssueToContext(ctx, {
+            expected: util.joinValues(expectedValues),
+            received: ctx.parsedType,
+            code: ZodIssueCode.invalid_type
+          });
+          return INVALID;
+        }
+        if (!this._cache) {
+          this._cache = new Set(this._def.values);
+        }
+        if (!this._cache.has(input.data)) {
+          const ctx = this._getOrReturnCtx(input);
+          const expectedValues = this._def.values;
+          addIssueToContext(ctx, {
+            received: ctx.data,
+            code: ZodIssueCode.invalid_enum_value,
+            options: expectedValues
+          });
+          return INVALID;
+        }
+        return OK(input.data);
+      }
+      get options() {
+        return this._def.values;
+      }
+      get enum() {
+        const enumValues = {};
+        for (const val of this._def.values) {
+          enumValues[val] = val;
+        }
+        return enumValues;
+      }
+      get Values() {
+        const enumValues = {};
+        for (const val of this._def.values) {
+          enumValues[val] = val;
+        }
+        return enumValues;
+      }
+      get Enum() {
+        const enumValues = {};
+        for (const val of this._def.values) {
+          enumValues[val] = val;
+        }
+        return enumValues;
+      }
+      extract(values, newDef = this._def) {
+        return _ZodEnum.create(values, {
+          ...this._def,
+          ...newDef
+        });
+      }
+      exclude(values, newDef = this._def) {
+        return _ZodEnum.create(this.options.filter((opt) => !values.includes(opt)), {
+          ...this._def,
+          ...newDef
+        });
+      }
+    };
+    ZodEnum.create = createZodEnum;
+    ZodNativeEnum = class extends ZodType {
+      _parse(input) {
+        const nativeEnumValues = util.getValidEnumValues(this._def.values);
+        const ctx = this._getOrReturnCtx(input);
+        if (ctx.parsedType !== ZodParsedType.string && ctx.parsedType !== ZodParsedType.number) {
+          const expectedValues = util.objectValues(nativeEnumValues);
+          addIssueToContext(ctx, {
+            expected: util.joinValues(expectedValues),
+            received: ctx.parsedType,
+            code: ZodIssueCode.invalid_type
+          });
+          return INVALID;
+        }
+        if (!this._cache) {
+          this._cache = new Set(util.getValidEnumValues(this._def.values));
+        }
+        if (!this._cache.has(input.data)) {
+          const expectedValues = util.objectValues(nativeEnumValues);
+          addIssueToContext(ctx, {
+            received: ctx.data,
+            code: ZodIssueCode.invalid_enum_value,
+            options: expectedValues
+          });
+          return INVALID;
+        }
+        return OK(input.data);
+      }
+      get enum() {
+        return this._def.values;
+      }
+    };
+    ZodNativeEnum.create = (values, params) => {
+      return new ZodNativeEnum({
+        values,
+        typeName: ZodFirstPartyTypeKind.ZodNativeEnum,
+        ...processCreateParams(params)
+      });
+    };
+    ZodPromise = class extends ZodType {
+      unwrap() {
+        return this._def.type;
+      }
+      _parse(input) {
+        const { ctx } = this._processInputParams(input);
+        if (ctx.parsedType !== ZodParsedType.promise && ctx.common.async === false) {
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.promise,
+            received: ctx.parsedType
+          });
+          return INVALID;
+        }
+        const promisified = ctx.parsedType === ZodParsedType.promise ? ctx.data : Promise.resolve(ctx.data);
+        return OK(promisified.then((data) => {
+          return this._def.type.parseAsync(data, {
+            path: ctx.path,
+            errorMap: ctx.common.contextualErrorMap
+          });
+        }));
+      }
+    };
+    ZodPromise.create = (schema, params) => {
+      return new ZodPromise({
+        type: schema,
+        typeName: ZodFirstPartyTypeKind.ZodPromise,
+        ...processCreateParams(params)
+      });
+    };
+    ZodEffects = class extends ZodType {
+      innerType() {
+        return this._def.schema;
+      }
+      sourceType() {
+        return this._def.schema._def.typeName === ZodFirstPartyTypeKind.ZodEffects ? this._def.schema.sourceType() : this._def.schema;
+      }
+      _parse(input) {
+        const { status, ctx } = this._processInputParams(input);
+        const effect = this._def.effect || null;
+        const checkCtx = {
+          addIssue: (arg) => {
+            addIssueToContext(ctx, arg);
+            if (arg.fatal) {
+              status.abort();
+            } else {
+              status.dirty();
+            }
+          },
+          get path() {
+            return ctx.path;
+          }
+        };
+        checkCtx.addIssue = checkCtx.addIssue.bind(checkCtx);
+        if (effect.type === "preprocess") {
+          const processed = effect.transform(ctx.data, checkCtx);
+          if (ctx.common.async) {
+            return Promise.resolve(processed).then(async (processed2) => {
+              if (status.value === "aborted")
+                return INVALID;
+              const result = await this._def.schema._parseAsync({
+                data: processed2,
+                path: ctx.path,
+                parent: ctx
+              });
+              if (result.status === "aborted")
+                return INVALID;
+              if (result.status === "dirty")
+                return DIRTY(result.value);
+              if (status.value === "dirty")
+                return DIRTY(result.value);
+              return result;
+            });
+          } else {
+            if (status.value === "aborted")
+              return INVALID;
+            const result = this._def.schema._parseSync({
+              data: processed,
+              path: ctx.path,
+              parent: ctx
+            });
+            if (result.status === "aborted")
+              return INVALID;
+            if (result.status === "dirty")
+              return DIRTY(result.value);
+            if (status.value === "dirty")
+              return DIRTY(result.value);
+            return result;
+          }
+        }
+        if (effect.type === "refinement") {
+          const executeRefinement = (acc) => {
+            const result = effect.refinement(acc, checkCtx);
+            if (ctx.common.async) {
+              return Promise.resolve(result);
+            }
+            if (result instanceof Promise) {
+              throw new Error("Async refinement encountered during synchronous parse operation. Use .parseAsync instead.");
+            }
+            return acc;
+          };
+          if (ctx.common.async === false) {
+            const inner = this._def.schema._parseSync({
+              data: ctx.data,
+              path: ctx.path,
+              parent: ctx
+            });
+            if (inner.status === "aborted")
+              return INVALID;
+            if (inner.status === "dirty")
+              status.dirty();
+            executeRefinement(inner.value);
+            return { status: status.value, value: inner.value };
+          } else {
+            return this._def.schema._parseAsync({ data: ctx.data, path: ctx.path, parent: ctx }).then((inner) => {
+              if (inner.status === "aborted")
+                return INVALID;
+              if (inner.status === "dirty")
+                status.dirty();
+              return executeRefinement(inner.value).then(() => {
+                return { status: status.value, value: inner.value };
+              });
+            });
+          }
+        }
+        if (effect.type === "transform") {
+          if (ctx.common.async === false) {
+            const base = this._def.schema._parseSync({
+              data: ctx.data,
+              path: ctx.path,
+              parent: ctx
+            });
+            if (!isValid(base))
+              return INVALID;
+            const result = effect.transform(base.value, checkCtx);
+            if (result instanceof Promise) {
+              throw new Error(`Asynchronous transform encountered during synchronous parse operation. Use .parseAsync instead.`);
+            }
+            return { status: status.value, value: result };
+          } else {
+            return this._def.schema._parseAsync({ data: ctx.data, path: ctx.path, parent: ctx }).then((base) => {
+              if (!isValid(base))
+                return INVALID;
+              return Promise.resolve(effect.transform(base.value, checkCtx)).then((result) => ({
+                status: status.value,
+                value: result
+              }));
+            });
+          }
+        }
+        util.assertNever(effect);
+      }
+    };
+    ZodEffects.create = (schema, effect, params) => {
+      return new ZodEffects({
+        schema,
+        typeName: ZodFirstPartyTypeKind.ZodEffects,
+        effect,
+        ...processCreateParams(params)
+      });
+    };
+    ZodEffects.createWithPreprocess = (preprocess, schema, params) => {
+      return new ZodEffects({
+        schema,
+        effect: { type: "preprocess", transform: preprocess },
+        typeName: ZodFirstPartyTypeKind.ZodEffects,
+        ...processCreateParams(params)
+      });
+    };
+    ZodOptional = class extends ZodType {
+      _parse(input) {
+        const parsedType = this._getType(input);
+        if (parsedType === ZodParsedType.undefined) {
+          return OK(void 0);
+        }
+        return this._def.innerType._parse(input);
+      }
+      unwrap() {
+        return this._def.innerType;
+      }
+    };
+    ZodOptional.create = (type, params) => {
+      return new ZodOptional({
+        innerType: type,
+        typeName: ZodFirstPartyTypeKind.ZodOptional,
+        ...processCreateParams(params)
+      });
+    };
+    ZodNullable = class extends ZodType {
+      _parse(input) {
+        const parsedType = this._getType(input);
+        if (parsedType === ZodParsedType.null) {
+          return OK(null);
+        }
+        return this._def.innerType._parse(input);
+      }
+      unwrap() {
+        return this._def.innerType;
+      }
+    };
+    ZodNullable.create = (type, params) => {
+      return new ZodNullable({
+        innerType: type,
+        typeName: ZodFirstPartyTypeKind.ZodNullable,
+        ...processCreateParams(params)
+      });
+    };
+    ZodDefault = class extends ZodType {
+      _parse(input) {
+        const { ctx } = this._processInputParams(input);
+        let data = ctx.data;
+        if (ctx.parsedType === ZodParsedType.undefined) {
+          data = this._def.defaultValue();
+        }
+        return this._def.innerType._parse({
+          data,
+          path: ctx.path,
+          parent: ctx
+        });
+      }
+      removeDefault() {
+        return this._def.innerType;
+      }
+    };
+    ZodDefault.create = (type, params) => {
+      return new ZodDefault({
+        innerType: type,
+        typeName: ZodFirstPartyTypeKind.ZodDefault,
+        defaultValue: typeof params.default === "function" ? params.default : () => params.default,
+        ...processCreateParams(params)
+      });
+    };
+    ZodCatch = class extends ZodType {
+      _parse(input) {
+        const { ctx } = this._processInputParams(input);
+        const newCtx = {
+          ...ctx,
+          common: {
+            ...ctx.common,
+            issues: []
+          }
+        };
+        const result = this._def.innerType._parse({
+          data: newCtx.data,
+          path: newCtx.path,
+          parent: {
+            ...newCtx
+          }
+        });
+        if (isAsync(result)) {
+          return result.then((result2) => {
+            return {
+              status: "valid",
+              value: result2.status === "valid" ? result2.value : this._def.catchValue({
+                get error() {
+                  return new ZodError(newCtx.common.issues);
+                },
+                input: newCtx.data
+              })
+            };
+          });
+        } else {
+          return {
+            status: "valid",
+            value: result.status === "valid" ? result.value : this._def.catchValue({
+              get error() {
+                return new ZodError(newCtx.common.issues);
+              },
+              input: newCtx.data
+            })
+          };
+        }
+      }
+      removeCatch() {
+        return this._def.innerType;
+      }
+    };
+    ZodCatch.create = (type, params) => {
+      return new ZodCatch({
+        innerType: type,
+        typeName: ZodFirstPartyTypeKind.ZodCatch,
+        catchValue: typeof params.catch === "function" ? params.catch : () => params.catch,
+        ...processCreateParams(params)
+      });
+    };
+    ZodNaN = class extends ZodType {
+      _parse(input) {
+        const parsedType = this._getType(input);
+        if (parsedType !== ZodParsedType.nan) {
+          const ctx = this._getOrReturnCtx(input);
+          addIssueToContext(ctx, {
+            code: ZodIssueCode.invalid_type,
+            expected: ZodParsedType.nan,
+            received: ctx.parsedType
+          });
+          return INVALID;
+        }
+        return { status: "valid", value: input.data };
+      }
+    };
+    ZodNaN.create = (params) => {
+      return new ZodNaN({
+        typeName: ZodFirstPartyTypeKind.ZodNaN,
+        ...processCreateParams(params)
+      });
+    };
+    ZodBranded = class extends ZodType {
+      _parse(input) {
+        const { ctx } = this._processInputParams(input);
+        const data = ctx.data;
+        return this._def.type._parse({
+          data,
+          path: ctx.path,
+          parent: ctx
+        });
+      }
+      unwrap() {
+        return this._def.type;
+      }
+    };
+    ZodPipeline = class _ZodPipeline extends ZodType {
+      _parse(input) {
+        const { status, ctx } = this._processInputParams(input);
+        if (ctx.common.async) {
+          const handleAsync = async () => {
+            const inResult = await this._def.in._parseAsync({
+              data: ctx.data,
+              path: ctx.path,
+              parent: ctx
+            });
+            if (inResult.status === "aborted")
+              return INVALID;
+            if (inResult.status === "dirty") {
+              status.dirty();
+              return DIRTY(inResult.value);
+            } else {
+              return this._def.out._parseAsync({
+                data: inResult.value,
+                path: ctx.path,
+                parent: ctx
+              });
+            }
+          };
+          return handleAsync();
+        } else {
+          const inResult = this._def.in._parseSync({
+            data: ctx.data,
+            path: ctx.path,
+            parent: ctx
+          });
+          if (inResult.status === "aborted")
+            return INVALID;
+          if (inResult.status === "dirty") {
+            status.dirty();
+            return {
+              status: "dirty",
+              value: inResult.value
+            };
+          } else {
+            return this._def.out._parseSync({
+              data: inResult.value,
+              path: ctx.path,
+              parent: ctx
+            });
+          }
+        }
+      }
+      static create(a, b) {
+        return new _ZodPipeline({
+          in: a,
+          out: b,
+          typeName: ZodFirstPartyTypeKind.ZodPipeline
+        });
+      }
+    };
+    ZodReadonly = class extends ZodType {
+      _parse(input) {
+        const result = this._def.innerType._parse(input);
+        const freeze = (data) => {
+          if (isValid(data)) {
+            data.value = Object.freeze(data.value);
+          }
+          return data;
+        };
+        return isAsync(result) ? result.then((data) => freeze(data)) : freeze(result);
+      }
+      unwrap() {
+        return this._def.innerType;
+      }
+    };
+    ZodReadonly.create = (type, params) => {
+      return new ZodReadonly({
+        innerType: type,
+        typeName: ZodFirstPartyTypeKind.ZodReadonly,
+        ...processCreateParams(params)
+      });
+    };
+    late = {
+      object: ZodObject.lazycreate
+    };
+    (function(ZodFirstPartyTypeKind2) {
+      ZodFirstPartyTypeKind2["ZodString"] = "ZodString";
+      ZodFirstPartyTypeKind2["ZodNumber"] = "ZodNumber";
+      ZodFirstPartyTypeKind2["ZodNaN"] = "ZodNaN";
+      ZodFirstPartyTypeKind2["ZodBigInt"] = "ZodBigInt";
+      ZodFirstPartyTypeKind2["ZodBoolean"] = "ZodBoolean";
+      ZodFirstPartyTypeKind2["ZodDate"] = "ZodDate";
+      ZodFirstPartyTypeKind2["ZodSymbol"] = "ZodSymbol";
+      ZodFirstPartyTypeKind2["ZodUndefined"] = "ZodUndefined";
+      ZodFirstPartyTypeKind2["ZodNull"] = "ZodNull";
+      ZodFirstPartyTypeKind2["ZodAny"] = "ZodAny";
+      ZodFirstPartyTypeKind2["ZodUnknown"] = "ZodUnknown";
+      ZodFirstPartyTypeKind2["ZodNever"] = "ZodNever";
+      ZodFirstPartyTypeKind2["ZodVoid"] = "ZodVoid";
+      ZodFirstPartyTypeKind2["ZodArray"] = "ZodArray";
+      ZodFirstPartyTypeKind2["ZodObject"] = "ZodObject";
+      ZodFirstPartyTypeKind2["ZodUnion"] = "ZodUnion";
+      ZodFirstPartyTypeKind2["ZodDiscriminatedUnion"] = "ZodDiscriminatedUnion";
+      ZodFirstPartyTypeKind2["ZodIntersection"] = "ZodIntersection";
+      ZodFirstPartyTypeKind2["ZodTuple"] = "ZodTuple";
+      ZodFirstPartyTypeKind2["ZodRecord"] = "ZodRecord";
+      ZodFirstPartyTypeKind2["ZodMap"] = "ZodMap";
+      ZodFirstPartyTypeKind2["ZodSet"] = "ZodSet";
+      ZodFirstPartyTypeKind2["ZodFunction"] = "ZodFunction";
+      ZodFirstPartyTypeKind2["ZodLazy"] = "ZodLazy";
+      ZodFirstPartyTypeKind2["ZodLiteral"] = "ZodLiteral";
+      ZodFirstPartyTypeKind2["ZodEnum"] = "ZodEnum";
+      ZodFirstPartyTypeKind2["ZodEffects"] = "ZodEffects";
+      ZodFirstPartyTypeKind2["ZodNativeEnum"] = "ZodNativeEnum";
+      ZodFirstPartyTypeKind2["ZodOptional"] = "ZodOptional";
+      ZodFirstPartyTypeKind2["ZodNullable"] = "ZodNullable";
+      ZodFirstPartyTypeKind2["ZodDefault"] = "ZodDefault";
+      ZodFirstPartyTypeKind2["ZodCatch"] = "ZodCatch";
+      ZodFirstPartyTypeKind2["ZodPromise"] = "ZodPromise";
+      ZodFirstPartyTypeKind2["ZodBranded"] = "ZodBranded";
+      ZodFirstPartyTypeKind2["ZodPipeline"] = "ZodPipeline";
+      ZodFirstPartyTypeKind2["ZodReadonly"] = "ZodReadonly";
+    })(ZodFirstPartyTypeKind || (ZodFirstPartyTypeKind = {}));
+    stringType = ZodString.create;
+    numberType = ZodNumber.create;
+    nanType = ZodNaN.create;
+    bigIntType = ZodBigInt.create;
+    booleanType = ZodBoolean.create;
+    dateType = ZodDate.create;
+    symbolType = ZodSymbol.create;
+    undefinedType = ZodUndefined.create;
+    nullType = ZodNull.create;
+    anyType = ZodAny.create;
+    unknownType = ZodUnknown.create;
+    neverType = ZodNever.create;
+    voidType = ZodVoid.create;
+    arrayType = ZodArray.create;
+    objectType = ZodObject.create;
+    strictObjectType = ZodObject.strictCreate;
+    unionType = ZodUnion.create;
+    discriminatedUnionType = ZodDiscriminatedUnion.create;
+    intersectionType = ZodIntersection.create;
+    tupleType = ZodTuple.create;
+    recordType = ZodRecord.create;
+    mapType = ZodMap.create;
+    setType = ZodSet.create;
+    functionType = ZodFunction.create;
+    lazyType = ZodLazy.create;
+    literalType = ZodLiteral.create;
+    enumType = ZodEnum.create;
+    nativeEnumType = ZodNativeEnum.create;
+    promiseType = ZodPromise.create;
+    effectsType = ZodEffects.create;
+    optionalType = ZodOptional.create;
+    nullableType = ZodNullable.create;
+    preprocessType = ZodEffects.createWithPreprocess;
+    pipelineType = ZodPipeline.create;
+  }
+});
+
+// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/external.js
+var init_external = __esm({
+  "../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/external.js"() {
+    init_errors();
+    init_parseUtil();
+    init_typeAliases();
+    init_util();
+    init_types();
+    init_ZodError();
+  }
+});
+
+// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/index.js
+var init_zod = __esm({
+  "../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/index.js"() {
+    init_external();
+  }
+});
+
+// ../../lib/api-zod/src/generated/api.ts
+var HealthCheckResponse, BookM, GetPlatformOverviewResponse, FoundationIntakeSchema, GetStudentDashboardResponse, GetTeacherDashboardResponse, ListCoursesResponseItem, ListCoursesResponse, ListAssignmentsResponseItem, ListAssignmentsResponse, ListAssessmentsResponseItem, ListAssessmentsResponse, ListAnnouncementsResponseItem, ListAnnouncementsResponse, GetTeacherSettingsResponse, UpdateTeacherSettingsBody, UpdateTeacherSettingsResponse, ListStudentsResponseItem, ListStudentsResponse, registerAccountBodyPasswordMin, registerAccountBodyFullNameMin, RegisterAccountBody, RegisterAccountResponse, loginAccountBodyPasswordMin, LoginAccountBody, LoginAccountResponse, RequestPasswordResetBody, RequestPasswordResetResponse, GetGoogleAuthUrlResponse, LogoutAccountResponse;
+var init_api = __esm({
+  "../../lib/api-zod/src/generated/api.ts"() {
+    "use strict";
+    init_zod();
+    HealthCheckResponse = objectType({
+      "status": stringType()
+    });
+    BookM = objectType({
+      "id": stringType(),
+      "grade": stringType(),
+      "term": stringType(),
+      "title": stringType(),
+      "coverUrl": stringType(),
+      "pdfUrl": stringType()
+    });
+    GetPlatformOverviewResponse = objectType({
+      "platformName": stringType(),
+      "teacherName": stringType(),
+      "tagline": stringType(),
+      "description": stringType(),
+      "semester": stringType(),
+      "books": arrayType(BookM),
+      "stats": objectType({
+        "students": numberType().int(),
+        "units": numberType().int(),
+        "assessments": numberType().int(),
+        "assignments": numberType().int(),
+        "certificates": numberType().int()
+      }),
+      "settings": objectType({
+        "platformName": stringType(),
+        "teacherName": stringType(),
+        "teacherBio": stringType(),
+        "teacherImageUrl": stringType(),
+        "signatureUrl": stringType(),
+        "accentColor": stringType()
+      })
+    });
+    FoundationIntakeSchema = objectType({
+      "requestRef": stringType().optional(),
+      "age": unionType([stringType(), numberType()]).optional(),
+      "country": stringType().optional(),
+      "city": stringType().optional(),
+      "phone": stringType().optional(),
+      "educationLevel": stringType().optional(),
+      "studiedArabicBefore": stringType().optional(),
+      "arabicSelfLevel": stringType().optional(),
+      "learningGoal": stringType().optional(),
+      "improvementAreas": arrayType(stringType()).optional(),
+      "studyMode": stringType().optional(),
+      "preferredTimes": arrayType(stringType()).optional(),
+      "weeklyDays": unionType([stringType(), numberType()]).optional(),
+      "notes": stringType().optional(),
+      "submittedAt": stringType().optional(),
+      "status": stringType().optional(),
+      "reviewedAt": stringType().optional(),
+      "rejectionReason": stringType().optional()
+    }).passthrough();
+    GetStudentDashboardResponse = objectType({
+      "student": objectType({
+        "id": stringType(),
+        "name": stringType(),
+        "email": stringType(),
+        "school": stringType(),
+        "branch": stringType(),
+        "grade": stringType(),
+        "section": stringType(),
+        "gender": stringType(),
+        "progress": numberType().int(),
+        "status": stringType(),
+        "avatarUrl": stringType(),
+        "curriculum": stringType().optional(),
+        "foundationEnabled": booleanType().optional(),
+        "foundationStatus": stringType().optional(),
+        "foundationRejectionReason": stringType().optional(),
+        "accountLocked": booleanType().optional(),
+        "foundationIntake": FoundationIntakeSchema.nullable().optional(),
+        "book": nullableType(BookM)
+      }),
+      "progress": numberType().int(),
+      "completedLessons": numberType().int(),
+      "nextUp": arrayType(objectType({
+        "id": stringType(),
+        "title": stringType(),
+        "description": stringType(),
+        "lessons": numberType().int(),
+        "duration": stringType(),
+        "progress": numberType().int(),
+        "color": stringType(),
+        "icon": stringType()
+      })),
+      "announcements": arrayType(objectType({
+        "id": stringType(),
+        "title": stringType(),
+        "body": stringType(),
+        "date": stringType(),
+        "type": stringType(),
+        "audience": stringType()
+      }))
+    });
+    GetTeacherDashboardResponse = objectType({
+      "stats": objectType({
+        "students": numberType().int(),
+        "activeStudents": numberType().int(),
+        "schools": numberType().int(),
+        "units": numberType().int(),
+        "assignments": numberType().int(),
+        "assessments": numberType().int(),
+        "averageScore": numberType().int(),
+        "certificates": numberType().int()
+      }),
+      "weeklyActivity": arrayType(objectType({
+        "label": stringType(),
+        "value": numberType().int()
+      })),
+      "recentStudents": arrayType(objectType({
+        "id": stringType(),
+        "name": stringType(),
+        "email": stringType(),
+        "school": stringType(),
+        "branch": stringType(),
+        "grade": stringType(),
+        "section": stringType(),
+        "gender": stringType(),
+        "progress": numberType().int(),
+        "status": stringType(),
+        "avatarUrl": stringType()
+      })),
+      "pendingAssignments": arrayType(objectType({
+        "id": stringType(),
+        "title": stringType(),
+        "description": stringType(),
+        "unit": stringType(),
+        "dueDate": stringType(),
+        "status": stringType(),
+        "points": numberType().int()
+      }))
+    });
+    ListCoursesResponseItem = objectType({
+      "id": stringType(),
+      "title": stringType(),
+      "description": stringType(),
+      "lessons": numberType().int(),
+      "duration": stringType(),
+      "progress": numberType().int(),
+      "color": stringType(),
+      "icon": stringType()
+    });
+    ListCoursesResponse = arrayType(ListCoursesResponseItem);
+    ListAssignmentsResponseItem = objectType({
+      "id": stringType(),
+      "title": stringType(),
+      "description": stringType(),
+      "unit": stringType(),
+      // ترقيع يدوي إضافي (الملف مولّد): ربط الواجب بالوحدة لعرضه تحتها
+      "courseId": stringType().nullable().optional(),
+      // ترقيع يدوي إضافي (الملف مولّد): الدرس المستهدف من الواجب لعرضه تحته
+      "lessonId": stringType().nullable().optional(),
+      // ترقيع يدوي إضافي (الملف مولّد): صور الأستاذ التوضيحية على الواجب
+      "images": arrayType(stringType()).optional(),
+      "dueDate": stringType(),
+      "status": stringType(),
+      // ترقيع يدوي إضافي (الملف مولّد): علامة الطالب في الواجب لعرضها في القائمة
+      "score": numberType().nullable().optional(),
+      "points": numberType().int(),
+      "grade": stringType().optional(),
+      "section": stringType().optional()
+    });
+    ListAssignmentsResponse = arrayType(ListAssignmentsResponseItem);
+    ListAssessmentsResponseItem = objectType({
+      "id": stringType(),
+      "title": stringType(),
+      "questions": numberType().int(),
+      "duration": stringType(),
+      "score": numberType().int(),
+      "status": stringType(),
+      "date": stringType()
+    });
+    ListAssessmentsResponse = arrayType(ListAssessmentsResponseItem);
+    ListAnnouncementsResponseItem = objectType({
+      "id": stringType(),
+      "title": stringType(),
+      "body": stringType(),
+      "date": stringType(),
+      "type": stringType(),
+      "audience": stringType()
+    });
+    ListAnnouncementsResponse = arrayType(ListAnnouncementsResponseItem);
+    GetTeacherSettingsResponse = objectType({
+      "platformName": stringType(),
+      "teacherName": stringType(),
+      "teacherBio": stringType(),
+      "teacherImageUrl": stringType(),
+      "signatureUrl": stringType(),
+      "accentColor": stringType(),
+      "semester": stringType(),
+      "genderSplit": booleanType().optional()
+    });
+    UpdateTeacherSettingsBody = objectType({
+      "platformName": stringType().optional(),
+      "teacherName": stringType().optional(),
+      "teacherBio": stringType().optional(),
+      "teacherImageUrl": stringType().optional(),
+      "signatureUrl": stringType().optional(),
+      "accentColor": stringType().optional(),
+      "semester": stringType().optional(),
+      "genderSplit": booleanType().optional()
+    });
+    UpdateTeacherSettingsResponse = objectType({
+      "platformName": stringType(),
+      "teacherName": stringType(),
+      "teacherBio": stringType(),
+      "teacherImageUrl": stringType(),
+      "signatureUrl": stringType(),
+      "accentColor": stringType(),
+      "semester": stringType(),
+      "genderSplit": booleanType().optional()
+    });
+    ListStudentsResponseItem = objectType({
+      "id": stringType(),
+      "name": stringType(),
+      "email": stringType(),
+      "school": stringType(),
+      "branch": stringType(),
+      "grade": stringType(),
+      "section": stringType(),
+      "gender": stringType(),
+      // ترقيع يدوي إضافي (الملف مولّد): رقم هاتف الطالب للتعديل الكامل
+      "phone": stringType().optional(),
+      "progress": numberType().int(),
+      "status": stringType(),
+      "avatarUrl": stringType(),
+      "curriculum": stringType().optional(),
+      "foundationIntake": FoundationIntakeSchema.nullable().optional()
+    });
+    ListStudentsResponse = arrayType(ListStudentsResponseItem);
+    registerAccountBodyPasswordMin = 6;
+    registerAccountBodyFullNameMin = 2;
+    RegisterAccountBody = objectType({
+      "email": stringType().email(),
+      "password": stringType().min(registerAccountBodyPasswordMin),
+      "fullName": stringType().min(registerAccountBodyFullNameMin),
+      "studentNumber": stringType().optional(),
+      "school": stringType().optional(),
+      "branch": stringType().optional(),
+      "grade": stringType().optional(),
+      "section": stringType().optional(),
+      "gender": stringType().optional(),
+      "phone": stringType().optional(),
+      "foundationIntake": FoundationIntakeSchema.optional()
+    });
+    RegisterAccountResponse = objectType({
+      "message": stringType(),
+      "user": objectType({
+        "id": stringType(),
+        "email": stringType(),
+        "fullName": stringType()
+      })
+    });
+    loginAccountBodyPasswordMin = 6;
+    LoginAccountBody = objectType({
+      "email": stringType().email(),
+      "password": stringType().min(loginAccountBodyPasswordMin)
+    });
+    LoginAccountResponse = objectType({
+      "message": stringType(),
+      "user": objectType({
+        "id": stringType(),
+        "email": stringType(),
+        "fullName": stringType()
+      })
+    });
+    RequestPasswordResetBody = objectType({
+      "email": stringType().email()
+    });
+    RequestPasswordResetResponse = objectType({
+      "message": stringType()
+    });
+    GetGoogleAuthUrlResponse = objectType({
+      "url": stringType().url()
+    });
+    LogoutAccountResponse = objectType({
+      "message": stringType()
+    });
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/activityPoint.ts
+var init_activityPoint = __esm({
+  "../../lib/api-zod/src/generated/types/activityPoint.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/announcement.ts
+var init_announcement = __esm({
+  "../../lib/api-zod/src/generated/types/announcement.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/assessment.ts
+var init_assessment = __esm({
+  "../../lib/api-zod/src/generated/types/assessment.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/assignment.ts
+var init_assignment = __esm({
+  "../../lib/api-zod/src/generated/types/assignment.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/authEmailInput.ts
+var init_authEmailInput = __esm({
+  "../../lib/api-zod/src/generated/types/authEmailInput.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/authLoginInput.ts
+var init_authLoginInput = __esm({
+  "../../lib/api-zod/src/generated/types/authLoginInput.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/authMessage.ts
+var init_authMessage = __esm({
+  "../../lib/api-zod/src/generated/types/authMessage.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/authOAuthResponse.ts
+var init_authOAuthResponse = __esm({
+  "../../lib/api-zod/src/generated/types/authOAuthResponse.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/authRegisterInput.ts
+var init_authRegisterInput = __esm({
+  "../../lib/api-zod/src/generated/types/authRegisterInput.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/authResponse.ts
+var init_authResponse = __esm({
+  "../../lib/api-zod/src/generated/types/authResponse.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/authUser.ts
+var init_authUser = __esm({
+  "../../lib/api-zod/src/generated/types/authUser.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/course.ts
+var init_course = __esm({
+  "../../lib/api-zod/src/generated/types/course.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/healthStatus.ts
+var init_healthStatus = __esm({
+  "../../lib/api-zod/src/generated/types/healthStatus.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/platformOverview.ts
+var init_platformOverview = __esm({
+  "../../lib/api-zod/src/generated/types/platformOverview.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/platformSettings.ts
+var init_platformSettings = __esm({
+  "../../lib/api-zod/src/generated/types/platformSettings.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/platformSettingsUpdate.ts
+var init_platformSettingsUpdate = __esm({
+  "../../lib/api-zod/src/generated/types/platformSettingsUpdate.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/platformStats.ts
+var init_platformStats = __esm({
+  "../../lib/api-zod/src/generated/types/platformStats.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/student.ts
+var init_student = __esm({
+  "../../lib/api-zod/src/generated/types/student.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/studentDashboard.ts
+var init_studentDashboard = __esm({
+  "../../lib/api-zod/src/generated/types/studentDashboard.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/teacherDashboard.ts
+var init_teacherDashboard = __esm({
+  "../../lib/api-zod/src/generated/types/teacherDashboard.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/teacherStats.ts
+var init_teacherStats = __esm({
+  "../../lib/api-zod/src/generated/types/teacherStats.ts"() {
+    "use strict";
+  }
+});
+
+// ../../lib/api-zod/src/generated/types/index.ts
+var init_types2 = __esm({
+  "../../lib/api-zod/src/generated/types/index.ts"() {
+    "use strict";
+    init_activityPoint();
+    init_announcement();
+    init_assessment();
+    init_assignment();
+    init_authEmailInput();
+    init_authLoginInput();
+    init_authMessage();
+    init_authOAuthResponse();
+    init_authRegisterInput();
+    init_authResponse();
+    init_authUser();
+    init_course();
+    init_healthStatus();
+    init_platformOverview();
+    init_platformSettings();
+    init_platformSettingsUpdate();
+    init_platformStats();
+    init_student();
+    init_studentDashboard();
+    init_teacherDashboard();
+    init_teacherStats();
+  }
+});
+
+// ../../lib/api-zod/src/index.ts
+var init_src = __esm({
+  "../../lib/api-zod/src/index.ts"() {
+    "use strict";
+    init_api();
+    init_types2();
+  }
+});
+
+// src/lib/supabase-auth.ts
+import { randomBytes } from "node:crypto";
+function serviceRoleKey() {
+  return process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "";
+}
+function adminHeaders() {
+  const key = serviceRoleKey();
+  return {
+    "Content-Type": "application/json",
+    apikey: key,
+    // مفاتيح sb_secret_* الجديدة تُرسل في apikey فقط (ليست JWT)
+    ...key.startsWith("sb_") ? {} : { Authorization: `Bearer ${key}` }
+  };
+}
+function isRealEmail(email) {
+  const v = String(email ?? "").trim().toLowerCase();
+  return v.includes("@") && !v.endsWith("@student.local") && !v.includes(" ");
+}
+function randomPassword() {
+  return randomBytes(18).toString("base64url");
+}
+async function findAuthUserByEmail(email) {
+  const target = String(email || "").trim().toLowerCase();
+  if (!target || !target.includes("@") || !serviceRoleKey()) return null;
+  try {
+    for (let page = 1; page <= 10; page++) {
+      const res = await fetch(
+        `${SUPABASE_URL2}/auth/v1/admin/users?page=${page}&per_page=1000`,
+        { headers: adminHeaders() }
+      );
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => ({}));
+      const users = Array.isArray(data?.users) ? data.users : Array.isArray(data) ? data : [];
+      const hit = users.find(
+        (u) => String(u.email || "").trim().toLowerCase() === target
+      );
+      if (hit) return hit;
+      if (users.length < 1e3) break;
+    }
+    return null;
+  } catch (err) {
+    logger.warn({ err }, "findAuthUserByEmail failed");
+    return null;
+  }
+}
+async function updateAuthUser(id, payload) {
+  if (!id || !serviceRoleKey()) {
+    return { ok: false, status: 500, error: "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062E\u062F\u0645\u0629 \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0641\u064A \u0627\u0644\u0633\u064A\u0631\u0641\u0631." };
+  }
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL2}/auth/v1/admin/users/${encodeURIComponent(id)}`,
+      { method: "PUT", headers: adminHeaders(), body: JSON.stringify(payload) }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        error: String(
+          data.msg ?? data.message ?? data.error_description ?? data.error ?? `Auth error ${res.status}`
+        )
+      };
+    }
+    return { ok: true, status: res.status, error: "" };
+  } catch (err) {
+    logger.error({ err, id }, "updateAuthUser failed");
+    return { ok: false, status: 500, error: "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u062E\u062F\u0645\u0629 \u0627\u0644\u0645\u0635\u0627\u062F\u0642\u0629." };
+  }
+}
+async function createAuthUser(input) {
+  if (!serviceRoleKey()) {
+    return { ok: false, status: 500, error: "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062E\u062F\u0645\u0629 \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0641\u064A \u0627\u0644\u0633\u064A\u0631\u0641\u0631." };
+  }
+  try {
+    const body = {
+      email: input.email,
+      password: input.password || randomPassword(),
+      email_confirm: true,
+      user_metadata: {
+        ...input.metadata || {},
+        ...input.pendingActivation ? { pending_activation: true } : {}
+      }
+    };
+    if (input.id) body.id = input.id;
+    const res = await fetch(`${SUPABASE_URL2}/auth/v1/admin/users`, {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        error: String(
+          data.msg ?? data.message ?? data.error_description ?? data.error ?? `Auth error ${res.status}`
+        )
+      };
+    }
+    return { ok: true, status: res.status, error: "", user: data };
+  } catch (err) {
+    logger.error({ err, email: input.email }, "createAuthUser failed");
+    return { ok: false, status: 500, error: "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u062E\u062F\u0645\u0629 \u0627\u0644\u0645\u0635\u0627\u062F\u0642\u0629." };
+  }
+}
+var SUPABASE_URL2;
+var init_supabase_auth = __esm({
+  "src/lib/supabase-auth.ts"() {
+    "use strict";
+    init_logger();
+    SUPABASE_URL2 = (process.env.SUPABASE_URL || "https://zjxotgcsbsfwrfqtximw.supabase.co").replace(/\/+$/, "");
+  }
+});
+
 // src/lib/imagekit.ts
 import { createHmac, randomUUID } from "node:crypto";
 function getImageKitAccounts() {
@@ -32427,6 +36957,3995 @@ var init_study = __esm({
       }
     });
     study_default = router3;
+  }
+});
+
+// src/lib/cloudinary.ts
+import { createHash } from "node:crypto";
+function parseCloudinaryUrl(raw) {
+  const text = String(raw || "").trim();
+  const m = text.match(/^cloudinary:\/\/([^:]+):([^@]+)@([^/]+)\/?$/);
+  if (!m) return null;
+  const [, apiKey, apiSecret, cloud] = m;
+  if (!apiKey || !apiSecret || !cloud) return null;
+  return { cloud: cloud.trim(), apiKey: apiKey.trim(), apiSecret: apiSecret.trim() };
+}
+function getCloudinaryAccounts() {
+  loadLocalEnvOnce();
+  const out = [];
+  for (let i = 1; i <= 4; i++) {
+    const fromUrl = parseCloudinaryUrl(process.env[`CLOUDINARY_${i}_URL`]);
+    const cloud = fromUrl?.cloud || String(process.env[`CLOUDINARY_${i}_CLOUD`] || "").trim();
+    const apiKey = fromUrl?.apiKey || String(process.env[`CLOUDINARY_${i}_KEY`] || "").trim();
+    const apiSecret = fromUrl?.apiSecret || String(process.env[`CLOUDINARY_${i}_SECRET`] || "").trim();
+    if (!cloud || !apiKey || !apiSecret) continue;
+    out.push({ index: i, cloud, apiKey, apiSecret });
+  }
+  return out;
+}
+function markCloudinaryDown(index, minutes = 10) {
+  downUntil.set(index, Date.now() + minutes * 60 * 1e3);
+  logger.warn({ index, minutes }, "Cloudinary account marked down, failing over");
+}
+function isDown(index) {
+  const until = downUntil.get(index) || 0;
+  if (until && until < Date.now()) downUntil.delete(index);
+  return (downUntil.get(index) || 0) > Date.now();
+}
+async function fetchUsage(acc) {
+  try {
+    const res = await fetch(`https://api.cloudinary.com/v1_1/${acc.cloud}/usage`, {
+      headers: { Authorization: "Basic " + Buffer.from(`${acc.apiKey}:${acc.apiSecret}`).toString("base64") }
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => ({}));
+    const used = Number(data?.storage?.used ?? data?.storage?.usage ?? NaN);
+    const limit = Number(data?.storage?.limit ?? NaN);
+    return {
+      storageUsed: Number.isFinite(used) ? used : 0,
+      storageLimit: Number.isFinite(limit) ? limit : 0,
+      storagePct: Number.isFinite(used) && Number.isFinite(limit) && limit > 0 ? used / limit : null,
+      plan: String(data?.plan || "")
+    };
+  } catch (err) {
+    logger.warn({ err, cloud: acc.cloud }, "Cloudinary usage check failed");
+    return null;
+  }
+}
+async function accountExhausted(acc) {
+  const now = Date.now();
+  const hit = usageCache.get(acc.index);
+  let usage = hit && now - hit.at < USAGE_TTL ? hit.usage : null;
+  if (!usage) {
+    usage = await fetchUsage(acc);
+    usageCache.set(acc.index, { at: now, usage });
+  }
+  if (!usage || usage.storagePct === null) return false;
+  return usage.storagePct >= EXHAUSTED_AT;
+}
+async function pickCloudinaryAccount() {
+  const accounts = getCloudinaryAccounts();
+  for (const acc of accounts) {
+    if (isDown(acc.index)) continue;
+    if (await accountExhausted(acc)) {
+      logger.warn({ cloud: acc.cloud }, "Cloudinary account exhausted, failing over");
+      continue;
+    }
+    return acc;
+  }
+  return null;
+}
+function signCloudinaryParams(acc, params) {
+  const timestamp = Math.floor(Date.now() / 1e3);
+  const all = { ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) };
+  all.timestamp = String(timestamp);
+  const body = Object.keys(all).sort().map((k) => `${k}=${all[k]}`).join("&");
+  const signature = createHash("sha1").update(body + acc.apiSecret).digest("hex");
+  return { signature, timestamp };
+}
+async function createVideoUploadAuth(filename) {
+  const acc = await pickCloudinaryAccount();
+  if (!acc) {
+    throw new Error("\u062D\u0633\u0627\u0628\u0627 Cloudinary \u0645\u0645\u062A\u0644\u0626\u0627\u0646 \u0623\u0648 \u063A\u064A\u0631 \u0645\u0647\u064A\u0623\u064A\u0646 \u2014 \u0623\u0636\u0641 \u0645\u0633\u0627\u062D\u0629 \u0623\u0648 \u0631\u0627\u062C\u0639 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D");
+  }
+  const safe = String(filename || `lesson-${Date.now()}.mp4`).replace(/[^\w.\-()[\] ]+/g, "_").slice(0, 120);
+  const { signature, timestamp } = signCloudinaryParams(acc, {
+    folder: CLOUDINARY_VIDEO_FOLDER,
+    filename_override: safe,
+    use_filename: "true",
+    unique_filename: "true",
+    overwrite: "false"
+  });
+  return {
+    cloud: acc.cloud,
+    apiKey: acc.apiKey,
+    timestamp,
+    signature,
+    folder: CLOUDINARY_VIDEO_FOLDER,
+    uploadUrl: `https://api.cloudinary.com/v1_1/${acc.cloud}/video/upload`,
+    accountIndex: acc.index,
+    accountLabel: `\u0627\u0644\u062D\u0633\u0627\u0628 ${acc.index === 1 ? "\u0627\u0644\u0623\u0648\u0644" : "\u0627\u0644\u062B\u0627\u0646\u064A"}`
+  };
+}
+function cloudinaryDeliveryUrl(rawUrl) {
+  const raw = String(rawUrl || "").trim();
+  const m = raw.match(
+    /^https?:\/\/res\.cloudinary\.com\/([^/]+)\/video\/upload\/(?:v\d+\/)?(.+?)(?:\.[a-z0-9]+)?(?:[?#].*)?$/i
+  );
+  if (!m) return raw;
+  const [, cloud, publicId] = m;
+  if (!cloud || !publicId) return raw;
+  return `https://res.cloudinary.com/${cloud}/video/upload/${DELIVERY_TRANSFORM}/${publicId}.mp4`;
+}
+async function getCloudinaryStatus() {
+  const accounts = getCloudinaryAccounts();
+  const active = await pickCloudinaryAccount();
+  const list = [];
+  for (const acc of accounts) {
+    const hit = usageCache.get(acc.index);
+    const usage = hit && Date.now() - hit.at < USAGE_TTL ? hit.usage : await fetchUsage(acc).then((u) => {
+      usageCache.set(acc.index, { at: Date.now(), usage: u });
+      return u;
+    });
+    list.push({
+      index: acc.index,
+      cloud: acc.cloud,
+      label: `\u0627\u0644\u062D\u0633\u0627\u0628 ${acc.index === 1 ? "\u0627\u0644\u0623\u0648\u0644" : "\u0627\u0644\u062B\u0627\u0646\u064A"}`,
+      down: isDown(acc.index),
+      exhausted: !!usage && usage.storagePct !== null && usage.storagePct >= EXHAUSTED_AT,
+      usage
+    });
+  }
+  return { configured: accounts.length, active: active?.index ?? null, accounts: list };
+}
+var downUntil, usageCache, USAGE_TTL, EXHAUSTED_AT, CLOUDINARY_VIDEO_FOLDER, DELIVERY_TRANSFORM;
+var init_cloudinary = __esm({
+  "src/lib/cloudinary.ts"() {
+    "use strict";
+    init_env();
+    init_logger();
+    downUntil = /* @__PURE__ */ new Map();
+    usageCache = /* @__PURE__ */ new Map();
+    USAGE_TTL = 5 * 60 * 1e3;
+    EXHAUSTED_AT = 0.95;
+    CLOUDINARY_VIDEO_FOLDER = "ard-al-lughah/videos";
+    DELIVERY_TRANSFORM = "f_mp4,vc_h264,q_auto:low,w_960";
+  }
+});
+
+// src/lib/foundation-storage.ts
+function extractRef(url) {
+  const m = url.match(/^https?:\/\/([a-z0-9-]+)\.supabase\.co/i);
+  return m?.[1] || url;
+}
+function shardAuthHeaders(secretKey, contentType) {
+  return {
+    ...contentType ? { "Content-Type": contentType } : {},
+    apikey: secretKey,
+    ...secretKey.startsWith("sb_") ? {} : { Authorization: `Bearer ${secretKey}` }
+  };
+}
+async function ensureShardBucket(shard) {
+  if (bucketReady.has(shard.id)) return;
+  try {
+    const checkRes = await fetch(`${shard.url}/storage/v1/bucket/${FOUNDATION_BUCKET}`, {
+      headers: shardAuthHeaders(shard.secretKey)
+    });
+    if (checkRes.ok) {
+      bucketReady.add(shard.id);
+      return;
+    }
+    const createRes = await fetch(`${shard.url}/storage/v1/bucket`, {
+      method: "POST",
+      headers: shardAuthHeaders(shard.secretKey, "application/json"),
+      body: JSON.stringify({
+        id: FOUNDATION_BUCKET,
+        name: FOUNDATION_BUCKET,
+        public: true,
+        file_size_limit: 524288e3
+        // 500 MB max single file
+      })
+    });
+    if (createRes.ok || createRes.status === 409) {
+      bucketReady.add(shard.id);
+    } else {
+      const txt = await createRes.text().catch(() => "");
+      logger.warn({ shardId: shard.id, status: createRes.status, txt }, "ensureShardBucket non-ok");
+    }
+  } catch (err) {
+    logger.warn({ err, shardId: shard.id }, "ensureShardBucket error");
+  }
+}
+async function listShardLiveUsage(shard) {
+  try {
+    await ensureShardBucket(shard);
+    let totalBytes = 0;
+    let totalFiles = 0;
+    const folders = ["", "images", "videos", "audio", "html", "bundles", "documents"];
+    for (const prefix of folders) {
+      const res = await fetch(`${shard.url}/storage/v1/object/list/${FOUNDATION_BUCKET}`, {
+        method: "POST",
+        headers: shardAuthHeaders(shard.secretKey, "application/json"),
+        body: JSON.stringify({ prefix, limit: 1e3, offset: 0 })
+      });
+      if (!res.ok) {
+        if (prefix === "") {
+          const txt = await res.text().catch(() => "");
+          return { usedBytes: 0, filesCount: 0, ok: false, error: txt || `HTTP ${res.status}` };
+        }
+        continue;
+      }
+      const items = await res.json();
+      if (!Array.isArray(items)) continue;
+      for (const item of items) {
+        if (item && item.id && item.metadata && typeof item.metadata.size === "number") {
+          totalBytes += item.metadata.size;
+          totalFiles += 1;
+        }
+      }
+    }
+    return { usedBytes: totalBytes, filesCount: totalFiles, ok: true };
+  } catch (err) {
+    return { usedBytes: 0, filesCount: 0, ok: false, error: err?.message || "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u062A\u0635\u0627\u0644" };
+  }
+}
+function buildStatusObj(shard, usedBytes, filesCount, error) {
+  const remainingBytes = Math.max(0, shard.quotaBytes - usedBytes);
+  const pctUsed = Math.min(100, Math.round(usedBytes / shard.quotaBytes * 1e3) / 10);
+  const status = error ? "error" : remainingBytes <= 1024 * 1024 ? "full" : pctUsed >= 85 ? "near_full" : "active";
+  return {
+    id: shard.id,
+    label: shard.label,
+    projectRef: shard.projectRef,
+    url: shard.url,
+    bucket: FOUNDATION_BUCKET,
+    quotaBytes: shard.quotaBytes,
+    usedBytes,
+    remainingBytes,
+    pctUsed,
+    filesCount,
+    status,
+    ...error ? { error } : {}
+  };
+}
+function invalidateFoundationStorageCache() {
+  cachedShards = null;
+}
+async function getFoundationShardsStatus(forceLive = false) {
+  if (!forceLive && cachedShards && Date.now() - cachedShards.at < 15e3) {
+    return cachedShards.items;
+  }
+  if (!forceLive) {
+    const { data, error } = await supabaseQuery(
+      "foundation_storage_shards?select=*&order=id.asc&limit=10"
+    );
+    if (!error && Array.isArray(data) && data.length >= FOUNDATION_STORAGE_SHARDS.length) {
+      const byId = new Map(data.map((r) => [Number(r.id), r]));
+      const items = FOUNDATION_STORAGE_SHARDS.map((s) => {
+        const row = byId.get(s.id);
+        return buildStatusObj(s, Number(row?.used_bytes || 0), Number(row?.files_count || 0));
+      });
+      cachedShards = { at: Date.now(), items };
+      return items;
+    }
+  }
+  const results = await Promise.all(
+    FOUNDATION_STORAGE_SHARDS.map(async (shard) => {
+      const live = await listShardLiveUsage(shard);
+      void supabaseQuery(`foundation_storage_shards?id=eq.${shard.id}`, {
+        method: "PATCH",
+        body: {
+          used_bytes: live.usedBytes,
+          files_count: live.filesCount,
+          updated_at: (/* @__PURE__ */ new Date()).toISOString()
+        }
+      }).catch(() => {
+      });
+      return buildStatusObj(shard, live.usedBytes, live.filesCount, live.ok ? void 0 : live.error);
+    })
+  );
+  cachedShards = { at: Date.now(), items: results };
+  return results;
+}
+async function getRecentFoundationFiles(limit = 50) {
+  const { data, error } = await supabaseQuery(
+    `foundation_storage_files?select=*&order=created_at.desc&limit=${Math.min(200, Math.max(1, limit))}`
+  );
+  if (error || !Array.isArray(data)) return [];
+  const labelById = new Map(FOUNDATION_STORAGE_SHARDS.map((s) => [s.id, s.label]));
+  return data.map((r) => ({
+    id: String(r.id),
+    shardId: Number(r.shard_id),
+    shardLabel: labelById.get(Number(r.shard_id)) || `\u0627\u0644\u0648\u062D\u062F\u0629 ${r.shard_id}`,
+    objectPath: String(r.object_path || ""),
+    publicUrl: String(r.public_url || ""),
+    fileName: String(r.file_name || ""),
+    mediaType: r.media_type || "document",
+    mimeType: String(r.mime_type || ""),
+    originalBytes: Number(r.original_bytes || 0),
+    storedBytes: Number(r.stored_bytes || 0),
+    savedBytes: Number(r.saved_bytes || 0),
+    compressionNote: String(r.compression_note || ""),
+    createdAt: String(r.created_at || "")
+  }));
+}
+function sanitizeFileName(name) {
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 ? name.slice(dot).toLowerCase().replace(/[^.a-z0-9]/g, "") : "";
+  const base = (dot > 0 ? name.slice(0, dot) : name).toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "file";
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${base}${ext}`;
+}
+function mediaFolder(mediaType) {
+  switch (mediaType) {
+    case "image":
+      return "images";
+    case "video":
+      return "videos";
+    case "audio":
+      return "audio";
+    case "html":
+      return "html";
+    case "bundle":
+      return "bundles";
+    default:
+      return "documents";
+  }
+}
+async function pickShardForBytes(neededBytes, preferredShardId) {
+  const statuses = await getFoundationShardsStatus();
+  const byId = new Map(FOUNDATION_STORAGE_SHARDS.map((s) => [s.id, s]));
+  if (preferredShardId) {
+    const prefStatus = statuses.find((s) => s.id === preferredShardId);
+    const prefCfg = byId.get(preferredShardId);
+    if (prefCfg && prefStatus && prefStatus.remainingBytes >= neededBytes) {
+      const rest = statuses.filter((s) => s.id !== preferredShardId && s.remainingBytes >= neededBytes).map((s) => byId.get(s.id)).filter(Boolean);
+      return [prefCfg, ...rest];
+    }
+  }
+  const candidates = statuses.filter((s) => s.status !== "error" && s.remainingBytes >= neededBytes).sort((a, b) => a.id - b.id).map((s) => byId.get(s.id)).filter(Boolean);
+  if (candidates.length > 0) return candidates;
+  return statuses.slice().sort((a, b) => b.remainingBytes - a.remainingBytes).map((s) => byId.get(s.id)).filter(Boolean);
+}
+async function recordFoundationFileUpload(args) {
+  const savedBytes = Math.max(0, args.originalBytes - args.storedBytes);
+  const shard = FOUNDATION_STORAGE_SHARDS.find((s) => s.id === args.shardId) || FOUNDATION_STORAGE_SHARDS[0];
+  const { data: inserted } = await supabaseQuery("foundation_storage_files", {
+    method: "POST",
+    headers: { Prefer: "return=representation" },
+    body: [
+      {
+        shard_id: args.shardId,
+        object_path: args.objectPath,
+        public_url: args.publicUrl,
+        file_name: args.fileName.slice(0, 240),
+        media_type: args.mediaType,
+        mime_type: args.mimeType.slice(0, 120),
+        original_bytes: args.originalBytes,
+        stored_bytes: args.storedBytes,
+        saved_bytes: savedBytes,
+        compression_note: (args.compressionNote || "").slice(0, 240)
+      }
+    ]
+  });
+  const { data: shardRow } = await supabaseQuery(
+    `foundation_storage_shards?id=eq.${args.shardId}&select=used_bytes,files_count&limit=1`
+  );
+  const prevUsed = Number(shardRow?.[0]?.used_bytes || 0);
+  const prevCount = Number(shardRow?.[0]?.files_count || 0);
+  const nextUsed = prevUsed + args.storedBytes;
+  const nextCount = prevCount + 1;
+  if (shardRow && shardRow.length > 0) {
+    await supabaseQuery(`foundation_storage_shards?id=eq.${args.shardId}`, {
+      method: "PATCH",
+      body: {
+        used_bytes: nextUsed,
+        files_count: nextCount,
+        updated_at: (/* @__PURE__ */ new Date()).toISOString()
+      }
+    }).catch(() => {
+    });
+  } else {
+    await supabaseQuery("foundation_storage_shards", {
+      method: "POST",
+      body: [
+        {
+          id: shard.id,
+          label: shard.label,
+          supabase_url: shard.url,
+          bucket: FOUNDATION_BUCKET,
+          quota_bytes: shard.quotaBytes,
+          used_bytes: nextUsed,
+          files_count: nextCount,
+          updated_at: (/* @__PURE__ */ new Date()).toISOString()
+        }
+      ]
+    }).catch(() => {
+    });
+  }
+  invalidateFoundationStorageCache();
+  const updatedStatuses = await getFoundationShardsStatus();
+  const updatedShard = updatedStatuses.find((s) => s.id === args.shardId) || buildStatusObj(shard, nextUsed, nextCount);
+  return {
+    file: {
+      id: String(inserted?.[0]?.id || `f-${Date.now()}`),
+      shardId: shard.id,
+      shardLabel: shard.label,
+      objectPath: args.objectPath,
+      publicUrl: args.publicUrl,
+      fileName: args.fileName,
+      mediaType: args.mediaType,
+      mimeType: args.mimeType,
+      originalBytes: args.originalBytes,
+      storedBytes: args.storedBytes,
+      savedBytes,
+      compressionNote: args.compressionNote || "",
+      createdAt: String(inserted?.[0]?.created_at || (/* @__PURE__ */ new Date()).toISOString())
+    },
+    shard: updatedShard
+  };
+}
+async function createFoundationSignedUpload(args) {
+  const candidates = await pickShardForBytes(args.storedBytes, args.preferredShardId);
+  const objectPath = `${mediaFolder(args.mediaType)}/${sanitizeFileName(args.fileName)}`;
+  let lastErr = "\u062A\u0639\u0630\u0631 \u062A\u062C\u0647\u064A\u0632 \u0631\u0627\u0628\u0637 \u0627\u0644\u0631\u0641\u0639";
+  for (const shard of candidates) {
+    try {
+      await ensureShardBucket(shard);
+      const res = await fetch(
+        `${shard.url}/storage/v1/object/upload/sign/${FOUNDATION_BUCKET}/${objectPath}`,
+        {
+          method: "POST",
+          headers: shardAuthHeaders(shard.secretKey, "application/json"),
+          body: JSON.stringify({})
+        }
+      );
+      if (!res.ok) {
+        lastErr = await res.text().catch(() => `HTTP ${res.status}`);
+        continue;
+      }
+      const data = await res.json();
+      const rawUrl = String(data?.url || "");
+      const signedUrl = rawUrl.startsWith("http") ? rawUrl : `${shard.url}/storage/v1${rawUrl.startsWith("/") ? rawUrl : `/${rawUrl}`}`;
+      const publicUrl = `${shard.url}/storage/v1/object/public/${FOUNDATION_BUCKET}/${objectPath}`;
+      return {
+        shardId: shard.id,
+        shardLabel: shard.label,
+        objectPath,
+        signedUrl,
+        token: String(data?.token || ""),
+        publicUrl
+      };
+    } catch (err) {
+      lastErr = err?.message || lastErr;
+    }
+  }
+  throw new Error(lastErr);
+}
+async function uploadFoundationBufferToShard(args) {
+  const candidates = await pickShardForBytes(args.buffer.length, args.preferredShardId);
+  const objectPath = `${mediaFolder(args.mediaType)}/${sanitizeFileName(args.fileName)}`;
+  let lastErr = "\u062A\u0639\u0630\u0631 \u0631\u0641\u0639 \u0627\u0644\u0645\u0644\u0641 \u0625\u0644\u0649 \u0648\u062D\u062F\u0629 \u0627\u0644\u062A\u062E\u0632\u064A\u0646";
+  for (const shard of candidates) {
+    try {
+      await ensureShardBucket(shard);
+      const res = await fetch(
+        `${shard.url}/storage/v1/object/${FOUNDATION_BUCKET}/${objectPath}`,
+        {
+          method: "POST",
+          headers: {
+            ...shardAuthHeaders(shard.secretKey, args.mimeType || "application/octet-stream"),
+            "x-upsert": "true"
+          },
+          body: new Uint8Array(args.buffer)
+        }
+      );
+      if (!res.ok) {
+        lastErr = await res.text().catch(() => `HTTP ${res.status}`);
+        continue;
+      }
+      const publicUrl = `${shard.url}/storage/v1/object/public/${FOUNDATION_BUCKET}/${objectPath}`;
+      return await recordFoundationFileUpload({
+        shardId: shard.id,
+        objectPath,
+        publicUrl,
+        fileName: args.fileName,
+        mediaType: args.mediaType,
+        mimeType: args.mimeType,
+        originalBytes: args.originalBytes,
+        storedBytes: args.buffer.length,
+        compressionNote: args.compressionNote
+      });
+    } catch (err) {
+      lastErr = err?.message || lastErr;
+    }
+  }
+  throw new Error(lastErr);
+}
+async function deleteFoundationStoredFile(args) {
+  let targetShardId = 0;
+  let targetPath = "";
+  let targetBytes = 0;
+  let targetRowId = args.id || "";
+  if (args.id) {
+    const { data } = await supabaseQuery(
+      `foundation_storage_files?id=eq.${encodeURIComponent(args.id)}&limit=1`
+    );
+    if (data?.[0]) {
+      targetShardId = Number(data[0].shard_id);
+      targetPath = String(data[0].object_path || "");
+      targetBytes = Number(data[0].stored_bytes || 0);
+    }
+  } else if (args.publicUrl) {
+    const { data } = await supabaseQuery(
+      `foundation_storage_files?public_url=eq.${encodeURIComponent(args.publicUrl)}&limit=1`
+    );
+    if (data?.[0]) {
+      targetRowId = String(data[0].id);
+      targetShardId = Number(data[0].shard_id);
+      targetPath = String(data[0].object_path || "");
+      targetBytes = Number(data[0].stored_bytes || 0);
+    } else {
+      const matched = FOUNDATION_STORAGE_SHARDS.find(
+        (s) => args.publicUrl.startsWith(s.url)
+      );
+      if (matched) {
+        const marker = `/storage/v1/object/public/${FOUNDATION_BUCKET}/`;
+        const idx = args.publicUrl.indexOf(marker);
+        if (idx >= 0) {
+          targetShardId = matched.id;
+          targetPath = args.publicUrl.slice(idx + marker.length);
+        }
+      }
+    }
+  }
+  const shard = FOUNDATION_STORAGE_SHARDS.find((s) => s.id === targetShardId);
+  if (shard && targetPath) {
+    await fetch(`${shard.url}/storage/v1/object/${FOUNDATION_BUCKET}/${targetPath}`, {
+      method: "DELETE",
+      headers: shardAuthHeaders(shard.secretKey)
+    }).catch(() => {
+    });
+  }
+  if (targetRowId) {
+    await supabaseQuery(`foundation_storage_files?id=eq.${encodeURIComponent(targetRowId)}`, {
+      method: "DELETE"
+    }).catch(() => {
+    });
+  }
+  if (shard && targetBytes > 0) {
+    const { data: shardRow } = await supabaseQuery(
+      `foundation_storage_shards?id=eq.${shard.id}&select=used_bytes,files_count&limit=1`
+    );
+    if (shardRow?.[0]) {
+      await supabaseQuery(`foundation_storage_shards?id=eq.${shard.id}`, {
+        method: "PATCH",
+        body: {
+          used_bytes: Math.max(0, Number(shardRow[0].used_bytes || 0) - targetBytes),
+          files_count: Math.max(0, Number(shardRow[0].files_count || 0) - 1),
+          updated_at: (/* @__PURE__ */ new Date()).toISOString()
+        }
+      }).catch(() => {
+      });
+    }
+  }
+  invalidateFoundationStorageCache();
+}
+var SHARD_QUOTA_BYTES, FOUNDATION_BUCKET, RAW_SHARDS, FOUNDATION_STORAGE_SHARDS, bucketReady, cachedShards;
+var init_foundation_storage = __esm({
+  "src/lib/foundation-storage.ts"() {
+    "use strict";
+    init_logger();
+    init_supabase();
+    SHARD_QUOTA_BYTES = 1024 * 1024 * 1024;
+    FOUNDATION_BUCKET = "foundation-media";
+    RAW_SHARDS = [
+      {
+        id: 1,
+        label: "\u0627\u0644\u0648\u062D\u062F\u0629 \u0627\u0644\u0623\u0648\u0644\u0649",
+        url: process.env.FOUNDATION_SHARD_1_URL || "https://saymbavcanzopyrsxupj.supabase.co",
+        publishableKey: process.env.FOUNDATION_SHARD_1_PUBLISHABLE_KEY || "sb_publishable_kejIc95ktnh98H9L-_rIEw_g6xda6bt",
+        secretKey: process.env.FOUNDATION_SHARD_1_SECRET_KEY || ""
+      },
+      {
+        id: 2,
+        label: "\u0627\u0644\u0648\u062D\u062F\u0629 \u0627\u0644\u062B\u0627\u0646\u064A\u0629",
+        url: process.env.FOUNDATION_SHARD_2_URL || "https://mwojdtlxiseczqipfmrz.supabase.co",
+        publishableKey: process.env.FOUNDATION_SHARD_2_PUBLISHABLE_KEY || "sb_publishable_9xj33l8QhMl8SY_NZyqY-w_VojMjp7y",
+        secretKey: process.env.FOUNDATION_SHARD_2_SECRET_KEY || ""
+      },
+      {
+        id: 3,
+        label: "\u0627\u0644\u0648\u062D\u062F\u0629 \u0627\u0644\u062B\u0627\u0644\u062B\u0629",
+        url: process.env.FOUNDATION_SHARD_3_URL || "https://uwykcmbanurfqmbufnfw.supabase.co",
+        publishableKey: process.env.FOUNDATION_SHARD_3_PUBLISHABLE_KEY || "sb_publishable_Ft1SgN5JowwaXfQbiJnzGA_VXLOVGY3",
+        secretKey: process.env.FOUNDATION_SHARD_3_SECRET_KEY || ""
+      },
+      {
+        id: 4,
+        label: "\u0627\u0644\u0648\u062D\u062F\u0629 \u0627\u0644\u0631\u0627\u0628\u0639\u0629",
+        url: process.env.FOUNDATION_SHARD_4_URL || "https://nbdndkorbvrqzxtpktsd.supabase.co",
+        publishableKey: process.env.FOUNDATION_SHARD_4_PUBLISHABLE_KEY || "sb_publishable_5uu6-XELMiDND7IFcVWJFQ_EuL8kP7i",
+        secretKey: process.env.FOUNDATION_SHARD_4_SECRET_KEY || ""
+      },
+      {
+        id: 5,
+        label: "\u0627\u0644\u0648\u062D\u062F\u0629 \u0627\u0644\u062E\u0627\u0645\u0633\u0629",
+        url: process.env.FOUNDATION_SHARD_5_URL || "https://lxowuddehesdvnjtzdjw.supabase.co",
+        publishableKey: process.env.FOUNDATION_SHARD_5_PUBLISHABLE_KEY || "sb_publishable_jAJUYzdmK6HITpUcFWjnyg_wdMq9ZBW",
+        secretKey: process.env.FOUNDATION_SHARD_5_SECRET_KEY || ""
+      }
+    ];
+    FOUNDATION_STORAGE_SHARDS = RAW_SHARDS.map((s) => ({
+      ...s,
+      url: s.url.replace(/\/+$/, ""),
+      projectRef: extractRef(s.url),
+      quotaBytes: SHARD_QUOTA_BYTES
+    }));
+    bucketReady = /* @__PURE__ */ new Set();
+    cachedShards = null;
+  }
+});
+
+// src/routes/foundation.ts
+function jsonList(raw) {
+  if (Array.isArray(raw)) return raw;
+  try {
+    const parsed = JSON.parse(raw || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+function cacheKey(sectionId, userId) {
+  return `${sectionId}::${userId}`;
+}
+function invalidateFoundationAccess(sectionId, userId) {
+  if (!sectionId) {
+    accessCache.clear();
+    return;
+  }
+  for (const key of accessCache.keys()) {
+    if (key.startsWith(`${sectionId}::`) || userId && key.endsWith(`::${userId}`)) {
+      accessCache.delete(key);
+    }
+  }
+}
+function normalizeFoundationIntake(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const str = (v, max = 300) => String(v ?? "").trim().slice(0, max);
+  const strList = (v) => Array.isArray(v) ? v.map((x) => String(x ?? "").trim()).filter(Boolean).slice(0, 12) : [];
+  const refRaw = str(raw.requestRef || raw.id, 40);
+  const fallbackRef = `TA-${(/* @__PURE__ */ new Date()).getFullYear()}-${Math.floor(1e3 + Math.random() * 9e3)}`;
+  const rawStatus = str(raw.status, 20);
+  const status = rawStatus === "approved" || rawStatus === "rejected" ? rawStatus : "pending";
+  const intake = {
+    requestRef: refRaw || fallbackRef,
+    age: str(raw.age, 12),
+    country: str(raw.country, 80),
+    city: str(raw.city, 80),
+    phone: str(raw.phone, 40),
+    educationLevel: str(raw.educationLevel ?? raw.lvl, 80),
+    studiedArabicBefore: str(raw.studiedArabicBefore ?? raw.prev, 40),
+    arabicSelfLevel: str(raw.arabicSelfLevel ?? raw.self, 60),
+    learningGoal: str(raw.learningGoal ?? raw.why, 500),
+    improvementAreas: strList(raw.improvementAreas ?? raw.imp),
+    studyMode: str(raw.studyMode ?? raw.mode, 60),
+    preferredTimes: strList(raw.preferredTimes ?? raw.times),
+    weeklyDays: str(raw.weeklyDays ?? raw.days, 12),
+    notes: str(raw.notes ?? raw.note, 600),
+    submittedAt: str(raw.submittedAt ?? raw.at, 60) || (/* @__PURE__ */ new Date()).toISOString(),
+    status,
+    reviewedAt: str(raw.reviewedAt, 60),
+    rejectionReason: str(raw.rejectionReason, 400)
+  };
+  const hasAny = Boolean(
+    intake.age || intake.country || intake.city || intake.educationLevel || intake.learningGoal || intake.studyMode || intake.status
+  );
+  return hasAny ? intake : null;
+}
+async function saveFoundationIntake(userId, rawIntake) {
+  const intake = normalizeFoundationIntake(rawIntake);
+  if (!userId || !intake) return null;
+  try {
+    const { data: existingRows } = await supabaseQuery(
+      `student_portal_profiles?student_id=eq.${enc3(userId)}&select=student_id,settings,bio&limit=1`
+    );
+    const existing = existingRows?.[0] || null;
+    const prevSettings = existing?.settings && typeof existing.settings === "object" && !Array.isArray(existing.settings) ? existing.settings : { anim: 1, fs: 16, nt: 1, na: 1, nc: 1, dark: 0 };
+    const nextSettings = { ...prevSettings, foundationIntake: intake };
+    const nextBio = String(existing?.bio || "").trim() || intake.learningGoal || "";
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    if (existing) {
+      await supabaseQuery(`student_portal_profiles?student_id=eq.${enc3(userId)}`, {
+        method: "PATCH",
+        body: {
+          settings: nextSettings,
+          bio: nextBio,
+          updated_at: nowIso
+        }
+      });
+    } else {
+      await supabaseQuery("student_portal_profiles?on_conflict=student_id", {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates" },
+        body: [{
+          student_id: userId,
+          settings: nextSettings,
+          bio: nextBio,
+          updated_at: nowIso
+        }]
+      });
+    }
+  } catch (err) {
+    logger.warn({ err, userId }, "saveFoundationIntake to student_portal_profiles failed");
+  }
+  try {
+    await supabaseQuery("foundation_applications", {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates" },
+      body: [{
+        user_id: userId,
+        request_ref: intake.requestRef,
+        age: Number(intake.age) || null,
+        country: intake.country,
+        city: intake.city,
+        phone: intake.phone,
+        education_level: intake.educationLevel,
+        studied_arabic_before: intake.studiedArabicBefore,
+        arabic_self_level: intake.arabicSelfLevel,
+        learning_goal: intake.learningGoal,
+        improvement_areas: intake.improvementAreas,
+        study_mode: intake.studyMode,
+        preferred_times: intake.preferredTimes,
+        weekly_days: Number(intake.weeklyDays) || null,
+        notes: intake.notes,
+        submitted_at: intake.submittedAt
+      }]
+    });
+  } catch {
+  }
+  return intake;
+}
+async function enrollUserInVisibleFoundation(userId) {
+  if (!userId) return;
+  try {
+    const { data: sections } = await supabaseQuery(
+      "foundation_sections?is_visible=eq.true&select=id&limit=200"
+    );
+    const ids = (sections || []).map((s) => s.id).filter(Boolean);
+    if (!ids.length) return;
+    await supabaseQuery("foundation_members", {
+      method: "POST",
+      headers: { Prefer: "resolution=ignore-duplicates" },
+      body: ids.map((section_id) => ({ section_id, user_id: userId }))
+    });
+    invalidateFoundationAccess(null, userId);
+  } catch (err) {
+    logger.warn({ err, userId }, "enrollUserInVisibleFoundation failed");
+  }
+}
+async function hasAccess(sectionId, userId) {
+  if (!sectionId || !userId) return false;
+  const key = cacheKey(sectionId, userId);
+  const now = Date.now();
+  const hit = accessCache.get(key);
+  if (hit && now - hit.at < ACCESS_TTL) return hit.ok;
+  let ok = false;
+  try {
+    const { data, error } = await supabaseQuery(
+      `foundation_members?section_id=eq.${enc3(sectionId)}&user_id=eq.${enc3(userId)}&select=id&limit=1`
+    );
+    if (error) {
+      logger.warn({ error, sectionId }, "foundation access check failed");
+      return false;
+    }
+    ok = Array.isArray(data) && data.length > 0;
+  } catch (err) {
+    logger.warn({ err, sectionId }, "foundation access check threw");
+    return false;
+  }
+  if (accessCache.size >= ACCESS_MAX) accessCache.clear();
+  accessCache.set(key, { ok, at: now });
+  return ok;
+}
+async function requireFoundationAccess(req, res, next) {
+  try {
+    const auth = req.auth;
+    if (!auth?.userId) {
+      res.status(401).json({ error: "\u0633\u062C\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0623\u0648\u0644\u0627\u064B \u0644\u0644\u0645\u062A\u0627\u0628\u0639\u0629." });
+      return;
+    }
+    if (auth.role === "admin") {
+      next();
+      return;
+    }
+    const sectionId = String(req.params?.id || req.params?.sectionId || "");
+    const ok = await hasAccess(sectionId, auth.userId);
+    if (!ok) {
+      res.status(404).json({ error: "\u0647\u0630\u0627 \u0627\u0644\u0642\u0633\u0645 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u062D\u0633\u0627\u0628\u0643." });
+      return;
+    }
+    next();
+  } catch (err) {
+    logger.error({ err }, "requireFoundationAccess failed");
+    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u0642\u0633\u0645 \u2014 " + V7_HINT });
+  }
+}
+function sectionToJson(s) {
+  return {
+    id: s.id,
+    title: s.title || "\u0642\u0633\u0645 \u0628\u0644\u0627 \u0627\u0633\u0645",
+    subtitle: s.subtitle || "",
+    description: s.description || "",
+    coverUrl: s.cover_url || "",
+    color: s.color || "#17413f",
+    icon: s.icon || "sparkles",
+    sortOrder: s.sort_order ?? 1,
+    isLocked: !!s.is_locked,
+    isVisible: s.is_visible !== false,
+    isPublished: s.is_published !== false,
+    createdAt: s.created_at || null,
+    updatedAt: s.updated_at || null
+  };
+}
+function unitToJson(u) {
+  return {
+    id: u.id,
+    sectionId: u.section_id,
+    title: u.title || "\u0642\u0633\u0645 \u0641\u0631\u0639\u064A \u0628\u0644\u0627 \u0627\u0633\u0645",
+    description: u.description || "",
+    coverUrl: u.cover_url || "",
+    color: u.color || "",
+    icon: u.icon || "book-open",
+    sortOrder: u.sort_order ?? 1,
+    isLocked: !!u.is_locked,
+    isVisible: u.is_visible !== false,
+    isVirtual: false
+  };
+}
+function virtualUnit(sectionId) {
+  return {
+    id: `__flat__${sectionId}`,
+    section_id: sectionId,
+    title: "\u062F\u0631\u0648\u0633 \u0627\u0644\u0645\u0633\u062A\u0648\u0649",
+    description: "",
+    cover_url: "",
+    color: "",
+    icon: "book-open",
+    sort_order: 1,
+    is_locked: false,
+    is_visible: true
+  };
+}
+async function hasUnitsTable() {
+  if (Date.now() - unitsTableCheckAt < UNITS_TABLE_TTL) return unitsTableReady;
+  unitsTableCheckAt = Date.now();
+  const { error } = await supabaseQuery("foundation_units?select=id&limit=1");
+  unitsTableReady = !error;
+  if (!unitsTableReady) logger.warn({ hint: V10_HINT }, "foundation_units not ready \u2014 running flat");
+  return unitsTableReady;
+}
+function lessonBlocksOf(l) {
+  try {
+    const raw = l?.body_text;
+    if (!raw || typeof raw !== "string" || raw[0] !== "{") return null;
+    const o = JSON.parse(raw);
+    if (!o || o.v !== 1 || !Array.isArray(o.blocks)) return null;
+    return o.blocks.filter((b) => b && typeof b.type === "string");
+  } catch {
+    return null;
+  }
+}
+function lessonTextPreview(l) {
+  const raw = String(l?.body_text || "");
+  if (raw.startsWith("{")) {
+    const blocks = lessonBlocksOf(l) || [];
+    const first = blocks.find((b) => b.type === "text" && String(b.text || "").trim());
+    return String(first?.text || l?.description || "").slice(0, 140);
+  }
+  return raw.slice(0, 140);
+}
+function lessonToJson2(l, opts = {}) {
+  const images = jsonList(l.images);
+  const blocks = lessonBlocksOf(l) || [];
+  const blockImagesCount = blocks.reduce(
+    (sum, b) => sum + (b.type === "images" && Array.isArray(b.images) ? b.images.filter(Boolean).length : 0),
+    0
+  );
+  const blockVideosCount = blocks.filter((b) => b.type === "video" && String(b.url || "").trim()).length;
+  const blockDocsCount = blocks.filter((b) => b.type === "document" && String(b.docUrl || "").trim()).length;
+  const blockHtmlCount = blocks.filter(
+    (b) => b.type === "html" && (String(b.html || "").trim() || String(b.fileUrl || "").trim())
+  ).length;
+  const exercisesCount = blocks.reduce(
+    (sum, b) => sum + (b.type === "exercises" && Array.isArray(b.items) ? b.items.length : 0),
+    0
+  );
+  const totalImages = images.length > 0 ? Math.max(images.length, blockImagesCount) : blockImagesCount;
+  const hasVideo = !!l.video_url || blockVideosCount > 0;
+  const hasHtml = !!l.html_content || !!l.html_file_url || blockHtmlCount > 0;
+  const base = {
+    id: l.id,
+    sectionId: l.section_id,
+    unitId: l.unit_id || `__flat__${l.section_id}`,
+    title: l.title || "\u062F\u0631\u0633 \u0628\u0644\u0627 \u0627\u0633\u0645",
+    description: l.description || "",
+    kind: kindOf(l.kind),
+    position: l.position ?? 1,
+    isLocked: !!l.is_locked,
+    isVisible: l.is_visible !== false,
+    done: !!opts.done,
+    // عدد العناصر داخل الدرس (0 = درس قديم أحادي) — لشارة "N عناصر" بلوحة المعلم
+    blockCount: blocks.length,
+    imageCount: totalImages,
+    videoCount: Math.max(l.video_url ? 1 : 0, blockVideosCount),
+    docCount: blockDocsCount,
+    exercisesCount,
+    hasVideo,
+    hasHtml
+  };
+  if (!opts.full) {
+    return {
+      ...base,
+      coverUrl: l.cover_url || "",
+      textPreview: lessonTextPreview(l)
+    };
+  }
+  return {
+    ...base,
+    coverUrl: l.cover_url || "",
+    bodyText: l.body_text || "",
+    images,
+    videoUrl: l.video_url || "",
+    videoCaption: l.video_caption || "",
+    htmlContent: l.html_content || "",
+    htmlFileUrl: l.html_file_url || ""
+  };
+}
+function buildSectionTree(sections, lessons, done, opts) {
+  const lessonsByUnit = {};
+  const unitIds = new Set((opts.units || []).map((u) => u.id));
+  for (const l of lessons) {
+    const key = unitIds.has(l.unit_id) ? l.unit_id : `__first__${l.section_id}`;
+    (lessonsByUnit[key] ||= []).push(l);
+  }
+  return sections.map((s) => {
+    const sectionUnits = opts.units ? (opts.units || []).filter((u) => u.section_id === s.id) : [];
+    let units = sectionUnits.map((u) => {
+      const list = [...lessonsByUnit[u.id] || []];
+      const orphans = lessonsByUnit[`__first__${s.id}`] || [];
+      if (u === sectionUnits[0]) list.push(...orphans);
+      const doneCount2 = list.filter((l) => done.has(l.id)).length;
+      return {
+        ...unitToJson(u),
+        lessonsCount: list.length,
+        doneCount: doneCount2,
+        totalCount: list.length,
+        lessons: list.map((l) => lessonToJson2(l, { full: true, done: done.has(l.id) }))
+      };
+    }).sort((a, b) => (a.sortOrder ?? 1) - (b.sortOrder ?? 1));
+    if (!units.length) {
+      const list = lessons.filter((l) => l.section_id === s.id);
+      const doneCount2 = list.filter((l) => done.has(l.id)).length;
+      units = [
+        {
+          ...unitToJson(virtualUnit(s.id)),
+          isVirtual: true,
+          lessonsCount: list.length,
+          doneCount: doneCount2,
+          totalCount: list.length,
+          lessons: list.map((l) => lessonToJson2(l, { full: true, done: done.has(l.id) }))
+        }
+      ];
+    }
+    const totalCount = units.reduce((a, u) => a + u.totalCount, 0);
+    const doneCount = units.reduce((a, u) => a + u.doneCount, 0);
+    return {
+      ...sectionToJson(s),
+      memberCount: opts.memberCount?.[s.id] || 0,
+      lessonsCount: totalCount,
+      doneCount,
+      totalCount,
+      unitsCount: units.length,
+      units
+    };
+  });
+}
+async function sectionIsVisible(sectionId) {
+  if (!sectionId) return false;
+  try {
+    const { data } = await supabaseQuery(
+      `foundation_sections?id=eq.${enc3(sectionId)}&select=is_visible&limit=1`
+    );
+    const row = data?.[0];
+    return !!row && row.is_visible !== false;
+  } catch {
+    return false;
+  }
+}
+function sanitizePlansConfig(raw) {
+  if (!raw || typeof raw !== "object") return DEFAULT_PLANS_CONFIG;
+  const s = (v, fb, max = 500) => {
+    const t = String(v ?? "").trim();
+    return t ? t.slice(0, max) : fb;
+  };
+  const rawPlans = Array.isArray(raw.plans) ? raw.plans : DEFAULT_PLANS_CONFIG.plans;
+  const plans = rawPlans.slice(0, 12).map((p, i) => ({
+    id: String(p?.id || `plan-${i + 1}`).trim().slice(0, 50),
+    name: s(p?.name, `\u062E\u0637\u0629 ${i + 1}`, 80),
+    badge: String(p?.badge ?? "").trim().slice(0, 40),
+    subtitle: String(p?.subtitle ?? "").trim().slice(0, 220),
+    priceMonthly: Math.max(0, Number(p?.priceMonthly ?? 0) || 0),
+    oldPriceMonthly: p?.oldPriceMonthly ? Math.max(0, Number(p.oldPriceMonthly) || 0) : null,
+    currency: s(p?.currency, "\u062F\u0648\u0644\u0627\u0631", 24),
+    durationLabel: s(p?.durationLabel, "\u0634\u0647\u0631\u064A\u0627\u064B", 30),
+    featured: Boolean(p?.featured),
+    isActive: p?.isActive !== false,
+    features: Array.isArray(p?.features) ? p.features.map((f) => String(f ?? "").trim()).filter(Boolean).slice(0, 15) : [],
+    ctaLabel: s(p?.ctaLabel, "\u0627\u0644\u062A\u062D\u062F\u062B \u0645\u0639 \u0627\u0644\u062F\u0639\u0645 \u0644\u0644\u0627\u0634\u062A\u0631\u0627\u0643", 60)
+  }));
+  return {
+    directSubscriptionEnabled: Boolean(raw.directSubscriptionEnabled),
+    unavailableNotice: s(raw.unavailableNotice, DEFAULT_PLANS_CONFIG.unavailableNotice, 400),
+    supportTitle: s(raw.supportTitle, DEFAULT_PLANS_CONFIG.supportTitle, 100),
+    supportIntro: s(raw.supportIntro, DEFAULT_PLANS_CONFIG.supportIntro, 400),
+    supportWhatsapp: String(raw.supportWhatsapp ?? "").trim().slice(0, 40),
+    supportEmail: String(raw.supportEmail ?? "").trim().slice(0, 100),
+    supportHours: s(raw.supportHours, DEFAULT_PLANS_CONFIG.supportHours, 120),
+    supportButtonLabel: s(raw.supportButtonLabel, DEFAULT_PLANS_CONFIG.supportButtonLabel, 60),
+    plans: plans.length ? plans : DEFAULT_PLANS_CONFIG.plans,
+    updatedAt: String(raw.updatedAt ?? "")
+  };
+}
+async function getPlansAndSupportConfig() {
+  try {
+    const { data } = await supabaseQuery(
+      `student_portal_profiles?student_id=eq.${enc3(PLANS_STORE_ID)}&select=settings&limit=1`
+    );
+    const saved = data?.[0]?.settings?.plansConfig;
+    if (saved && typeof saved === "object") return sanitizePlansConfig(saved);
+  } catch (err) {
+    logger.warn({ err }, "getPlansAndSupportConfig fallback to default");
+  }
+  return DEFAULT_PLANS_CONFIG;
+}
+async function savePlansAndSupportConfig(raw) {
+  const clean = { ...sanitizePlansConfig(raw), updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+  const { data: existingRows } = await supabaseQuery(
+    `student_portal_profiles?student_id=eq.${enc3(PLANS_STORE_ID)}&select=student_id,settings&limit=1`
+  );
+  const existing = existingRows?.[0] || null;
+  const prevSettings = existing?.settings && typeof existing.settings === "object" && !Array.isArray(existing.settings) ? existing.settings : {};
+  const nextSettings = { ...prevSettings, plansConfig: clean };
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  if (existing) {
+    await supabaseQuery(`student_portal_profiles?student_id=eq.${enc3(PLANS_STORE_ID)}`, {
+      method: "PATCH",
+      body: { settings: nextSettings, updated_at: nowIso }
+    });
+  } else {
+    await supabaseQuery("student_portal_profiles?on_conflict=student_id", {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates" },
+      body: [{ student_id: PLANS_STORE_ID, settings: nextSettings, bio: "\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u062E\u0637\u0637 \u0648\u0627\u0644\u062F\u0639\u0645 \u0627\u0644\u0641\u0646\u064A", updated_at: nowIso }]
+    });
+  }
+  return clean;
+}
+var import_express4, router4, enc3, V7_HINT, V10_HINT, KINDS, kindOf, accessCache, ACCESS_TTL, ACCESS_MAX, unitsTableCheckAt, unitsTableReady, UNITS_TABLE_TTL, PLANS_STORE_ID, DEFAULT_PLANS_CONFIG, foundation_default;
+var init_foundation = __esm({
+  "src/routes/foundation.ts"() {
+    "use strict";
+    import_express4 = __toESM(require_express2(), 1);
+    init_supabase();
+    init_auth();
+    init_cloudinary();
+    init_foundation_storage();
+    init_logger();
+    router4 = (0, import_express4.Router)();
+    enc3 = (v) => encodeURIComponent(Array.isArray(v) ? v[0] ?? "" : v ?? "");
+    V7_HINT = "\u0646\u0641\u0651\u0630 \u0627\u0644\u0645\u0644\u0641 sql_foundation_v7.sql \u0641\u064A Supabase \u2190 SQL Editor \u0623\u0648\u0644\u0627\u064B.";
+    V10_HINT = "\u0646\u0641\u0651\u0630 \u0627\u0644\u0645\u0644\u0641 sql_foundation_units_v10.sql \u0641\u064A Supabase \u2190 SQL Editor \u0644\u062A\u0641\u0639\u064A\u0644 \u0627\u0644\u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u0641\u0631\u0639\u064A\u0629.";
+    KINDS = /* @__PURE__ */ new Set(["text", "image", "video", "html", "mixed", "document"]);
+    kindOf = (v) => {
+      const k = String(v || "text").toLowerCase();
+      return KINDS.has(k) ? k : "text";
+    };
+    accessCache = /* @__PURE__ */ new Map();
+    ACCESS_TTL = 15 * 1e3;
+    ACCESS_MAX = 5e3;
+    unitsTableCheckAt = 0;
+    unitsTableReady = false;
+    UNITS_TABLE_TTL = 60 * 1e3;
+    router4.get("/foundation/sections", requireAuth, async (req, res) => {
+      try {
+        const auth = req.auth;
+        if (auth.role === "admin") {
+          const { data } = await supabaseQuery(
+            "foundation_sections?is_visible=eq.true&order=sort_order.asc&limit=200"
+          );
+          res.json((data || []).map((s) => ({ ...sectionToJson(s), memberCount: 0, lessonsCount: 0, doneCount: 0, totalCount: 0 })));
+          return;
+        }
+        const { data: memberships, error: memErr } = await supabaseQuery(
+          `foundation_members?user_id=eq.${enc3(auth.userId)}&select=section_id&limit=200`
+        );
+        if (memErr) throw new Error(String(memErr));
+        const ids = [...new Set((memberships || []).map((m) => m.section_id).filter(Boolean))];
+        if (!ids.length) {
+          res.json([]);
+          return;
+        }
+        const [{ data: sections }, { data: counts }, { data: lessons }, { data: progress }] = await Promise.all([
+          supabaseQuery(
+            `foundation_sections?id=in.(${ids.map(enc3).join(",")})&is_visible=eq.true&order=sort_order.asc&limit=200`
+          ),
+          supabaseQuery(`foundation_members?section_id=in.(${ids.map(enc3).join(",")})&select=section_id&limit=3000`),
+          supabaseQuery(
+            `foundation_lessons?section_id=in.(${ids.map(enc3).join(",")})&is_visible=eq.true&select=id,section_id&limit=3000`
+          ),
+          supabaseQuery(
+            `foundation_progress?user_id=eq.${enc3(auth.userId)}&select=lesson_id&limit=1000`
+          )
+        ]);
+        const memberCount = {};
+        for (const m of counts || []) memberCount[m.section_id] = (memberCount[m.section_id] || 0) + 1;
+        const lessonsBySection = {};
+        for (const l of lessons || []) (lessonsBySection[l.section_id] ||= []).push(l.id);
+        const doneSet = new Set((progress || []).map((p) => p.lesson_id));
+        const doneBySection = {};
+        for (const [sid, lids] of Object.entries(lessonsBySection)) {
+          doneBySection[sid] = lids.filter((id) => doneSet.has(id)).length;
+        }
+        res.json(
+          (sections || []).map((s) => {
+            const total = (lessonsBySection[s.id] || []).length;
+            return {
+              ...sectionToJson(s),
+              memberCount: memberCount[s.id] || 0,
+              lessonsCount: total,
+              doneCount: doneBySection[s.id] || 0,
+              totalCount: total
+            };
+          })
+        );
+      } catch (err) {
+        logger.error({ err }, "GET /foundation/sections failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u062A\u0623\u0633\u064A\u0633 \u2014 " + V7_HINT });
+      }
+    });
+    router4.get("/foundation/stream", requireAuth, async (req, res) => {
+      try {
+        const auth = req.auth;
+        let ids = null;
+        if (auth.role !== "admin") {
+          const { data: memberships, error } = await supabaseQuery(
+            `foundation_members?user_id=eq.${enc3(auth.userId)}&select=section_id&limit=200`
+          );
+          if (error) throw new Error(String(error));
+          ids = [...new Set((memberships || []).map((m) => m.section_id).filter(Boolean))];
+          if (!ids.length) {
+            res.json({ sections: [], stats: { sections: 0, lessons: 0, done: 0, percent: 0 } });
+            return;
+          }
+        }
+        const sectionFilter = ids ? `&id=in.(${ids.map(enc3).join(",")})` : "";
+        const lessonFilter = ids ? `&section_id=in.(${ids.map(enc3).join(",")})` : "";
+        const unitFilter = ids ? `&section_id=in.(${ids.map(enc3).join(",")})` : "";
+        const unitsReady = await hasUnitsTable();
+        const [{ data: sections }, { data: lessons }, { data: progress }, { data: units }] = await Promise.all([
+          supabaseQuery(`foundation_sections?is_visible=eq.true&order=sort_order.asc${sectionFilter}&limit=200`),
+          supabaseQuery(`foundation_lessons?is_visible=eq.true&order=position.asc${lessonFilter}&limit=1000`),
+          supabaseQuery(`foundation_progress?user_id=eq.${enc3(auth.userId)}&select=lesson_id&limit=2000`),
+          unitsReady ? supabaseQuery(`foundation_units?is_visible=eq.true&order=sort_order.asc${unitFilter}&limit=500`) : Promise.resolve({ data: null, error: null, count: null })
+        ]);
+        const done = new Set((progress || []).map((p) => p.lesson_id));
+        const out = buildSectionTree(sections || [], lessons || [], done, { units: units || null });
+        const totalLessons = out.reduce((a, s) => a + s.totalCount, 0);
+        const totalDone = out.reduce((a, s) => a + s.doneCount, 0);
+        res.json({
+          sections: out,
+          stats: {
+            sections: out.length,
+            units: out.reduce((a, s) => a + s.unitsCount, 0),
+            lessons: totalLessons,
+            done: totalDone,
+            percent: totalLessons > 0 ? Math.round(totalDone / totalLessons * 100) : 0
+          }
+        });
+      } catch (err) {
+        logger.error({ err }, "GET /foundation/stream failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0645\u062D\u062A\u0648\u0649 \u0627\u0644\u062A\u0623\u0633\u064A\u0633 \u2014 " + V7_HINT });
+      }
+    });
+    router4.get("/foundation/sections/:id/access", requireAuth, async (req, res) => {
+      try {
+        const auth = req.auth;
+        const ok = await hasAccess(String(req.params.id), auth.userId);
+        res.json({ allowed: ok, role: auth.role });
+      } catch (err) {
+        logger.error({ err }, "GET foundation access failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0627\u0644\u062A\u062D\u0642\u0642" });
+      }
+    });
+    router4.get("/foundation/sections/:id", requireAuth, requireFoundationAccess, async (req, res) => {
+      try {
+        const auth = req.auth;
+        const sectionId = String(req.params.id);
+        const { data: sRows } = await supabaseQuery(
+          `foundation_sections?id=eq.${enc3(sectionId)}&is_visible=eq.true&limit=1`
+        );
+        const section = sRows?.[0];
+        if (!section) {
+          res.status(404).json({ error: "\u0627\u0644\u0642\u0633\u0645 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0623\u0648 \u0645\u062E\u0641\u064A." });
+          return;
+        }
+        const { data: lessons } = await supabaseQuery(
+          `foundation_lessons?section_id=eq.${enc3(sectionId)}&is_visible=eq.true&order=position.asc&limit=300`
+        );
+        const { data: progress } = await supabaseQuery(
+          `foundation_progress?user_id=eq.${enc3(auth.userId)}&select=lesson_id&limit=1000`
+        );
+        const done = new Set((progress || []).map((p) => p.lesson_id));
+        const { count: memberCount } = await supabaseQuery(
+          `foundation_members?section_id=eq.${enc3(sectionId)}&select=id`,
+          { headers: { Prefer: "count=exact" } }
+        );
+        res.json({
+          ...sectionToJson(section),
+          memberCount: memberCount ?? 0,
+          lessonsCount: (lessons || []).length,
+          doneCount: (lessons || []).filter((l) => done.has(l.id)).length,
+          totalCount: (lessons || []).length,
+          lessons: (lessons || []).map((l) => lessonToJson2(l, { done: done.has(l.id) }))
+        });
+      } catch (err) {
+        logger.error({ err }, "GET /foundation/sections/:id failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0642\u0633\u0645 \u2014 " + V7_HINT });
+      }
+    });
+    router4.get("/foundation/lessons/:id", requireAuth, async (req, res) => {
+      try {
+        const auth = req.auth;
+        const lessonId = String(req.params.id);
+        const { data: rows } = await supabaseQuery(
+          `foundation_lessons?id=eq.${enc3(lessonId)}&is_visible=eq.true&limit=1`
+        );
+        const lesson = rows?.[0];
+        if (!lesson) {
+          res.status(404).json({ error: "\u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+          return;
+        }
+        if (auth.role !== "admin") {
+          if (!await hasAccess(lesson.section_id, auth.userId)) {
+            res.status(404).json({ error: "\u0647\u0630\u0627 \u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u062D\u0633\u0627\u0628\u0643." });
+            return;
+          }
+          if (!await sectionIsVisible(lesson.section_id)) {
+            res.status(404).json({ error: "\u0647\u0630\u0627 \u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u062D\u0633\u0627\u0628\u0643." });
+            return;
+          }
+        }
+        const { data: progress } = await supabaseQuery(
+          `foundation_progress?user_id=eq.${enc3(auth.userId)}&lesson_id=eq.${enc3(lessonId)}&select=id&limit=1`
+        );
+        res.json(lessonToJson2(lesson, { full: true, done: (progress || []).length > 0 }));
+      } catch (err) {
+        logger.error({ err }, "GET /foundation/lessons/:id failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u062F\u0631\u0633 \u2014 " + V7_HINT });
+      }
+    });
+    router4.post("/foundation/lessons/:id/complete", requireAuth, async (req, res) => {
+      try {
+        const auth = req.auth;
+        const lessonId = String(req.params.id);
+        const { data: rows } = await supabaseQuery(`foundation_lessons?id=eq.${enc3(lessonId)}&select=id,section_id&limit=1`);
+        const lesson = rows?.[0];
+        if (!lesson) {
+          res.status(404).json({ error: "\u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+          return;
+        }
+        if (auth.role !== "admin") {
+          if (!await hasAccess(lesson.section_id, auth.userId)) {
+            res.status(404).json({ error: "\u0647\u0630\u0627 \u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u062D\u0633\u0627\u0628\u0643." });
+            return;
+          }
+          if (!await sectionIsVisible(lesson.section_id)) {
+            res.status(404).json({ error: "\u0647\u0630\u0627 \u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u062D\u0633\u0627\u0628\u0643." });
+            return;
+          }
+        }
+        const { data: existing } = await supabaseQuery(
+          `foundation_progress?user_id=eq.${enc3(auth.userId)}&lesson_id=eq.${enc3(lessonId)}&select=id&limit=1`
+        );
+        if (existing?.length) {
+          res.json({ success: true, alreadyDone: true });
+          return;
+        }
+        const { error } = await supabaseQuery("foundation_progress", {
+          method: "POST",
+          body: [{ user_id: auth.userId, lesson_id: lessonId }]
+        });
+        if (error) throw new Error(String(error));
+        res.json({ success: true });
+      } catch (err) {
+        logger.error({ err }, "POST foundation complete failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u0625\u0646\u062C\u0627\u0632" });
+      }
+    });
+    router4.get("/foundation/lessons/:id/open", requireAuth, async (req, res) => {
+      try {
+        const auth = req.auth;
+        const { data: rows } = await supabaseQuery(`foundation_lessons?id=eq.${enc3(req.params.id)}&select=id,section_id&limit=1`);
+        const lesson = rows?.[0];
+        if (!lesson) {
+          res.status(404).json({ error: "\u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+          return;
+        }
+        if (auth.role !== "admin") {
+          if (!await hasAccess(lesson.section_id, auth.userId)) {
+            res.status(404).json({ error: "\u0647\u0630\u0627 \u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u062D\u0633\u0627\u0628\u0643." });
+            return;
+          }
+          if (!await sectionIsVisible(lesson.section_id)) {
+            res.status(404).json({ error: "\u0647\u0630\u0627 \u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u062D\u0633\u0627\u0628\u0643." });
+            return;
+          }
+        }
+        res.json({ success: true, lessonId: lesson.id });
+      } catch (err) {
+        logger.error({ err }, "GET foundation open failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0641\u062A\u062D \u0627\u0644\u062F\u0631\u0633" });
+      }
+    });
+    router4.get("/teacher/foundation/sections", requireAdmin, async (_req, res) => {
+      try {
+        const { data: sections, error } = await supabaseQuery(
+          "foundation_sections?order=sort_order.asc&limit=200"
+        );
+        if (error) throw new Error(String(error));
+        const ids = (sections || []).map((s) => s.id);
+        if (!ids.length) {
+          res.json([]);
+          return;
+        }
+        const [{ data: members }, { data: lessons }] = await Promise.all([
+          supabaseQuery(`foundation_members?section_id=in.(${ids.map(enc3).join(",")})&select=section_id&limit=5000`),
+          supabaseQuery(`foundation_lessons?section_id=in.(${ids.map(enc3).join(",")})&select=id,section_id&limit=5000`)
+        ]);
+        const memberCount = {};
+        for (const m of members || []) memberCount[m.section_id] = (memberCount[m.section_id] || 0) + 1;
+        const lessonCount = {};
+        for (const l of lessons || []) lessonCount[l.section_id] = (lessonCount[l.section_id] || 0) + 1;
+        res.json(
+          (sections || []).map((s) => ({
+            ...sectionToJson(s),
+            memberCount: memberCount[s.id] || 0,
+            lessonsCount: lessonCount[s.id] || 0
+          }))
+        );
+      } catch (err) {
+        logger.error({ err }, "GET teacher foundation sections failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u062A\u0623\u0633\u064A\u0633 \u2014 " + V7_HINT });
+      }
+    });
+    router4.get("/teacher/foundation/stream", requireAdmin, async (_req, res) => {
+      try {
+        const unitsReady = await hasUnitsTable();
+        const [{ data: sections, error }, { data: lessons }, { data: members }, { data: units }] = await Promise.all([
+          supabaseQuery("foundation_sections?order=sort_order.asc&limit=200"),
+          supabaseQuery("foundation_lessons?order=position.asc&limit=2000"),
+          supabaseQuery("foundation_members?select=section_id&limit=5000"),
+          unitsReady ? supabaseQuery("foundation_units?order=sort_order.asc&limit=500") : Promise.resolve({ data: null, error: null, count: null })
+        ]);
+        if (error) throw new Error(String(error));
+        const memberCount = {};
+        for (const m of members || []) memberCount[m.section_id] = (memberCount[m.section_id] || 0) + 1;
+        res.json(buildSectionTree(sections || [], lessons || [], /* @__PURE__ */ new Set(), {
+          units: units || null,
+          memberCount
+        }));
+      } catch (err) {
+        logger.error({ err }, "GET teacher foundation stream failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0645\u062D\u062A\u0648\u0649 \u0627\u0644\u062A\u0623\u0633\u064A\u0633 \u2014 " + V7_HINT });
+      }
+    });
+    router4.post("/teacher/foundation/sections", requireAdmin, async (req, res) => {
+      try {
+        const b = req.body || {};
+        if (!String(b.title || "").trim()) {
+          res.status(400).json({ error: "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u0642\u0633\u0645 \u0645\u0637\u0644\u0648\u0628" });
+          return;
+        }
+        const { data: existing } = await supabaseQuery("foundation_sections?select=sort_order&limit=1");
+        const nextOrder = (existing || []).reduce((max, s) => Math.max(max, s.sort_order ?? 0), 0) + 1;
+        const { data, error } = await supabaseQuery("foundation_sections", {
+          method: "POST",
+          // بدون هذا-headيرجع PostgREST 201 بجسم فارغ، فلا نعرف id للقسم الجديد
+          // ولا يستطيع الأستاذ إضافة دروس داخله مباشرة.
+          headers: { Prefer: "return=representation" },
+          body: [
+            {
+              title: String(b.title).slice(0, 200),
+              subtitle: String(b.subtitle || "").slice(0, 200),
+              description: String(b.description || "").slice(0, 2e3),
+              cover_url: String(b.coverUrl || ""),
+              color: String(b.color || "#17413f"),
+              icon: String(b.icon || "sparkles"),
+              sort_order: Number(b.sortOrder) || nextOrder,
+              is_locked: !!b.isLocked,
+              // القاعدة الذهبية: القسم الجديد سرّي — مخفي عن الكل حتى يفتحه
+              // الأستاذ صراحة. لا يُرى في أي مسار طالب قبل ذلك، ولو كانوا أعضاء.
+              is_visible: b.isVisible === true,
+              is_published: b.isPublished !== false
+            }
+          ]
+        });
+        if (error) throw new Error(String(error));
+        const created = (data || [])[0];
+        if (!created?.id) throw new Error("\u0644\u0645 \u064A\u064F\u0631\u062C\u0639 \u0627\u0644\u062E\u0627\u062F\u0645 \u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u0642\u0633\u0645 \u2014 \u062A\u062D\u0642\u0651\u0642 \u0645\u0646 \u0635\u0644\u0627\u062D\u064A\u0627\u062A \u0627\u0644\u062C\u062F\u0648\u0644 foundation_sections");
+        res.json({ success: true, section: sectionToJson(created), message: "\u062A\u0645 \u0625\u0646\u0634\u0627\u0621 \u0641\u0627\u0635\u0644 \u0627\u0644\u062A\u0623\u0633\u064A\u0633!" });
+      } catch (err) {
+        logger.error({ err }, "POST teacher foundation section failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u0642\u0633\u0645 \u2014 " + V7_HINT });
+      }
+    });
+    router4.patch("/teacher/foundation/sections/:id", requireAdmin, async (req, res) => {
+      try {
+        const b = req.body || {};
+        const full = { updated_at: (/* @__PURE__ */ new Date()).toISOString() };
+        if (b.title !== void 0) full.title = String(b.title).slice(0, 200);
+        if (b.subtitle !== void 0) full.subtitle = String(b.subtitle || "").slice(0, 200);
+        if (b.description !== void 0) full.description = String(b.description || "").slice(0, 2e3);
+        if (b.coverUrl !== void 0) full.cover_url = String(b.coverUrl || "");
+        if (b.color !== void 0) full.color = String(b.color || "#17413f");
+        if (b.icon !== void 0) full.icon = String(b.icon || "sparkles");
+        if (b.sortOrder !== void 0) full.sort_order = Number(b.sortOrder) || 1;
+        if (b.isLocked !== void 0) full.is_locked = !!b.isLocked;
+        if (b.isVisible !== void 0) full.is_visible = b.isVisible !== false;
+        if (b.isPublished !== void 0) full.is_published = b.isPublished !== false;
+        const { error } = await supabaseQuery(`foundation_sections?id=eq.${enc3(req.params.id)}`, {
+          method: "PATCH",
+          body: full
+        });
+        if (error) throw new Error(String(error));
+        invalidateFoundationAccess(String(req.params.id));
+        res.json({ success: true, message: "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0642\u0633\u0645!" });
+      } catch (err) {
+        logger.error({ err }, "PATCH teacher foundation section failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u0642\u0633\u0645 \u2014 " + V7_HINT });
+      }
+    });
+    router4.delete("/teacher/foundation/sections/:id", requireAdmin, async (req, res) => {
+      try {
+        const { error } = await supabaseQuery(`foundation_sections?id=eq.${enc3(req.params.id)}`, {
+          method: "DELETE"
+        });
+        if (error) throw new Error(String(error));
+        invalidateFoundationAccess(String(req.params.id));
+        res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0627\u0644\u0642\u0633\u0645 \u0648\u0643\u0644 \u062F\u0631\u0648\u0633\u0647." });
+      } catch (err) {
+        logger.error({ err }, "DELETE teacher foundation section failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0630\u0641 \u0627\u0644\u0642\u0633\u0645 \u2014 " + V7_HINT });
+      }
+    });
+    router4.post("/teacher/foundation/sections/reorder", requireAdmin, async (req, res) => {
+      try {
+        const id = String(req.body?.id || "");
+        const dir = req.body?.dir === "up" ? -1 : 1;
+        if (!id) {
+          res.status(400).json({ error: "\u0627\u0644\u0642\u0633\u0645 \u0645\u0637\u0644\u0648\u0628" });
+          return;
+        }
+        const { data: rows } = await supabaseQuery("foundation_sections?select=id,sort_order&order=sort_order.asc&limit=200");
+        const list = rows || [];
+        const index = list.findIndex((s) => s.id === id);
+        const target = index + dir;
+        if (index < 0 || target < 0 || target >= list.length) {
+          res.json({ success: true, swapped: false });
+          return;
+        }
+        const a = list[index];
+        const b = list[target];
+        const pa = a.sort_order ?? index + 1;
+        const pb = b.sort_order ?? target + 1;
+        const nextA = pa === pb ? target + 1 : pa;
+        const nextB = pa === pb ? index + 1 : pb;
+        await Promise.all([
+          supabaseQuery(`foundation_sections?id=eq.${enc3(a.id)}`, { method: "PATCH", body: { sort_order: nextB, updated_at: (/* @__PURE__ */ new Date()).toISOString() } }),
+          supabaseQuery(`foundation_sections?id=eq.${enc3(b.id)}`, { method: "PATCH", body: { sort_order: nextA, updated_at: (/* @__PURE__ */ new Date()).toISOString() } })
+        ]);
+        res.json({ success: true, swapped: true });
+      } catch (err) {
+        logger.error({ err }, "POST foundation section reorder failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0639\u0627\u062F\u0629 \u062A\u0631\u062A\u064A\u0628 \u0627\u0644\u0623\u0642\u0633\u0627\u0645 \u2014 " + V7_HINT });
+      }
+    });
+    router4.get("/teacher/foundation/sections/:id/units", requireAdmin, async (req, res) => {
+      try {
+        if (!await hasUnitsTable()) {
+          res.json([]);
+          return;
+        }
+        const { data, error } = await supabaseQuery(
+          `foundation_units?section_id=eq.${enc3(req.params.id)}&order=sort_order.asc&limit=300`
+        );
+        if (error) throw new Error(String(error));
+        const ids = (data || []).map((u) => u.id);
+        const { data: lessons } = ids.length ? await supabaseQuery(
+          `foundation_lessons?section_id=eq.${enc3(req.params.id)}&select=id,unit_id&limit=500`
+        ) : { data: [] };
+        const counts = {};
+        for (const l of lessons || []) {
+          const key = l.unit_id || "__first__";
+          counts[key] = (counts[key] || 0) + 1;
+        }
+        res.json(
+          (data || []).map((u) => ({ ...unitToJson(u), lessonsCount: counts[u.id] || 0 }))
+        );
+      } catch (err) {
+        logger.error({ err }, "GET teacher foundation units failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u0641\u0631\u0639\u064A\u0629 \u2014 " + V10_HINT });
+      }
+    });
+    router4.post("/teacher/foundation/units", requireAdmin, async (req, res) => {
+      try {
+        if (!await hasUnitsTable()) {
+          res.status(503).json({ error: "\u0627\u0644\u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u0641\u0631\u0639\u064A\u0629 \u063A\u064A\u0631 \u0645\u0641\u0639\u0651\u0644\u0629 \u2014 " + V10_HINT });
+          return;
+        }
+        const b = req.body || {};
+        const sectionId = String(b.sectionId || b.section_id || "");
+        const title = String(b.title || "").trim();
+        if (!sectionId) {
+          res.status(400).json({ error: "\u0627\u0644\u0642\u0633\u0645 \u0645\u0637\u0644\u0648\u0628" });
+          return;
+        }
+        if (!title) {
+          res.status(400).json({ error: "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A \u0645\u0637\u0644\u0648\u0628" });
+          return;
+        }
+        const { data: existing } = await supabaseQuery(
+          `foundation_units?section_id=eq.${enc3(sectionId)}&select=sort_order&limit=300`
+        );
+        const nextOrder = (existing || []).reduce((max, u) => Math.max(max, u.sort_order ?? 0), 0) + 1;
+        const { data, error } = await supabaseQuery("foundation_units", {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: [
+            {
+              section_id: sectionId,
+              title: title.slice(0, 200),
+              description: String(b.description || "").slice(0, 2e3),
+              cover_url: String(b.coverUrl || ""),
+              color: String(b.color || ""),
+              icon: String(b.icon || "book-open"),
+              sort_order: Number(b.sortOrder) || nextOrder,
+              is_locked: !!b.isLocked,
+              is_visible: b.isVisible !== false
+            }
+          ]
+        });
+        if (error) throw new Error(String(error));
+        const created = (data || [])[0];
+        if (!created?.id) throw new Error("\u0644\u0645 \u064A\u064F\u0631\u062C\u0639 \u0627\u0644\u062E\u0627\u062F\u0645 \u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A");
+        res.json({ success: true, unit: unitToJson(created), message: "\u062A\u0645 \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A!" });
+      } catch (err) {
+        logger.error({ err }, "POST foundation unit failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A \u2014 " + V10_HINT });
+      }
+    });
+    router4.patch("/teacher/foundation/units/:id", requireAdmin, async (req, res) => {
+      try {
+        if (!await hasUnitsTable()) {
+          res.status(503).json({ error: "\u0627\u0644\u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u0641\u0631\u0639\u064A\u0629 \u063A\u064A\u0631 \u0645\u0641\u0639\u0651\u0644\u0629 \u2014 " + V10_HINT });
+          return;
+        }
+        const b = req.body || {};
+        const full = { updated_at: (/* @__PURE__ */ new Date()).toISOString() };
+        if (b.title !== void 0) full.title = String(b.title).slice(0, 200);
+        if (b.description !== void 0) full.description = String(b.description || "").slice(0, 2e3);
+        if (b.coverUrl !== void 0) full.cover_url = String(b.coverUrl || "");
+        if (b.color !== void 0) full.color = String(b.color || "");
+        if (b.icon !== void 0) full.icon = String(b.icon || "book-open");
+        if (b.sortOrder !== void 0) full.sort_order = Number(b.sortOrder) || 1;
+        if (b.isLocked !== void 0) full.is_locked = !!b.isLocked;
+        if (b.isVisible !== void 0) full.is_visible = b.isVisible !== false;
+        const { error } = await supabaseQuery(`foundation_units?id=eq.${enc3(req.params.id)}`, {
+          method: "PATCH",
+          body: full
+        });
+        if (error) throw new Error(String(error));
+        res.json({ success: true, message: "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A!" });
+      } catch (err) {
+        logger.error({ err }, "PATCH foundation unit failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A \u2014 " + V10_HINT });
+      }
+    });
+    router4.delete("/teacher/foundation/units/:id", requireAdmin, async (req, res) => {
+      try {
+        if (!await hasUnitsTable()) {
+          res.status(503).json({ error: "\u0627\u0644\u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u0641\u0631\u0639\u064A\u0629 \u063A\u064A\u0631 \u0645\u0641\u0639\u0651\u0644\u0629 \u2014 " + V10_HINT });
+          return;
+        }
+        const { data: rows } = await supabaseQuery(`foundation_units?id=eq.${enc3(req.params.id)}&select=id&limit=1`);
+        if (!rows?.[0]) {
+          res.status(404).json({ error: "\u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+          return;
+        }
+        const { error } = await supabaseQuery(`foundation_units?id=eq.${enc3(req.params.id)}`, {
+          method: "DELETE"
+        });
+        if (error) throw new Error(String(error));
+        res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A \u2014 \u062F\u0631\u0648\u0633\u0647 \u0627\u0646\u062A\u0642\u0644\u062A \u0625\u0644\u0649 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0623\u0648\u0644." });
+      } catch (err) {
+        logger.error({ err }, "DELETE foundation unit failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0630\u0641 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A \u2014 " + V10_HINT });
+      }
+    });
+    router4.post("/teacher/foundation/units/reorder", requireAdmin, async (req, res) => {
+      try {
+        if (!await hasUnitsTable()) {
+          res.status(503).json({ error: "\u0627\u0644\u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u0641\u0631\u0639\u064A\u0629 \u063A\u064A\u0631 \u0645\u0641\u0639\u0651\u0644\u0629 \u2014 " + V10_HINT });
+          return;
+        }
+        const id = String(req.body?.id || "");
+        const dir = req.body?.dir === "up" ? -1 : 1;
+        if (!id) {
+          res.status(400).json({ error: "\u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A \u0645\u0637\u0644\u0648\u0628" });
+          return;
+        }
+        const { data: rows } = await supabaseQuery(`foundation_units?id=eq.${enc3(id)}&select=id,section_id&limit=1`);
+        const unit = rows?.[0];
+        if (!unit) {
+          res.status(404).json({ error: "\u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+          return;
+        }
+        const { data: siblings } = await supabaseQuery(
+          `foundation_units?section_id=eq.${enc3(unit.section_id)}&order=sort_order.asc&limit=300`
+        );
+        const list = siblings || [];
+        const index = list.findIndex((u) => u.id === unit.id);
+        const target = index + dir;
+        if (index < 0 || target < 0 || target >= list.length) {
+          res.json({ success: true, swapped: false });
+          return;
+        }
+        const a = list[index];
+        const b = list[target];
+        const pa = a.sort_order ?? index + 1;
+        const pb = b.sort_order ?? target + 1;
+        const nextA = pa === pb ? target + 1 : pa;
+        const nextB = pa === pb ? index + 1 : pb;
+        await Promise.all([
+          supabaseQuery(`foundation_units?id=eq.${enc3(a.id)}`, { method: "PATCH", body: { sort_order: nextB, updated_at: (/* @__PURE__ */ new Date()).toISOString() } }),
+          supabaseQuery(`foundation_units?id=eq.${enc3(b.id)}`, { method: "PATCH", body: { sort_order: nextA, updated_at: (/* @__PURE__ */ new Date()).toISOString() } })
+        ]);
+        res.json({ success: true, swapped: true });
+      } catch (err) {
+        logger.error({ err }, "POST foundation unit reorder failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0639\u0627\u062F\u0629 \u062A\u0631\u062A\u064A\u0628 \u0627\u0644\u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u0641\u0631\u0639\u064A\u0629 \u2014 " + V10_HINT });
+      }
+    });
+    router4.post("/foundation/intake", requireAuth, async (req, res) => {
+      try {
+        const auth = req.auth;
+        if (!auth) {
+          res.status(401).json({ error: "\u064A\u062C\u0628 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0623\u0648\u0644\u0627\u064B" });
+          return;
+        }
+        const intake = await saveFoundationIntake(auth.userId, req.body?.foundationIntake || req.body);
+        if (!intake) {
+          res.status(400).json({ error: "\u0628\u064A\u0627\u0646\u0627\u062A \u0637\u0644\u0628 \u0627\u0644\u062A\u0623\u0633\u064A\u0633 \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u0629" });
+          return;
+        }
+        const schoolLoc = [intake.country, intake.city].filter(Boolean).join(" - ") || "\u0645\u0633\u0627\u0631 \u0627\u0644\u062A\u0623\u0633\u064A\u0633";
+        await supabaseQuery(`profiles?id=eq.${enc3(auth.userId)}`, {
+          method: "PATCH",
+          body: {
+            branch: "\u0627\u0644\u062A\u0623\u0633\u064A\u0633",
+            grade: "\u0627\u0644\u062A\u0623\u0633\u064A\u0633",
+            school: schoolLoc,
+            status: intake.status === "approved" ? "\u0646\u0634\u0637" : intake.status === "rejected" ? "\u0645\u0631\u0641\u0648\u0636" : "\u0642\u064A\u062F \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629",
+            ...intake.phone ? { phone: intake.phone } : {},
+            ...intake.arabicSelfLevel ? { section: intake.arabicSelfLevel } : {}
+          }
+        }).catch(() => {
+        });
+        if (intake.status === "approved") {
+          await enrollUserInVisibleFoundation(auth.userId);
+        }
+        res.json({ ok: true, intake });
+      } catch (err) {
+        logger.error({ err }, "POST /foundation/intake failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0637\u0644\u0628 \u0627\u0644\u062A\u0623\u0633\u064A\u0633" });
+      }
+    });
+    router4.get("/teacher/foundation/members", requireAdmin, async (_req, res) => {
+      try {
+        const [{ data: sections }, { data: students }, { data: members }, { data: portalRows }] = await Promise.all([
+          supabaseQuery("foundation_sections?order=sort_order.asc&limit=200"),
+          supabaseQuery("profiles?role=eq.student&order=full_name.asc&limit=5000"),
+          supabaseQuery("foundation_members?select=section_id,user_id&limit=20000"),
+          supabaseQuery("student_portal_profiles?select=student_id,settings&limit=5000").catch(() => ({ data: [] }))
+        ]);
+        const byUser = {};
+        for (const m of members || []) (byUser[m.user_id] ||= []).push(m.section_id);
+        const intakeByUser = {};
+        for (const p of portalRows || []) {
+          const fi = p?.settings?.foundationIntake;
+          if (fi && p?.student_id) intakeByUser[p.student_id] = fi;
+        }
+        res.json({
+          sections: (sections || []).map((s) => ({
+            id: s.id,
+            title: s.title || "\u0642\u0633\u0645 \u0628\u0644\u0627 \u0627\u0633\u0645",
+            subtitle: s.subtitle || "",
+            color: s.color || "#17413f",
+            icon: s.icon || "sparkles",
+            sortOrder: s.sort_order ?? 1,
+            isLocked: !!s.is_locked,
+            isVisible: s.is_visible !== false
+          })),
+          students: (students || []).map((s) => ({
+            id: s.id,
+            name: s.full_name || "\u0628\u0644\u0627 \u0627\u0633\u0645",
+            email: s.email || "",
+            phone: s.phone || "",
+            branch: s.branch || "",
+            curriculum: String(s.branch || "").includes("\u062A\u0623\u0633\u064A\u0633") || String(s.grade || "").trim() === "\u0627\u0644\u062A\u0623\u0633\u064A\u0633" ? "\u0627\u0644\u062A\u0623\u0633\u064A\u0633" : String(s.branch || "").includes("\u062E\u0644\u064A\u062C\u064A") ? "\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u062E\u0644\u064A\u062C\u064A" : "\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u0641\u0644\u0633\u0637\u064A\u0646\u064A",
+            grade: s.grade || "",
+            section: s.section || "",
+            gender: s.gender || "",
+            school: s.school || "",
+            status: s.status || "",
+            avatarUrl: s.avatar_url || "",
+            sectionIds: byUser[s.id] || [],
+            foundationIntake: intakeByUser[s.id] || null
+          }))
+        });
+      } catch (err) {
+        logger.error({ err }, "GET foundation members matrix failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0637\u0644\u0627\u0628 \u2014 " + V7_HINT });
+      }
+    });
+    router4.put("/teacher/foundation/members", requireAdmin, async (req, res) => {
+      try {
+        const userId = String(req.body?.userId || "").trim();
+        const raw = Array.isArray(req.body?.sectionIds) ? req.body.sectionIds : [];
+        if (!userId) {
+          res.status(400).json({ error: "\u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
+          return;
+        }
+        const sectionIds = [...new Set(raw.map((x) => String(x || "")).filter(Boolean))].slice(0, 200);
+        const { data: current } = await supabaseQuery(
+          `foundation_members?user_id=eq.${enc3(userId)}&select=id,section_id&limit=500`
+        );
+        const currentIds = new Set((current || []).map((m) => m.section_id));
+        const toRemove = (current || []).filter((m) => !sectionIds.includes(m.section_id)).map((m) => m.id);
+        const toAdd = sectionIds.filter((id) => !currentIds.has(id));
+        if (toRemove.length) {
+          const { error: delErr } = await supabaseQuery(
+            `foundation_members?id=in.(${toRemove.map(enc3).join(",")})`,
+            { method: "DELETE" }
+          );
+          if (delErr) throw new Error(String(delErr));
+        }
+        if (toAdd.length) {
+          const { error: addErr } = await supabaseQuery("foundation_members", {
+            method: "POST",
+            // بنسخة واحدة لكل مستوى: لا تكرار، وإلا رفض Postgres الدفعة كلها
+            headers: { Prefer: "resolution=ignore-duplicates" },
+            body: toAdd.map((section_id) => ({ section_id, user_id: userId }))
+          });
+          if (addErr) throw new Error(String(addErr));
+        }
+        invalidateFoundationAccess(null, userId);
+        res.json({ success: true, userId, sectionIds });
+      } catch (err) {
+        logger.error({ err }, "PUT foundation member levels failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0645\u0633\u062A\u0648\u064A\u0627\u062A \u0627\u0644\u0637\u0627\u0644\u0628 \u2014 " + V7_HINT });
+      }
+    });
+    router4.get("/teacher/foundation/sections/:id/members", requireAdmin, async (req, res) => {
+      try {
+        const sectionId = String(req.params.id);
+        const [{ data: students }, { data: members }] = await Promise.all([
+          supabaseQuery("profiles?role=eq.student&order=full_name.asc&limit=2000"),
+          supabaseQuery(`foundation_members?section_id=eq.${enc3(sectionId)}&select=user_id&limit=5000`)
+        ]);
+        const memberIds = new Set((members || []).map((m) => m.user_id));
+        res.json({
+          sectionId,
+          memberIds: [...memberIds],
+          students: (students || []).map((s) => ({
+            id: s.id,
+            name: s.full_name || "\u0628\u0644\u0627 \u0627\u0633\u0645",
+            grade: s.grade || "",
+            section: s.section || "",
+            gender: s.gender || "",
+            status: s.status || "",
+            avatarUrl: s.avatar_url || "",
+            isMember: memberIds.has(s.id)
+          }))
+        });
+      } catch (err) {
+        logger.error({ err }, "GET foundation members failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0637\u0644\u0627\u0628 \u2014 " + V7_HINT });
+      }
+    });
+    router4.put("/teacher/foundation/sections/:id/members", requireAdmin, async (req, res) => {
+      try {
+        const sectionId = String(req.params.id);
+        const raw = Array.isArray(req.body?.memberIds) ? req.body.memberIds : [];
+        const memberIds = [...new Set(raw.map((x) => String(x || "")).filter(Boolean))].slice(0, 2e3);
+        const { data: current } = await supabaseQuery(
+          `foundation_members?section_id=eq.${enc3(sectionId)}&select=id,user_id&limit=5000`
+        );
+        const currentIds = new Set((current || []).map((m) => m.user_id));
+        const toAdd = memberIds.filter((id) => !currentIds.has(id));
+        const toRemove = (current || []).filter((m) => !memberIds.includes(m.user_id)).map((m) => m.id);
+        if (toRemove.length) {
+          const { error: delErr } = await supabaseQuery(
+            `foundation_members?id=in.(${toRemove.map(enc3).join(",")})`,
+            { method: "DELETE" }
+          );
+          if (delErr) throw new Error(String(delErr));
+        }
+        if (toAdd.length) {
+          const { error: addErr } = await supabaseQuery("foundation_members", {
+            method: "POST",
+            body: toAdd.map((user_id) => ({ section_id: sectionId, user_id }))
+          });
+          if (addErr) throw new Error(String(addErr));
+        }
+        invalidateFoundationAccess(sectionId);
+        res.json({
+          success: true,
+          count: memberIds.length,
+          message: `\u062A\u0645 \u062D\u0641\u0638 ${memberIds.length} \u0637\u0627\u0644\u0628 \u0641\u064A \u0627\u0644\u0642\u0633\u0645.`
+        });
+      } catch (err) {
+        logger.error({ err }, "PUT foundation members failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u0623\u0639\u0636\u0627\u0621 \u2014 " + V7_HINT });
+      }
+    });
+    router4.get("/teacher/foundation/sections/:id/lessons", requireAdmin, async (req, res) => {
+      try {
+        const { data, error } = await supabaseQuery(
+          `foundation_lessons?section_id=eq.${enc3(req.params.id)}&order=position.asc&limit=300`
+        );
+        if (error) throw new Error(String(error));
+        res.json((data || []).map((l) => lessonToJson2(l)));
+      } catch (err) {
+        logger.error({ err }, "GET teacher foundation lessons failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u062F\u0631\u0648\u0633 \u2014 " + V7_HINT });
+      }
+    });
+    router4.get("/teacher/foundation/lessons/:id", requireAdmin, async (req, res) => {
+      try {
+        const { data: rows } = await supabaseQuery(
+          `foundation_lessons?id=eq.${enc3(req.params.id)}&limit=1`
+        );
+        const lesson = rows?.[0];
+        if (!lesson) {
+          res.status(404).json({ error: "\u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
+          return;
+        }
+        res.json(lessonToJson2(lesson, { full: true }));
+      } catch (err) {
+        logger.error({ err }, "GET teacher foundation lesson failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u062F\u0631\u0633 \u2014 " + V7_HINT });
+      }
+    });
+    router4.post("/teacher/foundation/lessons", requireAdmin, async (req, res) => {
+      try {
+        const b = req.body || {};
+        const sectionId = String(b.sectionId || b.section_id || "");
+        const unitId = String(b.unitId || b.unit_id || "").trim();
+        if (!sectionId) {
+          res.status(400).json({ error: "\u0627\u0644\u0642\u0633\u0645 \u0645\u0637\u0644\u0648\u0628" });
+          return;
+        }
+        if (!String(b.title || "").trim()) {
+          res.status(400).json({ error: "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u062F\u0631\u0633 \u0645\u0637\u0644\u0648\u0628" });
+          return;
+        }
+        const unitsReady = await hasUnitsTable();
+        const { data: existing } = unitsReady && unitId ? await supabaseQuery(
+          `foundation_lessons?unit_id=eq.${enc3(unitId)}&select=position&limit=500`
+        ) : await supabaseQuery(
+          `foundation_lessons?section_id=eq.${enc3(sectionId)}&select=position&limit=500`
+        );
+        const nextPos = (existing || []).reduce((max, l) => Math.max(max, l.position ?? 0), 0) + 1;
+        const row = {
+          section_id: sectionId,
+          title: String(b.title).slice(0, 200),
+          description: String(b.description || "").slice(0, 1e3),
+          kind: kindOf(b.kind),
+          body_text: String(b.bodyText ?? b.body_text ?? ""),
+          cover_url: String(b.coverUrl || ""),
+          images: Array.isArray(b.images) ? b.images.filter(Boolean).slice(0, 40) : [],
+          video_url: cloudinaryDeliveryUrl(String(b.videoUrl || "")),
+          video_caption: String(b.videoCaption || "").slice(0, 300),
+          html_content: String(b.htmlContent || ""),
+          html_file_url: String(b.htmlFileUrl || ""),
+          position: Number(b.position) || nextPos,
+          is_locked: !!b.isLocked,
+          is_visible: b.isVisible !== false
+        };
+        if (unitsReady && unitId) row.unit_id = unitId;
+        const { data, error } = await supabaseQuery("foundation_lessons", {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: [row]
+        });
+        if (error) throw new Error(String(error));
+        const created = (data || [])[0];
+        if (!created?.id) throw new Error("\u0644\u0645 \u064A\u064F\u0631\u062C\u0639 \u0627\u0644\u062E\u0627\u062F\u0645 \u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u062F\u0631\u0633 \u2014 \u062A\u062D\u0642\u0651\u0642 \u0645\u0646 \u0635\u0644\u0627\u062D\u064A\u0627\u062A \u0627\u0644\u062C\u062F\u0648\u0644 foundation_lessons");
+        res.json({ success: true, lesson: lessonToJson2(created), message: "\u062A\u0645\u062A \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u062F\u0631\u0633!" });
+      } catch (err) {
+        logger.error({ err }, "POST foundation lesson failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u062F\u0631\u0633 \u2014 " + V7_HINT });
+      }
+    });
+    router4.patch("/teacher/foundation/lessons/:id", requireAdmin, async (req, res) => {
+      try {
+        const b = req.body || {};
+        const full = { updated_at: (/* @__PURE__ */ new Date()).toISOString() };
+        if (b.title !== void 0) full.title = String(b.title).slice(0, 200);
+        if (b.description !== void 0) full.description = String(b.description || "").slice(0, 1e3);
+        if (b.kind !== void 0) full.kind = kindOf(b.kind);
+        if (b.bodyText !== void 0 || b.body_text !== void 0) full.body_text = String(b.bodyText ?? b.body_text ?? "");
+        if (b.coverUrl !== void 0) full.cover_url = String(b.coverUrl || "");
+        if (b.images !== void 0) full.images = Array.isArray(b.images) ? b.images.filter(Boolean).slice(0, 40) : [];
+        if (b.videoUrl !== void 0) full.video_url = cloudinaryDeliveryUrl(String(b.videoUrl || ""));
+        if (b.videoCaption !== void 0) full.video_caption = String(b.videoCaption || "").slice(0, 300);
+        if (b.htmlContent !== void 0) full.html_content = String(b.htmlContent || "");
+        if (b.htmlFileUrl !== void 0) full.html_file_url = String(b.htmlFileUrl || "");
+        if (b.position !== void 0) full.position = Number(b.position) || 1;
+        if (b.isLocked !== void 0) full.is_locked = !!b.isLocked;
+        if (b.isVisible !== void 0) full.is_visible = b.isVisible !== false;
+        if ((b.unitId !== void 0 || b.unit_id !== void 0) && await hasUnitsTable()) {
+          full.unit_id = String(b.unitId ?? b.unit_id ?? "").trim() || null;
+        }
+        const { error } = await supabaseQuery(`foundation_lessons?id=eq.${enc3(req.params.id)}`, {
+          method: "PATCH",
+          body: full
+        });
+        if (error) throw new Error(String(error));
+        res.json({ success: true, message: "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u062F\u0631\u0633!" });
+      } catch (err) {
+        logger.error({ err }, "PATCH foundation lesson failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u062F\u0631\u0633 \u2014 " + V7_HINT });
+      }
+    });
+    router4.delete("/teacher/foundation/lessons/:id", requireAdmin, async (req, res) => {
+      try {
+        const { error } = await supabaseQuery(`foundation_lessons?id=eq.${enc3(req.params.id)}`, {
+          method: "DELETE"
+        });
+        if (error) throw new Error(String(error));
+        res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0627\u0644\u062F\u0631\u0633." });
+      } catch (err) {
+        logger.error({ err }, "DELETE foundation lesson failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0630\u0641 \u0627\u0644\u062F\u0631\u0633 \u2014 " + V7_HINT });
+      }
+    });
+    router4.post("/teacher/foundation/lessons/reorder", requireAdmin, async (req, res) => {
+      try {
+        const id = String(req.body?.id || "");
+        const dir = req.body?.dir === "up" ? -1 : 1;
+        if (!id) {
+          res.status(400).json({ error: "\u0627\u0644\u062F\u0631\u0633 \u0645\u0637\u0644\u0648\u0628" });
+          return;
+        }
+        const { data: rows } = await supabaseQuery(`foundation_lessons?id=eq.${enc3(id)}&select=id,section_id,unit_id,position&limit=1`);
+        const lesson = rows?.[0];
+        if (!lesson) {
+          res.status(404).json({ error: "\u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
+          return;
+        }
+        const scoped = await hasUnitsTable() && lesson.unit_id ? { key: "unit_id", value: lesson.unit_id } : { key: "section_id", value: lesson.section_id };
+        const { data: siblings } = await supabaseQuery(
+          `foundation_lessons?${scoped.key}=eq.${enc3(scoped.value)}&order=position.asc&limit=500`
+        );
+        const list = siblings || [];
+        const index = list.findIndex((l) => l.id === lesson.id);
+        const target = index + dir;
+        if (index < 0 || target < 0 || target >= list.length) {
+          res.json({ success: true, swapped: false });
+          return;
+        }
+        const a = list[index];
+        const b = list[target];
+        const pa = a.position ?? index + 1;
+        const pb = b.position ?? target + 1;
+        const nextA = pa === pb ? target + 1 : pa;
+        const nextB = pa === pb ? index + 1 : pb;
+        await Promise.all([
+          supabaseQuery(`foundation_lessons?id=eq.${enc3(a.id)}`, { method: "PATCH", body: { position: nextB, updated_at: (/* @__PURE__ */ new Date()).toISOString() } }),
+          supabaseQuery(`foundation_lessons?id=eq.${enc3(b.id)}`, { method: "PATCH", body: { position: nextA, updated_at: (/* @__PURE__ */ new Date()).toISOString() } })
+        ]);
+        res.json({ success: true, swapped: true });
+      } catch (err) {
+        logger.error({ err }, "POST foundation reorder failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u062A\u0631\u062A\u064A\u0628 \u2014 " + V7_HINT });
+      }
+    });
+    PLANS_STORE_ID = "__platform_plans_v1__";
+    DEFAULT_PLANS_CONFIG = {
+      directSubscriptionEnabled: false,
+      unavailableNotice: "\u0627\u0644\u0627\u0634\u062A\u0631\u0627\u0643 \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u062D\u0627\u0644\u064A\u0627\u064B\u061B \u0644\u062A\u0641\u0639\u064A\u0644 \u0628\u0627\u0642\u062A\u0643 \u0627\u0644\u0645\u0646\u0627\u0633\u0628\u0629 \u0623\u0648 \u0627\u0644\u0627\u0633\u062A\u0641\u0633\u0627\u0631 \u0639\u0646 \u0627\u0644\u0645\u0648\u0627\u0639\u064A\u062F \u064A\u0631\u062C\u0649 \u0627\u0644\u062A\u062D\u062F\u0651\u062B \u0645\u0639 \u0627\u0644\u062F\u0639\u0645 \u0627\u0644\u0641\u0646\u064A \u0645\u0628\u0627\u0634\u0631\u0629.",
+      supportTitle: "\u0641\u0631\u064A\u0642 \u0627\u0644\u062F\u0639\u0645 \u0627\u0644\u0641\u0646\u064A \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
+      supportIntro: "\u064A\u0633\u0639\u062F\u0646\u0627 \u0645\u0633\u0627\u0639\u062F\u062A\u0643 \u0641\u064A \u0627\u062E\u062A\u064A\u0627\u0631 \u0627\u0644\u062E\u0637\u0629 \u0627\u0644\u0634\u0647\u0631\u064A\u0629 \u0627\u0644\u0623\u0646\u0633\u0628 \u0644\u0645\u0633\u062A\u0648\u0627\u0643 \u0648\u062A\u0641\u0639\u064A\u0644 \u0627\u0634\u062A\u0631\u0627\u0643\u0643 \u0641\u064A \u0628\u0631\u0646\u0627\u0645\u062C \u0627\u0644\u062A\u0623\u0633\u064A\u0633 \u0628\u0623\u0633\u0631\u0639 \u0648\u0642\u062A.",
+      supportWhatsapp: "",
+      supportEmail: "",
+      supportHours: "\u064A\u0648\u0645\u064A\u0627\u064B \u0645\u0646 \u0669:\u0660\u0660 \u0635\u0628\u0627\u062D\u0627\u064B \u062D\u062A\u0649 \u0669:\u0660\u0660 \u0645\u0633\u0627\u0621\u064B",
+      supportButtonLabel: "\u062A\u062D\u062F\u0651\u062B \u0645\u0639 \u0627\u0644\u062F\u0639\u0645 \u0627\u0644\u0641\u0646\u064A",
+      plans: [
+        {
+          id: "plan-starter",
+          name: "\u062E\u0637\u0629 \u0627\u0644\u062A\u0623\u0633\u064A\u0633 \u0627\u0644\u0623\u0633\u0627\u0633\u064A\u0629",
+          badge: "\u0628\u062F\u0627\u064A\u0629 \u0645\u062A\u064A\u0646\u0629",
+          subtitle: "\u0645\u0646\u0627\u0633\u0628\u0629 \u0644\u0644\u0645\u0628\u062A\u062F\u0626\u064A\u0646 \u0644\u0628\u0646\u0627\u0621 \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0648\u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u0648\u0627\u0644\u0625\u0645\u0644\u0627\u0621 \u062E\u0637\u0648\u0629 \u0628\u062E\u0637\u0648\u0629",
+          priceMonthly: 29,
+          oldPriceMonthly: 39,
+          currency: "\u062F\u0648\u0644\u0627\u0631",
+          durationLabel: "\u0634\u0647\u0631\u064A\u0627\u064B",
+          featured: false,
+          isActive: true,
+          features: [
+            "\u0641\u062A\u062D \u0627\u0644\u0645\u0633\u062A\u0648\u064A\u0627\u062A \u0627\u0644\u062A\u0623\u0633\u064A\u0633\u064A\u0629 \u0627\u0644\u0623\u0648\u0644\u0649 \u0628\u0627\u0644\u062A\u062F\u0631\u064A\u062C",
+            "\u0634\u0631\u0648\u062D\u0627\u062A \u0645\u0628\u0633\u0651\u0637\u0629 \u0648\u0623\u0648\u0631\u0627\u0642 \u0639\u0645\u0644 \u0648\u062A\u062F\u0631\u064A\u0628\u0627\u062A \u062A\u0641\u0627\u0639\u0644\u064A\u0629",
+            "\u0645\u062A\u0627\u0628\u0639\u0629 \u062A\u0642\u062F\u0651\u0645 \u0627\u0644\u0637\u0627\u0644\u0628 \u0648\u062A\u0642\u064A\u064A\u0645 \u0627\u0644\u0645\u0633\u062A\u0648\u0649 \u0627\u0644\u0623\u0648\u0644\u064A",
+            "\u062F\u0639\u0645 \u0641\u0646\u064A \u0648\u0645\u0644\u0627\u062D\u0638\u0627\u062A \u0623\u0633\u0628\u0648\u0639\u064A\u0629 \u0645\u0646 \u0627\u0644\u0641\u0631\u064A\u0642"
+          ],
+          ctaLabel: "\u0627\u0637\u0644\u0628 \u062A\u0641\u0639\u064A\u0644 \u0627\u0644\u0628\u0627\u0642\u0629 \u0639\u0628\u0631 \u0627\u0644\u062F\u0639\u0645"
+        },
+        {
+          id: "plan-complete",
+          name: "\u062E\u0637\u0629 \u0627\u0644\u062A\u0623\u0633\u064A\u0633 \u0627\u0644\u0634\u0627\u0645\u0644\u0629",
+          badge: "\u0627\u0644\u0623\u0643\u062B\u0631 \u0637\u0644\u0628\u0627\u064B",
+          subtitle: "\u0627\u0644\u0645\u0633\u0627\u0631 \u0627\u0644\u0643\u0627\u0645\u0644 \u0641\u064A \u0661\u0660 \u0645\u0633\u062A\u0648\u064A\u0627\u062A \u0645\u0646 \u0627\u0644\u0635\u0641\u0631 \u062D\u062A\u0649 \u0627\u0644\u0625\u062A\u0642\u0627\u0646 \u0648\u0627\u0644\u0628\u0644\u0627\u063A\u0629",
+          priceMonthly: 49,
+          oldPriceMonthly: 65,
+          currency: "\u062F\u0648\u0644\u0627\u0631",
+          durationLabel: "\u0634\u0647\u0631\u064A\u0627\u064B",
+          featured: true,
+          isActive: true,
+          features: [
+            "\u0627\u0644\u0648\u0635\u0648\u0644 \u0627\u0644\u0643\u0627\u0645\u0644 \u0644\u062C\u0645\u064A\u0639 \u0645\u0633\u062A\u0648\u064A\u0627\u062A \u0627\u0644\u062A\u0623\u0633\u064A\u0633 \u0627\u0644\u0640 \u0661\u0660 (\u0661\u0662\u0664 \u062F\u0631\u0633\u0627\u064B)",
+            "\u0641\u064A\u062F\u064A\u0648\u0647\u0627\u062A \u0634\u0631\u062D + \u0645\u0644\u0641\u0627\u062A PDF + \u062A\u062F\u0631\u064A\u0628\u0627\u062A \u062A\u0641\u0627\u0639\u0644\u064A\u0629 \u063A\u064A\u0631 \u0645\u062D\u062F\u0648\u062F\u0629",
+            "\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u062A\u0642\u064A\u064A\u0645 \u0645\u0633\u062A\u0648\u0649 \u0648\u0634\u0647\u0627\u062F\u0629 \u0625\u0646\u062C\u0627\u0632 \u0639\u0646\u062F \u0625\u0646\u0647\u0627\u0621 \u0627\u0644\u0645\u0633\u0627\u0631",
+            "\u0645\u062A\u0627\u0628\u0639\u0629 \u0645\u0628\u0627\u0634\u0631\u0629 \u0645\u0639 \u0627\u0644\u0645\u0639\u0644\u0645 \u0648\u062A\u0639\u062F\u064A\u0644 \u0627\u0644\u062E\u0637\u0629 \u062D\u0633\u0628 \u0627\u0644\u062A\u0642\u062F\u0651\u0645"
+          ],
+          ctaLabel: "\u062A\u0641\u0639\u064A\u0644 \u0639\u0628\u0631 \u0627\u0644\u062F\u0639\u0645 \u0627\u0644\u0641\u0646\u064A"
+        },
+        {
+          id: "plan-vip",
+          name: "\u062E\u0637\u0629 \u0627\u0644\u0645\u062A\u0627\u0628\u0639\u0629 \u0627\u0644\u062E\u0627\u0635\u0629 VIP",
+          badge: "\u0625\u0634\u0631\u0627\u0641 \u0641\u0631\u062F\u064A",
+          subtitle: "\u0628\u0631\u0646\u0627\u0645\u062C \u0645\u0643\u062B\u0651\u0641 \u0628\u0645\u062A\u0627\u0628\u0639\u0629 \u0641\u0631\u062F\u064A\u0629 \u062E\u0627\u0635\u0629 \u0648\u062C\u062F\u0648\u0644 \u0645\u0631\u0646 \u0645\u0639 \u0627\u0644\u0645\u0639\u0644\u0645",
+          priceMonthly: 85,
+          oldPriceMonthly: 110,
+          currency: "\u062F\u0648\u0644\u0627\u0631",
+          durationLabel: "\u0634\u0647\u0631\u064A\u0627\u064B",
+          featured: false,
+          isActive: true,
+          features: [
+            "\u062C\u0645\u064A\u0639 \u0645\u0632\u0627\u064A\u0627 \u0627\u0644\u062E\u0637\u0629 \u0627\u0644\u0634\u0627\u0645\u0644\u0629 \u0628\u0644\u0627 \u0642\u064A\u0648\u062F",
+            "\u062E\u0637\u0629 \u062F\u0631\u0627\u0633\u0629 \u0634\u062E\u0635\u064A\u0629 \u0648\u0641\u0642 \u0639\u0645\u0631 \u0627\u0644\u0637\u0627\u0644\u0628 \u0648\u0645\u0633\u062A\u0648\u0627\u0647",
+            "\u062A\u0635\u062D\u064A\u062D \u0641\u0631\u062F\u064A \u0648\u0623\u0648\u0644\u0648\u064A\u0629 \u0642\u0635\u0648\u0649 \u0641\u064A \u0627\u0644\u0631\u062F \u0648\u0627\u0644\u0627\u0633\u062A\u0634\u0627\u0631\u0627\u062A",
+            "\u062A\u0642\u0631\u064A\u0631 \u062A\u0642\u062F\u0651\u0645 \u062F\u0648\u0631\u064A \u0645\u0641\u0635\u0651\u0644 \u0644\u0644\u0637\u0627\u0644\u0628 \u0648\u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631"
+          ],
+          ctaLabel: "\u062A\u062D\u062F\u0651\u062B \u0645\u0639 \u0627\u0644\u062F\u0639\u0645 \u0644\u0644\u0628\u0627\u0642\u0629 \u0627\u0644\u062E\u0627\u0635\u0629"
+        }
+      ]
+    };
+    router4.get("/plans", async (_req, res) => {
+      const cfg = await getPlansAndSupportConfig();
+      res.json({
+        ...cfg,
+        plans: cfg.plans.filter((p) => p.isActive)
+      });
+    });
+    router4.get("/teacher/plans", requireAdmin, async (_req, res) => {
+      const cfg = await getPlansAndSupportConfig();
+      res.json(cfg);
+    });
+    router4.put("/teacher/plans", requireAdmin, async (req, res) => {
+      try {
+        const saved = await savePlansAndSupportConfig(req.body);
+        res.json({ ok: true, config: saved });
+      } catch (err) {
+        logger.error({ err }, "PUT /teacher/plans failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0637 \u0627\u0644\u0634\u0647\u0631\u064A\u0629 \u0648\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u062F\u0639\u0645" });
+      }
+    });
+    router4.post("/support/ticket", async (req, res) => {
+      try {
+        const { resolveProfileFromSession: resolveProfileFromSession2 } = await Promise.resolve().then(() => (init_platform(), platform_exports));
+        const sessionProfile = await resolveProfileFromSession2(req.cookies?.supabase_access_token);
+        const bodyObj = req.body || {};
+        const subject = String(bodyObj.subject || "\u0627\u0633\u062A\u0641\u0633\u0627\u0631 \u0627\u0644\u062F\u0639\u0645 \u0627\u0644\u0641\u0646\u064A").trim().slice(0, 80);
+        const body = String(bodyObj.body || "").trim().slice(0, 1200);
+        if (!body) {
+          res.status(400).json({ error: "\u0627\u0643\u062A\u0628 \u0631\u0633\u0627\u0644\u062A\u0643 \u0623\u0648 \u0627\u0633\u062A\u0641\u0633\u0627\u0631\u0643 \u0623\u0648\u0644\u0627\u064B." });
+          return;
+        }
+        const senderName = String(sessionProfile?.full_name || bodyObj.name || "\u0637\u0627\u0644\u0628 \u062C\u062F\u064A\u062F").trim().slice(0, 80);
+        const senderEmail = String(sessionProfile?.email || bodyObj.email || "").trim().slice(0, 100);
+        const senderPhone = String(sessionProfile?.phone || bodyObj.phone || "").trim().slice(0, 40);
+        const planName = String(bodyObj.planName || "").trim().slice(0, 80);
+        const extraPrefix = [
+          planName ? `[\u0627\u0644\u062E\u0637\u0629: ${planName}]` : "",
+          senderEmail ? `[\u0627\u0644\u0628\u0631\u064A\u062F: ${senderEmail}]` : "",
+          senderPhone ? `[\u0627\u0644\u0647\u0627\u062A\u0641: ${senderPhone}]` : ""
+        ].filter(Boolean).join(" ");
+        const fullBody = extraPrefix ? `${extraPrefix}
+${body}` : body;
+        const studentId = String(sessionProfile?.id || senderEmail || `guest-${Date.now()}`);
+        const { data, error } = await supabaseQuery("student_messages", {
+          method: "POST",
+          body: {
+            student_id: studentId,
+            student_name: senderName,
+            student_grade: sessionProfile?.grade || "\u0627\u0644\u062A\u0623\u0633\u064A\u0633",
+            subject,
+            body: fullBody,
+            status: "open"
+          }
+        });
+        if (error) {
+          res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u062A\u0630\u0643\u0631\u0629 \u0627\u0644\u0622\u0646. \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
+          return;
+        }
+        res.json({ ok: true, ticket: data?.[0] || null, message: "\u062A\u0645 \u0625\u0631\u0633\u0627\u0644 \u0631\u0633\u0627\u0644\u062A\u0643 \u0625\u0644\u0649 \u0641\u0631\u064A\u0642 \u0627\u0644\u062F\u0639\u0645 \u0627\u0644\u0641\u0646\u064A \u0648\u0627\u0644\u0623\u0633\u062A\u0627\u0630 \u0628\u0646\u062C\u0627\u062D." });
+      } catch (err) {
+        logger.error({ err }, "POST /support/ticket failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0631\u0633\u0627\u0644 \u0637\u0644\u0628 \u0627\u0644\u062F\u0639\u0645 \u0627\u0644\u0641\u0646\u064A" });
+      }
+    });
+    router4.post("/teacher/foundation/applications/:userId/decision", requireAdmin, async (req, res) => {
+      try {
+        const userId = String(req.params.userId || "").trim();
+        const rawDecision = String(req.body?.decision || "").trim();
+        const reason = String(req.body?.reason || "").trim().slice(0, 400);
+        if (!userId || !["approved", "rejected", "pending"].includes(rawDecision)) {
+          res.status(400).json({ error: "\u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u0637\u0627\u0644\u0628 \u0623\u0648 \u0627\u0644\u0642\u0631\u0627\u0631 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D" });
+          return;
+        }
+        const decision = rawDecision;
+        const { data: portalRows } = await supabaseQuery(
+          `student_portal_profiles?student_id=eq.${enc3(userId)}&select=settings&limit=1`
+        );
+        const existingIntake = portalRows?.[0]?.settings?.foundationIntake || {};
+        const updatedIntake = await saveFoundationIntake(userId, {
+          ...existingIntake,
+          status: decision,
+          reviewedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          rejectionReason: decision === "rejected" ? reason || "\u0644\u0645 \u064A\u062A\u0645 \u0642\u0628\u0648\u0644 \u0627\u0644\u0637\u0644\u0628 \u062D\u0627\u0644\u064A\u0627\u064B\u060C \u062A\u0648\u0627\u0635\u0644 \u0645\u0639 \u0627\u0644\u062F\u0639\u0645 \u0627\u0644\u0641\u0646\u064A \u0644\u0645\u0632\u064A\u062F \u0645\u0646 \u0627\u0644\u062A\u0641\u0627\u0635\u064A\u0644." : ""
+        });
+        await supabaseQuery(`profiles?id=eq.${enc3(userId)}`, {
+          method: "PATCH",
+          body: {
+            status: decision === "approved" ? "\u0646\u0634\u0637" : decision === "rejected" ? "\u0645\u0631\u0641\u0648\u0636" : "\u0642\u064A\u062F \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629"
+          }
+        }).catch(() => {
+        });
+        if (decision === "approved") {
+          await enrollUserInVisibleFoundation(userId);
+        } else {
+          await supabaseQuery(`foundation_members?user_id=eq.${enc3(userId)}`, {
+            method: "DELETE"
+          }).catch(() => {
+          });
+          invalidateFoundationAccess(null, userId);
+        }
+        res.json({
+          ok: true,
+          decision,
+          intake: updatedIntake,
+          message: decision === "approved" ? "\u062A\u0645 \u0642\u0628\u0648\u0644 \u0627\u0644\u0637\u0644\u0628 \u0648\u062A\u0641\u0639\u064A\u0644 \u0627\u0644\u062A\u0623\u0633\u064A\u0633 \u0644\u0644\u0637\u0627\u0644\u0628 \u0628\u0646\u062C\u0627\u062D" : decision === "rejected" ? "\u062A\u0645 \u0631\u0641\u0636 \u0627\u0644\u0637\u0644\u0628 \u0648\u0625\u0628\u0642\u0627\u0621 \u0627\u0644\u0645\u062D\u062A\u0648\u0649 \u0645\u063A\u0644\u0642\u0627\u064B" : "\u062A\u0645\u062A \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0637\u0644\u0628 \u0644\u0644\u0645\u0631\u0627\u062C\u0639\u0629"
+        });
+      } catch (err) {
+        logger.error({ err }, "POST foundation application decision failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u0646\u0641\u064A\u0630 \u0642\u0631\u0627\u0631 \u0627\u0644\u0637\u0644\u0628" });
+      }
+    });
+    router4.get("/teacher/foundation/storage/status", requireAdmin, async (req, res) => {
+      try {
+        const live = String(req.query.live || "") === "1";
+        const [shards, files] = await Promise.all([
+          getFoundationShardsStatus(live),
+          getRecentFoundationFiles(60)
+        ]);
+        const totalQuotaBytes = shards.reduce((s, x) => s + x.quotaBytes, 0);
+        const totalUsedBytes = shards.reduce((s, x) => s + x.usedBytes, 0);
+        const totalRemainingBytes = Math.max(0, totalQuotaBytes - totalUsedBytes);
+        const totalSavedBytes = files.reduce((s, x) => s + (x.savedBytes || 0), 0);
+        res.json({
+          ok: true,
+          quotaPerShardBytes: SHARD_QUOTA_BYTES,
+          totalQuotaBytes,
+          totalUsedBytes,
+          totalRemainingBytes,
+          totalSavedBytes,
+          totalFiles: shards.reduce((s, x) => s + x.filesCount, 0),
+          shards,
+          files
+        });
+      } catch (err) {
+        logger.error({ err }, "GET foundation storage status failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u062D\u0627\u0644\u0629 \u0648\u062D\u062F\u0627\u062A \u0627\u0644\u062A\u062E\u0632\u064A\u0646" });
+      }
+    });
+    router4.post("/teacher/foundation/storage/sign", requireAdmin, async (req, res) => {
+      try {
+        const b = req.body || {};
+        const fileName = String(b.fileName || "file");
+        const mediaType = b.mediaType || "document";
+        const storedBytes = Math.max(1, Number(b.storedBytes || 1024));
+        const preferredShardId = b.preferredShardId ? Number(b.preferredShardId) : void 0;
+        const signed = await createFoundationSignedUpload({
+          fileName,
+          mediaType,
+          storedBytes,
+          preferredShardId
+        });
+        res.json({ ok: true, ...signed });
+      } catch (err) {
+        logger.error({ err }, "POST foundation storage sign failed");
+        res.status(500).json({ error: err?.message || "\u062A\u0639\u0630\u0631 \u062A\u062C\u0647\u064A\u0632 \u0631\u0627\u0628\u0637 \u0627\u0644\u0631\u0641\u0639" });
+      }
+    });
+    router4.post("/teacher/foundation/storage/confirm", requireAdmin, async (req, res) => {
+      try {
+        const b = req.body || {};
+        const shardId = Number(b.shardId);
+        const objectPath = String(b.objectPath || "");
+        const publicUrl = String(b.publicUrl || "");
+        if (!shardId || !objectPath || !publicUrl) {
+          res.status(400).json({ error: "\u0628\u064A\u0627\u0646\u0627\u062A \u062A\u0623\u0643\u064A\u062F \u0627\u0644\u062A\u062E\u0632\u064A\u0646 \u0646\u0627\u0642\u0635\u0629" });
+          return;
+        }
+        const result = await recordFoundationFileUpload({
+          shardId,
+          objectPath,
+          publicUrl,
+          fileName: String(b.fileName || "file"),
+          mediaType: b.mediaType || "document",
+          mimeType: String(b.mimeType || "application/octet-stream"),
+          originalBytes: Math.max(0, Number(b.originalBytes || 0)),
+          storedBytes: Math.max(0, Number(b.storedBytes || 0)),
+          compressionNote: String(b.compressionNote || "")
+        });
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        logger.error({ err }, "POST foundation storage confirm failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0645\u0644\u0641 \u0641\u064A \u0633\u062C\u0644 \u0627\u0644\u062A\u062E\u0632\u064A\u0646" });
+      }
+    });
+    router4.post("/teacher/foundation/storage/upload", requireAdmin, async (req, res) => {
+      try {
+        const b = req.body || {};
+        const rawFile = String(b.file || "");
+        if (!rawFile) {
+          res.status(400).json({ error: "\u0645\u0644\u0641 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D \u0644\u0644\u0631\u0641\u0639" });
+          return;
+        }
+        const comma = rawFile.indexOf(",");
+        const base64 = comma >= 0 ? rawFile.slice(comma + 1) : rawFile;
+        const buffer = Buffer.from(base64, "base64");
+        if (!buffer.length) {
+          res.status(400).json({ error: "\u0645\u062D\u062A\u0648\u0649 \u0627\u0644\u0645\u0644\u0641 \u0641\u0627\u0631\u063A" });
+          return;
+        }
+        const result = await uploadFoundationBufferToShard({
+          buffer,
+          fileName: String(b.fileName || `file-${Date.now()}`),
+          mediaType: b.mediaType || "document",
+          mimeType: String(b.mimeType || "application/octet-stream"),
+          originalBytes: Math.max(buffer.length, Number(b.originalBytes || buffer.length)),
+          compressionNote: String(b.compressionNote || ""),
+          preferredShardId: b.preferredShardId ? Number(b.preferredShardId) : void 0
+        });
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        logger.error({ err }, "POST foundation storage upload failed");
+        res.status(500).json({ error: err?.message || "\u062A\u0639\u0630\u0631 \u0631\u0641\u0639 \u0627\u0644\u0645\u0644\u0641 \u0625\u0644\u0649 \u062A\u062E\u0632\u064A\u0646 \u0627\u0644\u062A\u0623\u0633\u064A\u0633" });
+      }
+    });
+    router4.delete("/teacher/foundation/storage/file", requireAdmin, async (req, res) => {
+      try {
+        const id = req.query.id || req.body?.id;
+        const publicUrl = req.query.url || req.body?.url || req.body?.publicUrl;
+        if (!id && !publicUrl) {
+          res.status(400).json({ error: "\u062D\u062F\u062F \u0645\u0639\u0631\u0641 \u0627\u0644\u0645\u0644\u0641 \u0623\u0648 \u0631\u0627\u0628\u0637\u0647" });
+          return;
+        }
+        await deleteFoundationStoredFile({
+          id: id ? String(id) : void 0,
+          publicUrl: publicUrl ? String(publicUrl) : void 0
+        });
+        res.json({ ok: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0627\u0644\u0645\u0644\u0641 \u0648\u062A\u062D\u0631\u064A\u0631 \u0645\u0633\u0627\u062D\u062A\u0647 \u0628\u0646\u062C\u0627\u062D" });
+      } catch (err) {
+        logger.error({ err }, "DELETE foundation storage file failed");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0630\u0641 \u0627\u0644\u0645\u0644\u0641" });
+      }
+    });
+    foundation_default = router4;
+  }
+});
+
+// src/routes/platform.ts
+var platform_exports = {};
+__export(platform_exports, {
+  default: () => platform_default,
+  getAdminEmails: () => getAdminEmails,
+  getOwnerEmail: () => getOwnerEmail,
+  resolveProfileFromSession: () => resolveProfileFromSession
+});
+function serviceKey() {
+  return process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "";
+}
+async function getAdminEmails() {
+  const list = [];
+  const push = (v) => {
+    for (const part of String(v || "").split(",")) {
+      const s = part.trim().toLowerCase();
+      if (s && s.includes("@") && !list.includes(s)) list.push(s);
+    }
+  };
+  const env = process.env.ADMIN_EMAILS || process.env.ADMIN_EMAIL || "";
+  push(env);
+  try {
+    const { data } = await supabaseQuery("platform_settings?select=admin_email&limit=1");
+    push(data?.[0]?.admin_email);
+  } catch {
+  }
+  return list;
+}
+async function getOwnerEmail() {
+  try {
+    const { data } = await supabaseQuery("platform_settings?select=admin_email&limit=1");
+    const db = String(data?.[0]?.admin_email || "").trim().toLowerCase();
+    if (db && db.includes("@")) return db.split(",")[0].trim();
+  } catch {
+  }
+  const env = process.env.ADMIN_EMAILS || process.env.ADMIN_EMAIL || "";
+  const first = env.split(",")[0]?.trim().toLowerCase() || "";
+  return first.includes("@") ? first : "";
+}
+async function resolveProfileFromSession(accessToken) {
+  if (!accessToken) return null;
+  try {
+    const user = await getSupabaseUser(accessToken);
+    if (!user) return null;
+    const userId = String(user.id ?? "");
+    if (!userId) return null;
+    const { data } = await supabaseQuery(
+      `profiles?select=*&id=eq.${userId}&limit=1`
+    );
+    return data?.[0] || null;
+  } catch (err) {
+    logger.error({ err }, "resolveProfileFromSession failed");
+    return null;
+  }
+}
+async function getActiveStudent(req, res) {
+  const authUserId = req?.auth?.userId;
+  if (authUserId) {
+    try {
+      const { data } = await supabaseQuery(
+        `profiles?id=eq.${encodeURIComponent(authUserId)}&select=*&limit=1`
+      );
+      if (data?.[0]) return data[0];
+    } catch {
+    }
+  }
+  const sessionProfile = await resolveProfileFromSession(
+    req?.cookies?.supabase_access_token
+  );
+  if (sessionProfile) return sessionProfile;
+  if (!res) return null;
+  const refreshed = await trySilentRefresh(req, res);
+  if (!refreshed) return null;
+  if (req) req.cookies = { ...req.cookies || {}, supabase_access_token: refreshed };
+  return await resolveProfileFromSession(refreshed) || null;
+}
+function detectStudentCurriculum(profile) {
+  const b = String(profile?.branch || "");
+  const g = String(profile?.grade || "").trim();
+  if (b.includes("\u062A\u0623\u0633\u064A\u0633") || g === "\u0627\u0644\u062A\u0623\u0633\u064A\u0633") return "\u0627\u0644\u062A\u0623\u0633\u064A\u0633";
+  if (b.includes("\u062E\u0644\u064A\u062C\u064A")) return "\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u062E\u0644\u064A\u062C\u064A";
+  return "\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u0641\u0644\u0633\u0637\u064A\u0646\u064A";
+}
+function toStudentShape(profile, progress, foundationEnabled, foundationIntake) {
+  return {
+    id: profile.id,
+    name: profile.full_name,
+    email: profile.email || "",
+    school: profile.school || "",
+    branch: profile.branch || "",
+    curriculum: detectStudentCurriculum(profile),
+    grade: profile.grade || "",
+    section: profile.section || "",
+    gender: profile.gender || "",
+    phone: profile.phone || "",
+    progress,
+    status: profile.status || "\u0646\u0634\u0637",
+    avatarUrl: profile.avatar_url || "",
+    ...foundationEnabled !== void 0 ? { foundationEnabled } : {},
+    ...foundationIntake !== void 0 ? { foundationIntake } : {}
+  };
+}
+function toLocalDateKey(d) {
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+async function getWeeklyActivity() {
+  const days = [];
+  const keys = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = /* @__PURE__ */ new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - i);
+    days.push(d);
+    keys.push(toLocalDateKey(d));
+  }
+  const from = keys[0];
+  const [lessons, hw, notebooks, attempts] = await Promise.all([
+    supabaseQuery(`lesson_progress?select=completed_at&completed_at=gte.${from}&limit=5000`),
+    supabaseQuery(`assignment_submissions?select=submitted_at&submitted_at=gte.${from}&limit=5000`),
+    supabaseQuery(`notebook_submissions?select=submitted_at&submitted_at=gte.${from}&limit=5000`),
+    supabaseQuery(`assessment_attempts?select=completed_at&completed_at=gte.${from}&limit=5000`)
+  ]);
+  const counts = {};
+  const bump = (raw) => {
+    if (!raw) return;
+    const key = toLocalDateKey(new Date(String(raw)));
+    if (key && keys.includes(key)) counts[key] = (counts[key] || 0) + 1;
+  };
+  for (const r of lessons.data || []) bump(r.completed_at);
+  for (const r of hw.data || []) bump(r.submitted_at);
+  for (const r of notebooks.data || []) bump(r.submitted_at);
+  for (const r of attempts.data || []) bump(r.completed_at);
+  return days.map((d, i) => ({ label: ARABIC_DAY_LABELS[d.getDay()], value: counts[keys[i]] || 0 }));
+}
+async function getCompletedLessons(userId, grade) {
+  const [{ data: lessonsData }, { data: progressData }] = await Promise.all([
+    supabaseQuery("lessons?published=eq.true&select=id,grade&limit=2000"),
+    supabaseQuery(`lesson_progress?user_id=eq.${userId}&select=lesson_id&limit=2000`)
+  ]);
+  const rows = lessonsData || [];
+  const total = grade ? rows.filter((l) => !l.grade || l.grade === grade).length : rows.length;
+  const completed = progressData?.length || 0;
+  return { completed, total };
+}
+async function getStudentProgressAvg() {
+  const { data } = await supabaseQuery("course_progress?select=user_id,progress&limit=1000");
+  const sums = {};
+  for (const cp of data || []) {
+    (sums[cp.user_id] ||= []).push(cp.progress || 0);
+  }
+  const map = {};
+  for (const [uid, vals] of Object.entries(sums)) {
+    map[uid] = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+  }
+  return map;
+}
+async function getCourseProgressMap(userId) {
+  const { data } = await supabaseQuery(`course_progress?user_id=eq.${userId}&select=course_id,progress&limit=1000`);
+  const map = {};
+  for (const cp of data || []) map[cp.course_id] = cp.progress || 0;
+  return map;
+}
+async function getAssessmentQuestions(assessmentId) {
+  const { data } = await supabaseQuery(
+    `assessment_questions?assessment_id=eq.${assessmentId}&order=position.asc&limit=100`
+  );
+  return (data || []).map((q) => ({
+    id: q.id,
+    question: q.question,
+    options: q.options || [],
+    correctAnswer: q.correct_answer,
+    explanation: q.explanation || ""
+  }));
+}
+async function resolveStudentId(requestedUserId, req) {
+  const authUserId = req?.auth?.userId;
+  if (authUserId) return authUserId;
+  const active = await getActiveStudent(req);
+  if (active?.id) return active.id;
+  return requestedUserId || null;
+}
+function normalizeArabic(value) {
+  return value.replace(/[\u0622\u0623\u0625]/g, "\u0627").replace(/[\u0649]/g, "\u064A").replace(/\s+/g, " ").trim();
+}
+async function fetchBooksSafe() {
+  try {
+    const { data } = await supabaseQuery("books?order=sort_order.asc");
+    return data || [];
+  } catch (err) {
+    logger.warn({ err }, "books table not available yet, using empty list");
+    return [];
+  }
+}
+var import_express5, router5, SUPABASE_URL3, DEFAULT_SCHOOL, ARABIC_DAY_LABELS, platform_default;
+var init_platform = __esm({
+  "src/routes/platform.ts"() {
+    "use strict";
+    import_express5 = __toESM(require_express2(), 1);
+    init_src();
+    init_supabase();
+    init_supabase_auth();
+    init_auth();
+    init_logger();
+    init_study();
+    init_foundation();
+    router5 = (0, import_express5.Router)();
+    SUPABASE_URL3 = process.env.SUPABASE_URL || "https://zjxotgcsbsfwrfqtximw.supabase.co";
+    DEFAULT_SCHOOL = "\u0645\u062F\u0631\u0633\u0629 \u0648\u0627\u064A\u0644\u062F";
+    ARABIC_DAY_LABELS = ["\u0627\u0644\u0623\u062D\u062F", "\u0627\u0644\u0627\u062B\u0646\u064A\u0646", "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621", "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621", "\u0627\u0644\u062E\u0645\u064A\u0633", "\u0627\u0644\u062C\u0645\u0639\u0629", "\u0627\u0644\u0633\u0628\u062A"];
+    router5.get("/platform/overview", async (_req, res) => {
+      try {
+        const [{ data: settingsList }, books] = await Promise.all([
+          supabaseQuery("platform_settings?select=*&limit=1"),
+          fetchBooksSafe()
+        ]);
+        const settings = settingsList?.[0] || {};
+        const semester = settings.semester || "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644";
+        const booksMapped = books.map((b) => ({
+          id: b.id,
+          grade: b.grade,
+          term: b.term,
+          title: b.title,
+          coverUrl: b.cover_url,
+          pdfUrl: b.pdf_url
+        }));
+        const [{ count: studentsCount }, { count: unitsCount }, { count: assignmentsCount }, { count: assessmentsCount }, { count: certificatesCount }] = await Promise.all([
+          supabaseQuery("profiles?role=eq.student", { headers: { Prefer: "count=exact" } }),
+          supabaseQuery("courses?published=eq.true", { headers: { Prefer: "count=exact" } }),
+          supabaseQuery("assignments?published=eq.true", { headers: { Prefer: "count=exact" } }),
+          supabaseQuery("assessments?published=eq.true", { headers: { Prefer: "count=exact" } }),
+          supabaseQuery("certificates", { headers: { Prefer: "count=exact" } })
+        ]);
+        const overview = {
+          platformName: settings.platform_name || "\u0623\u0631\u0636 \u0627\u0644\u0644\u063A\u0629",
+          teacherName: settings.teacher_name || "\u0627\u0644\u0645\u0639\u0644\u0645 \u0623\u062D\u0645\u062F \u064A\u062D\u064A\u0649 \u0627\u0644\u0623\u0633\u0637\u0644",
+          tagline: settings.tagline || "",
+          description: settings.description || "",
+          semester,
+          books: booksMapped,
+          stats: {
+            students: studentsCount ?? 0,
+            units: unitsCount ?? 0,
+            assignments: assignmentsCount ?? 0,
+            assessments: assessmentsCount ?? 0,
+            certificates: certificatesCount ?? 0
+          },
+          settings: {
+            platformName: settings.platform_name || "\u0623\u0631\u0636 \u0627\u0644\u0644\u063A\u0629",
+            teacherName: settings.teacher_name || "\u0627\u0644\u0645\u0639\u0644\u0645 \u0623\u062D\u0645\u062F \u064A\u062D\u064A\u0649 \u0627\u0644\u0623\u0633\u0637\u0644",
+            teacherBio: settings.teacher_bio || "",
+            teacherImageUrl: settings.teacher_image_url || "/teacher-ahmed.jpg",
+            signatureUrl: settings.signature_url || "",
+            accentColor: settings.accent_color || "#d7b65e"
+          }
+        };
+        res.json(GetPlatformOverviewResponse.parse(overview));
+      } catch (err) {
+        logger.error({ err }, "Error in GET /platform/overview");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u0646\u0635\u0629" });
+      }
+    });
+    router5.get("/platform/identity", async (_req, res) => {
+      try {
+        const { data } = await supabaseQuery("platform_settings?select=*&limit=1");
+        const s = data?.[0] || {};
+        res.json({
+          platformName: s.platform_name || "\u0623\u0631\u0636 \u0627\u0644\u0644\u063A\u0629",
+          teacherName: s.teacher_name || "\u0627\u0644\u0645\u0639\u0644\u0645 \u0623\u062D\u0645\u062F \u064A\u062D\u064A\u0649 \u0627\u0644\u0623\u0633\u0637\u0644",
+          teacherBio: s.teacher_bio || "",
+          teacherImageUrl: s.teacher_image_url || "/teacher-ahmed.jpg",
+          accentColor: s.accent_color || "#d7b65e",
+          semester: s.semester || "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644"
+        });
+      } catch (err) {
+        logger.error({ err }, "Error in GET /platform/identity");
+        res.json({
+          platformName: "\u0623\u0631\u0636 \u0627\u0644\u0644\u063A\u0629",
+          teacherName: "\u0627\u0644\u0645\u0639\u0644\u0645 \u0623\u062D\u0645\u062F \u064A\u062D\u064A\u0649 \u0627\u0644\u0623\u0633\u0637\u0644",
+          teacherBio: "",
+          teacherImageUrl: "/teacher-ahmed.jpg",
+          accentColor: "#d7b65e",
+          semester: "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644"
+        });
+      }
+    });
+    router5.get("/student/dashboard", requireAuth, async (req, res) => {
+      try {
+        const activeStudent = await getActiveStudent(req, res);
+        if (!activeStudent) {
+          res.status(404).json({ error: "\u0644\u0627 \u064A\u0648\u062C\u062F \u0637\u0644\u0627\u0628 \u0645\u0633\u062C\u0644\u0648\u0646 \u0628\u0639\u062F" });
+          return;
+        }
+        const [{ data: coursesData }, { data: announcementsData }, booksData, { data: settingsData }, { completed, total }, courseProgressMap, { data: foundationMemRows }, { data: portalProfRows }] = await Promise.all([
+          supabaseQuery("courses?published=eq.true&order=sort_order.asc"),
+          supabaseQuery("announcements?published=eq.true&order=published_at.desc&limit=5"),
+          fetchBooksSafe(),
+          supabaseQuery("platform_settings?select=*&limit=1"),
+          getCompletedLessons(activeStudent.id, activeStudent.grade),
+          getCourseProgressMap(activeStudent.id),
+          supabaseQuery(`foundation_members?user_id=eq.${encodeURIComponent(activeStudent.id)}&select=id&limit=1`),
+          supabaseQuery(`student_portal_profiles?student_id=eq.${encodeURIComponent(activeStudent.id)}&select=settings&limit=1`).catch(() => ({ data: [] }))
+        ]);
+        const foundationIntake = portalProfRows?.[0]?.settings?.foundationIntake || null;
+        const isFoundationTrack2 = detectStudentCurriculum(activeStudent) === "\u0627\u0644\u062A\u0623\u0633\u064A\u0633";
+        const foundationStatus = foundationIntake?.status ? String(foundationIntake.status) : isFoundationTrack2 ? "approved" : "";
+        const accountLocked = isFoundationTrack2 && (foundationStatus === "pending" || foundationStatus === "rejected");
+        let foundationEnabled = !accountLocked && (isFoundationTrack2 && foundationStatus === "approved" || (foundationMemRows || []).length > 0);
+        if (!accountLocked && isFoundationTrack2 && foundationStatus === "approved" && (foundationMemRows || []).length === 0) {
+          await enrollUserInVisibleFoundation(activeStudent.id);
+          foundationEnabled = true;
+        }
+        const semester = settingsData?.[0]?.semester || "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644";
+        const termBook = accountLocked ? null : (booksData || []).find((b) => normalizeArabic(b.term) === normalizeArabic(semester) && b.grade === activeStudent.grade);
+        const studentBook = termBook ? {
+          id: termBook.id,
+          grade: termBook.grade,
+          term: termBook.term,
+          title: termBook.title,
+          coverUrl: termBook.cover_url,
+          pdfUrl: termBook.pdf_url
+        } : null;
+        const progressPercent = accountLocked ? 0 : total > 0 ? Math.min(Math.round(completed / total * 100), 100) : 0;
+        const nextUp = accountLocked ? [] : (coursesData || []).filter((c) => {
+          if (activeStudent.grade && c.grade && c.grade !== activeStudent.grade) return false;
+          if (activeStudent.school && c.school && c.school !== activeStudent.school) return false;
+          return true;
+        }).map((c) => ({
+          id: c.id,
+          title: c.title,
+          description: c.description || "",
+          lessons: c.lessons_count || 0,
+          duration: c.duration || "",
+          progress: courseProgressMap[c.id] || 0,
+          color: c.color || "#a85d3d",
+          icon: c.icon || "book-open"
+        }));
+        const { getStudentProfile: getStudentProfile2, getSplitMap: getSplitMap2, itemVisible: itemVisible2 } = await Promise.resolve().then(() => (init_curriculum(), curriculum_exports));
+        const [studentProfile, splitMap] = await Promise.all([
+          getStudentProfile2(activeStudent.id),
+          getSplitMap2()
+        ]);
+        const announcements = (announcementsData || []).filter((a) => studentProfile && itemVisible2(
+          a.grade,
+          a.section,
+          studentProfile.grade,
+          studentProfile.gender,
+          splitMap,
+          a.school,
+          studentProfile.school
+        )).map((a) => ({
+          id: a.id,
+          title: a.title,
+          body: a.body,
+          date: new Date(a.published_at || a.created_at).toLocaleDateString("ar-EG", { month: "short", day: "numeric" }),
+          type: a.announcement_type || "\u0625\u0631\u0634\u0627\u062F",
+          audience: a.audience || "\u0627\u0644\u062C\u0645\u064A\u0639"
+        }));
+        const studentDashboard = {
+          student: {
+            ...toStudentShape(activeStudent, progressPercent, foundationEnabled, foundationIntake),
+            foundationStatus,
+            foundationRejectionReason: foundationIntake?.rejectionReason || "",
+            accountLocked,
+            book: studentBook
+          },
+          progress: progressPercent,
+          completedLessons: accountLocked ? 0 : completed,
+          nextUp,
+          announcements: accountLocked ? [] : announcements
+        };
+        res.json(GetStudentDashboardResponse.parse(studentDashboard));
+      } catch (err) {
+        logger.error({ err }, "Error in GET /student/dashboard");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0644\u0648\u062D\u0629 \u0627\u0644\u0637\u0627\u0644\u0628" });
+      }
+    });
+    router5.get("/teacher/dashboard", requireAdmin, async (_req, res) => {
+      try {
+        const [{ count: studentsCount }, { count: activeStudents }, { count: unitsCount }, { count: assignmentsCount }, { count: assessmentsCount }, { count: certificatesCount }, { data: recentStudentsData }, { data: assignmentsData }, { data: attemptsData }, { data: schoolsData }, weeklyActivity] = await Promise.all([
+          supabaseQuery("profiles?role=eq.student", { headers: { Prefer: "count=exact" } }),
+          supabaseQuery("profiles?role=eq.student&status=eq.\u0646\u0634\u0637", { headers: { Prefer: "count=exact" } }),
+          supabaseQuery("courses?published=eq.true", { headers: { Prefer: "count=exact" } }),
+          supabaseQuery("assignments?published=eq.true", { headers: { Prefer: "count=exact" } }),
+          supabaseQuery("assessments?published=eq.true", { headers: { Prefer: "count=exact" } }),
+          supabaseQuery("certificates", { headers: { Prefer: "count=exact" } }),
+          supabaseQuery("profiles?role=eq.student&order=created_at.desc&limit=6"),
+          supabaseQuery("assignments?published=eq.true&order=due_date.asc&limit=50"),
+          supabaseQuery("assessment_attempts?select=score&limit=1000"),
+          supabaseQuery("profiles?role=eq.student&select=school&limit=1000"),
+          getWeeklyActivity()
+        ]);
+        const studentProgressAvg = await getStudentProgressAvg();
+        const scores = (attemptsData || []).map((r) => r.score).filter((s) => typeof s === "number");
+        const averageScore = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
+        const schoolCount = new Set((schoolsData || []).map((s) => s.school).filter(Boolean)).size;
+        const stats = {
+          students: studentsCount ?? 0,
+          activeStudents,
+          schools: schoolCount,
+          units: unitsCount ?? 0,
+          assignments: assignmentsCount ?? 0,
+          assessments: assessmentsCount ?? 0,
+          averageScore,
+          certificates: certificatesCount ?? 0
+        };
+        const recentStudents = (recentStudentsData || []).map((s) => toStudentShape(s, studentProgressAvg[s.id] || 0));
+        const submissionsData = await supabaseQuery(
+          "assignment_submissions?select=assignment_id,score,status&limit=1000"
+        );
+        const submissionStatusMap = {};
+        for (const sub of submissionsData.data || []) {
+          if (sub.score != null) {
+            submissionStatusMap[sub.assignment_id] = "\u062A\u0645 \u0627\u0644\u062A\u0633\u0644\u064A\u0645";
+          } else if (!submissionStatusMap[sub.assignment_id]) {
+            submissionStatusMap[sub.assignment_id] = "\u0642\u064A\u062F \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629";
+          }
+        }
+        const pendingAssignments = (assignmentsData || []).filter((a) => submissionStatusMap[a.id] === "\u0642\u064A\u062F \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629" || !submissionStatusMap[a.id]).map((a) => ({
+          id: a.id,
+          title: a.title,
+          description: a.description || "",
+          unit: a.unit || "",
+          dueDate: a.due_date || "",
+          status: submissionStatusMap[a.id] === "\u0642\u064A\u062F \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629" ? "\u0628\u062D\u0627\u062C\u0629 \u0644\u0644\u0645\u0631\u0627\u062C\u0639\u0629" : "\u0644\u0645 \u064A\u0628\u062F\u0623",
+          points: a.points || 0
+        }));
+        const teacherDashboard = {
+          stats,
+          weeklyActivity,
+          recentStudents,
+          pendingAssignments
+        };
+        res.json(GetTeacherDashboardResponse.parse(teacherDashboard));
+      } catch (err) {
+        logger.error({ err }, "Error in GET /teacher/dashboard");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0639\u0644\u0645" });
+      }
+    });
+    router5.get("/courses", async (req, res) => {
+      try {
+        const [activeStudent, { data }] = await Promise.all([
+          getActiveStudent(req, res),
+          supabaseQuery("courses?published=eq.true&order=sort_order.asc")
+        ]);
+        const courseProgressMap = activeStudent ? await getCourseProgressMap(activeStudent.id) : {};
+        const parsed = (data || []).map((c) => ({
+          id: c.id,
+          title: c.title,
+          description: c.description || "",
+          lessons: c.lessons_count || 0,
+          duration: c.duration || "",
+          progress: courseProgressMap[c.id] || 0,
+          color: c.color || "#a85d3d",
+          icon: c.icon || "book-open"
+        }));
+        res.json(ListCoursesResponse.parse(parsed));
+      } catch (err) {
+        logger.error({ err }, "Error in GET /courses");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0627\u0644\u0648\u062D\u062F\u0627\u062A \u0627\u0644\u062A\u0639\u0644\u064A\u0645\u064A\u0629" });
+      }
+    });
+    router5.get("/courses/:id/lessons", async (req, res) => {
+      try {
+        const courseId = req.params.id;
+        const { data } = await supabaseQuery(`lessons?course_id=eq.${courseId}&order=position.asc`);
+        res.json(data || []);
+      } catch (err) {
+        logger.error({ err }, "Error in GET /courses/:id/lessons");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u062F\u0631\u0648\u0633 \u0627\u0644\u0648\u062D\u062F\u0629" });
+      }
+    });
+    router5.post("/lessons/:id/complete", requireAuth, async (req, res) => {
+      try {
+        const lessonId = req.params.id;
+        const userId = await resolveStudentId(req.body?.userId, req);
+        if (!userId) {
+          res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0646\u0634\u0637" });
+          return;
+        }
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        try {
+          await supabaseQuery("lesson_progress?on_conflict=user_id,lesson_id", {
+            method: "POST",
+            body: [{ user_id: userId, lesson_id: lessonId, progress_percent: 100, completed: true, completed_at: nowIso, updated_at: nowIso }],
+            headers: { Prefer: "resolution=merge-duplicates" }
+          });
+        } catch {
+          await supabaseQuery("lesson_progress", {
+            method: "POST",
+            body: [{ user_id: userId, lesson_id: lessonId, completed_at: nowIso }],
+            headers: { Prefer: "resolution=merge-duplicates" }
+          });
+        }
+        res.json({ success: true, message: "\u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u062F\u0631\u0633 \u0628\u0646\u062C\u0627\u062D!" });
+      } catch (err) {
+        logger.error({ err }, "Error in POST /lessons/:id/complete");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u0633\u062C\u064A\u0644 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u062F\u0631\u0633" });
+      }
+    });
+    router5.get("/assignments", async (req, res) => {
+      try {
+        const [activeStudent, { data }] = await Promise.all([
+          getActiveStudent(req, res),
+          supabaseQuery("assignments?published=eq.true&order=due_date.asc")
+        ]);
+        let submissions = [];
+        if (activeStudent) {
+          const subRes = await supabaseQuery(
+            `assignment_submissions?user_id=eq.${activeStudent.id}&select=assignment_id,score&limit=1000`
+          );
+          submissions = subRes.data || [];
+        }
+        const statusMap = {};
+        const scoreMap = {};
+        for (const sub of submissions) {
+          statusMap[sub.assignment_id] = sub.score != null ? "\u062A\u0645 \u0627\u0644\u062A\u0642\u064A\u064A\u0645" : "\u0642\u064A\u062F \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629";
+          scoreMap[sub.assignment_id] = sub.score ?? null;
+        }
+        let parsed = (data || []).map((a) => {
+          let images = [];
+          try {
+            images = Array.isArray(a.images) ? a.images : JSON.parse(a.images || "[]");
+          } catch {
+            images = [];
+          }
+          return {
+            id: a.id,
+            title: a.title,
+            description: a.description || "",
+            unit: a.unit || "",
+            courseId: a.course_id || null,
+            lessonId: a.lesson_id || null,
+            images: images.filter((u) => String(u || "").trim()),
+            dueDate: a.due_date || "",
+            status: statusMap[a.id] || "\u0644\u0645 \u064A\u0628\u062F\u0623",
+            score: scoreMap[a.id] ?? null,
+            points: a.points || 0,
+            grade: a.grade || "\u0627\u0644\u062C\u0645\u064A\u0639",
+            section: a.section || "\u0627\u0644\u062C\u0645\u064A\u0639",
+            school: a.school || ""
+          };
+        });
+        {
+          const { getStudentProfile: getStudentProfile2, getSplitMap: getSplitMap2, itemVisible: itemVisible2 } = await Promise.resolve().then(() => (init_curriculum(), curriculum_exports));
+          const [profile, splitMap] = await Promise.all([
+            activeStudent ? getStudentProfile2(activeStudent.id) : Promise.resolve(null),
+            getSplitMap2()
+          ]);
+          if (!profile) {
+            res.json(ListAssignmentsResponse.parse([]));
+            return;
+          }
+          if (!isStaffRole(activeStudent.role)) {
+            parsed = parsed.filter((a) => itemVisible2(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school));
+          }
+        }
+        res.json(ListAssignmentsResponse.parse(parsed));
+      } catch (err) {
+        logger.error({ err }, "Error in GET /assignments");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A" });
+      }
+    });
+    router5.post("/assignments/:id/submit", requireAuth, async (req, res) => {
+      try {
+        const assignmentId = Array.isArray(req.params.id) ? req.params.id[0] : String(req.params.id);
+        const { answer, userId, photos } = req.body;
+        const studentId = await resolveStudentId(userId, req);
+        if (!studentId) {
+          res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0646\u0634\u0637" });
+          return;
+        }
+        try {
+          const { data: hwRows } = await supabaseQuery(
+            `assignments?id=eq.${encodeURIComponent(assignmentId)}&select=id,title,due_date&limit=1`
+          );
+          const { deadlineState: deadlineState2 } = await Promise.resolve().then(() => (init_curriculum(), curriculum_exports));
+          const dl = deadlineState2(hwRows?.[0]?.due_date);
+          if (dl.passed) {
+            res.status(403).json({
+              error: "\u0627\u0646\u062A\u0647\u062A \u0645\u0647\u0644\u0629 \u0627\u0644\u062A\u0633\u0644\u064A\u0645 \u26D4 \u2014 \u0644\u0645 \u064A\u0639\u062F \u0627\u0644\u062A\u0633\u0644\u064A\u0645 \u0645\u062A\u0627\u062D\u0627\u064B \u0644\u0647\u0630\u0627 \u0627\u0644\u0648\u0627\u062C\u0628. \u0631\u0627\u062C\u0639 \u0623\u0633\u062A\u0627\u0630\u0643 \u0625\u0646 \u0643\u0627\u0646 \u062B\u0645 \u062E\u0637\u0623.",
+              code: "DEADLINE_PASSED",
+              dueDate: hwRows?.[0]?.due_date || ""
+            });
+            return;
+          }
+        } catch {
+        }
+        const cleanPhotos = Array.isArray(photos) ? photos.filter((u) => String(u || "").trim()) : [];
+        if (!String(answer || "").trim() && !cleanPhotos.length) {
+          res.status(400).json({ error: "\u0627\u0643\u062A\u0628 \u062D\u0644\u0651\u0643 \u0623\u0648 \u0623\u0631\u0641\u0642 \u0635\u0648\u0631\u0629 \u0648\u0627\u062D\u062F\u0629 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644" });
+          return;
+        }
+        const { data: prev } = await supabaseQuery(
+          `assignment_submissions?assignment_id=eq.${assignmentId}&user_id=eq.${studentId}&select=id,score,status&limit=1`
+        );
+        if (prev?.[0] && prev[0].score == null && String(prev[0].status || "") !== "\u062A\u0645 \u0627\u0644\u062A\u0642\u064A\u064A\u0645") {
+          res.status(400).json({ error: "\u062A\u0633\u0644\u064A\u0645\u0643 \u0642\u064A\u062F \u0645\u0631\u0627\u062C\u0639\u0629 \u0627\u0644\u0623\u0633\u062A\u0627\u0630 \u{1F512} \u2014 \u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u062A\u0639\u062F\u064A\u0644 \u0623\u0648 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0631\u0641\u0639 \u062D\u062A\u0649 \u064A\u0642\u064A\u0651\u0645\u0647." });
+          return;
+        }
+        const fullRow = {
+          assignment_id: assignmentId,
+          user_id: studentId,
+          status: "\u062A\u0645 \u0627\u0644\u062A\u0633\u0644\u064A\u0645 \u0628\u0646\u062C\u0627\u062D",
+          answer: String(answer || "").trim() || "\u062A\u0633\u0644\u064A\u0645 \u0628\u0635\u0648\u0631 \u0645\u0631\u0641\u0642\u0629",
+          photos: cleanPhotos,
+          submitted_at: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        const writeRow = async (row) => {
+          if (prev?.[0]) {
+            return supabaseQuery(`assignment_submissions?id=eq.${prev[0].id}`, {
+              method: "PATCH",
+              body: { ...row, score: null, feedback: "" }
+            });
+          }
+          return supabaseQuery("assignment_submissions", { method: "POST", body: [row] });
+        };
+        let r = await writeRow(fullRow);
+        if (r.error && /column|schema cache|Could not find/i.test(String(r.error))) {
+          const { photos: _p, ...withoutPhotos } = fullRow;
+          if (cleanPhotos.length) withoutPhotos.attachment_url = JSON.stringify(cleanPhotos);
+          r = await writeRow(withoutPhotos);
+        }
+        if (r.error) throw new Error(String(r.error));
+        res.json({ success: true, message: "\u062A\u0645 \u0625\u0631\u0633\u0627\u0644 \u0625\u062C\u0627\u0628\u062A\u0643 \u0625\u0644\u0649 \u0627\u0644\u0623\u0633\u062A\u0627\u0630 \u0623\u062D\u0645\u062F \u064A\u062D\u064A\u0649 \u0627\u0644\u0623\u0633\u0637\u0644 \u0628\u0646\u062C\u0627\u062D!" });
+      } catch (err) {
+        logger.error({ err }, "Error in POST /assignments/:id/submit");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0648\u0627\u062C\u0628" });
+      }
+    });
+    router5.get("/assignments/:id/mine", requireAuth, async (req, res) => {
+      try {
+        const assignmentId = req.params.id;
+        const { userId } = req.query;
+        const studentId = await resolveStudentId(userId, req);
+        if (!studentId) {
+          res.json(null);
+          return;
+        }
+        const { data } = await supabaseQuery(
+          `assignment_submissions?assignment_id=eq.${assignmentId}&user_id=eq.${studentId}&order=submitted_at.desc&limit=1`
+        );
+        const s = data?.[0];
+        if (!s) {
+          res.json(null);
+          return;
+        }
+        let photos = [];
+        try {
+          if (Array.isArray(s.photos)) photos = s.photos;
+          else if (typeof s.photos === "string" && s.photos.trim()) photos = JSON.parse(s.photos);
+          else if (s.attachment_url && String(s.attachment_url).trim().startsWith("[")) photos = JSON.parse(s.attachment_url);
+          else if (s.attachment_url && String(s.attachment_url).trim()) photos = [String(s.attachment_url)];
+        } catch {
+          photos = [];
+        }
+        res.json({
+          answer: s.answer || "",
+          photos: photos.filter((u) => String(u || "").trim()),
+          score: s.score ?? null,
+          feedback: s.feedback || "",
+          status: s.status || "\u062A\u0645 \u0627\u0644\u062A\u0633\u0644\u064A\u0645",
+          submittedAt: s.submitted_at || null
+        });
+      } catch (err) {
+        logger.error({ err }, "Error in GET /assignments/:id/mine");
+        res.json(null);
+      }
+    });
+    router5.get("/assessments", async (req, res) => {
+      try {
+        const [activeStudent, { data }] = await Promise.all([
+          getActiveStudent(req, res),
+          supabaseQuery("assessments?published=eq.true&order=available_date.asc")
+        ]);
+        let attempts = [];
+        if (activeStudent) {
+          const attemptsRes = await supabaseQuery(
+            `assessment_attempts?user_id=eq.${activeStudent.id}&select=assessment_id,score,status&order=completed_at.desc&limit=1000`
+          );
+          attempts = attemptsRes.data || [];
+        }
+        const bestAttempt = {};
+        for (const att of attempts) {
+          if (!bestAttempt[att.assessment_id]) bestAttempt[att.assessment_id] = att;
+        }
+        const { getStudentProfile: getStudentProfile2, getSplitMap: getSplitMap2, itemVisible: itemVisible2, unpackAssessmentRow: unpackAssessmentRow2 } = await Promise.resolve().then(() => (init_curriculum(), curriculum_exports));
+        const parsed = (data || []).map((ass) => {
+          const attempt = bestAttempt[ass.id];
+          const rich = unpackAssessmentRow2(ass);
+          return {
+            id: ass.id,
+            title: ass.title,
+            description: rich.description,
+            questions: ass.questions_count || 0,
+            duration: ass.duration || "",
+            score: attempt?.score || 0,
+            status: attempt ? attempt.status || "\u0645\u0643\u062A\u0645\u0644" : "\u0645\u062A\u0627\u062D \u0627\u0644\u0622\u0646",
+            date: ass.available_date || "",
+            grade: ass.grade || "",
+            section: ass.section || "",
+            school: ass.school || "",
+            htmlContent: rich.htmlContent,
+            htmlFileUrl: rich.htmlFileUrl,
+            documentUrl: rich.documentUrl,
+            documentName: rich.documentName,
+            examKind: rich.examKind,
+            allowRetake: rich.allowRetake
+          };
+        });
+        let visible = parsed;
+        {
+          const [profile, splitMap] = await Promise.all([
+            activeStudent ? getStudentProfile2(activeStudent.id) : Promise.resolve(null),
+            getSplitMap2()
+          ]);
+          if (!profile) {
+            res.json([]);
+            return;
+          }
+          if (!isStaffRole(activeStudent.role)) {
+            visible = parsed.filter(
+              (a) => itemVisible2(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school)
+            );
+          }
+        }
+        res.json(visible);
+      } catch (err) {
+        logger.error({ err }, "Error in GET /assessments");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0627\u0644\u062A\u0642\u064A\u064A\u0645\u0627\u062A" });
+      }
+    });
+    router5.get("/assessments/:id/questions", async (req, res) => {
+      try {
+        const assessmentId = req.params.id;
+        const questions = await getAssessmentQuestions(assessmentId);
+        res.json(questions);
+      } catch (err) {
+        logger.error({ err }, "Error in GET /assessments/:id/questions");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0623\u0633\u0626\u0644\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631" });
+      }
+    });
+    router5.post("/assessments/:id/attempt", requireAuth, async (req, res) => {
+      try {
+        const assessmentId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+        const { answers, userId } = req.body;
+        const studentId = await resolveStudentId(userId, req);
+        if (!studentId) {
+          res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0646\u0634\u0637" });
+          return;
+        }
+        try {
+          const { data: exRows } = await supabaseQuery(
+            `assessments?id=eq.${encodeURIComponent(assessmentId)}&select=id,title,due_date,closed_at,description,available_date&limit=1`
+          );
+          const { deadlineState: deadlineState2, examWindow: examWindow2, unpackAssessmentRow: unpackAssessmentRow2 } = await Promise.resolve().then(() => (init_curriculum(), curriculum_exports));
+          const examRow = exRows?.[0];
+          const richExam = unpackAssessmentRow2(examRow || {});
+          const win = examWindow2(examRow?.available_date, richExam.visibleDays);
+          if (win.expired) {
+            res.status(403).json({
+              error: "\u0627\u0646\u062A\u0647\u062A \u0645\u062F\u0629 \u0638\u0647\u0648\u0631 \u0647\u0630\u0627 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u26D4 \u2014 \u0644\u0645 \u064A\u0639\u062F \u0627\u0644\u062A\u0633\u0644\u064A\u0645 \u0645\u062A\u0627\u062D\u0627\u064B. \u0631\u0627\u062C\u0639 \u0623\u0633\u062A\u0627\u0630\u0643 \u0625\u0646 \u0643\u0627\u0646 \u062B\u0645 \u062E\u0637\u0623.",
+              code: "EXAM_EXPIRED",
+              expiresAt: win.expiresAt
+            });
+            return;
+          }
+          const dl = deadlineState2(exRows?.[0]?.due_date ?? exRows?.[0]?.closed_at);
+          if (dl.passed) {
+            res.status(403).json({
+              error: "\u0627\u0646\u062A\u0647\u062A \u0645\u0647\u0644\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u26D4 \u2014 \u0644\u0645 \u064A\u0639\u062F \u0627\u0644\u062A\u0633\u0644\u064A\u0645 \u0645\u062A\u0627\u062D\u0627\u064B. \u0631\u0627\u062C\u0639 \u0623\u0633\u062A\u0627\u0630\u0643 \u0625\u0646 \u0643\u0627\u0646 \u062B\u0645 \u062E\u0637\u0623.",
+              code: "DEADLINE_PASSED",
+              dueDate: exRows?.[0]?.due_date ?? exRows?.[0]?.closed_at ?? ""
+            });
+            return;
+          }
+        } catch {
+        }
+        try {
+          const { data: assMetaRows } = await supabaseQuery(`assessments?id=eq.${encodeURIComponent(assessmentId)}&limit=1`);
+          const assRow = assMetaRows?.[0];
+          const rawDesc = String(assRow?.description || "");
+          const metaMatch = rawDesc.match(/\n?<!--ARD_EXAM_META:([\s\S]*?)-->\s*$/);
+          let metaAllowRetake = false;
+          if (metaMatch?.[1]) {
+            try {
+              metaAllowRetake = Boolean(JSON.parse(metaMatch[1])?.allowRetake);
+            } catch {
+            }
+          }
+          const allowRetake = assRow?.allow_retake !== void 0 ? Boolean(assRow.allow_retake) : metaAllowRetake;
+          if (!allowRetake) {
+            const { data: prevAtt } = await supabaseQuery(
+              `assessment_attempts?assessment_id=eq.${encodeURIComponent(assessmentId)}&user_id=eq.${encodeURIComponent(studentId)}&limit=1`
+            );
+            if (prevAtt?.length) {
+              res.status(403).json({
+                error: "\u062A\u0645 \u0623\u062F\u0627\u0621 \u0647\u0630\u0627 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0645\u0633\u0628\u0642\u0627\u064B \u2014 \u0645\u0645\u0646\u0648\u0639 \u0641\u062A\u062D \u0623\u0648 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0645\u0631\u062A\u064A\u0646 \u0625\u0644\u0627 \u0628\u0625\u0630\u0646 \u0627\u0644\u0623\u0633\u062A\u0627\u0630.",
+                code: "ALREADY_ATTEMPTED"
+              });
+              return;
+            }
+          }
+        } catch {
+        }
+        const questions = await getAssessmentQuestions(assessmentId);
+        if (!questions.length) {
+          res.status(404).json({ error: "\u0644\u0627 \u062A\u0648\u062C\u062F \u0623\u0633\u0626\u0644\u0629 \u0644\u0647\u0630\u0627 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0628\u0639\u062F" });
+          return;
+        }
+        let correct = 0;
+        const review = questions.map((q, idx) => {
+          const studentAnswer = answers?.[q.id] ?? answers?.[idx];
+          const isCorrect = studentAnswer === q.correctAnswer;
+          if (isCorrect) correct++;
+          return {
+            questionId: q.id,
+            question: q.question,
+            selectedOption: studentAnswer,
+            correctOption: q.correctAnswer,
+            isCorrect,
+            explanation: q.explanation
+          };
+        });
+        const scorePercentage = Math.round(correct / questions.length * 100);
+        await supabaseQuery("assessment_attempts", {
+          method: "POST",
+          body: [
+            {
+              assessment_id: assessmentId,
+              user_id: studentId,
+              status: "\u0645\u0643\u062A\u0645\u0644",
+              score: scorePercentage,
+              answers: review,
+              completed_at: (/* @__PURE__ */ new Date()).toISOString()
+            }
+          ]
+        });
+        res.json({
+          success: true,
+          score: scorePercentage,
+          totalQuestions: questions.length,
+          correctAnswers: correct,
+          review,
+          message: scorePercentage >= 70 ? "\u0645\u0628\u0627\u0631\u0643! \u0644\u0642\u062F \u0627\u062C\u062A\u0632\u062A \u0627\u0644\u062A\u0642\u064A\u064A\u0645 \u0628\u0646\u062C\u0627\u062D \u0648\u062A\u0641\u0648\u0642." : "\u0623\u062F\u0627\u0621 \u062C\u064A\u062F\u060C \u0631\u0627\u062C\u0639 \u0627\u0644\u0634\u0631\u0648\u062D\u0627\u062A \u0648\u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0644\u062A\u062D\u0642\u064A\u0642 \u062F\u0631\u062C\u0627\u062A \u0623\u0639\u0644\u0649."
+        });
+      } catch (err) {
+        logger.error({ err }, "Error in POST /assessments/:id/attempt");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u0635\u062D\u064A\u062D \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631" });
+      }
+    });
+    router5.get("/announcements", async (_req, res) => {
+      try {
+        const { data } = await supabaseQuery("announcements?published=eq.true&order=published_at.desc");
+        const parsed = (data || []).map((a) => ({
+          id: a.id,
+          title: a.title,
+          body: a.body,
+          date: new Date(a.published_at || a.created_at).toLocaleDateString("ar-EG", { month: "short", day: "numeric" }),
+          type: a.announcement_type || "\u0625\u0631\u0634\u0627\u062F",
+          audience: a.audience || "\u0627\u0644\u062C\u0645\u064A\u0639"
+        }));
+        res.json(ListAnnouncementsResponse.parse(parsed));
+      } catch (err) {
+        logger.error({ err }, "Error in GET /announcements");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0627\u0644\u0625\u0639\u0644\u0627\u0646\u0627\u062A" });
+      }
+    });
+    router5.get("/teacher/settings", requireAdmin, async (_req, res) => {
+      try {
+        const { data } = await supabaseQuery("platform_settings?select=*&limit=1");
+        const s = data?.[0] || {};
+        const settings = {
+          platformName: s.platform_name || "\u0623\u0631\u0636 \u0627\u0644\u0644\u063A\u0629",
+          teacherName: s.teacher_name || "\u0627\u0644\u0645\u0639\u0644\u0645 \u0623\u062D\u0645\u062F \u064A\u062D\u064A\u0649 \u0627\u0644\u0623\u0633\u0637\u0644",
+          teacherBio: s.teacher_bio || "",
+          teacherImageUrl: s.teacher_image_url || "/teacher-ahmed.jpg",
+          signatureUrl: s.signature_url || "",
+          accentColor: s.accent_color || "#d7b65e",
+          semester: s.semester || "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644",
+          genderSplit: s.gender_split === true
+        };
+        res.json(GetTeacherSettingsResponse.parse(settings));
+      } catch (err) {
+        logger.error({ err }, "Error in GET /teacher/settings");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0645\u0646\u0635\u0629" });
+      }
+    });
+    router5.patch("/teacher/settings", requireAdmin, async (req, res) => {
+      const parsed = UpdateTeacherSettingsBody.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: parsed.error.message });
+        return;
+      }
+      try {
+        const updatePayload = { updated_at: (/* @__PURE__ */ new Date()).toISOString() };
+        if (parsed.data.platformName !== void 0) updatePayload.platform_name = parsed.data.platformName;
+        if (parsed.data.teacherName !== void 0) updatePayload.teacher_name = parsed.data.teacherName;
+        if (parsed.data.teacherBio !== void 0) updatePayload.teacher_bio = parsed.data.teacherBio;
+        if (parsed.data.teacherImageUrl !== void 0) updatePayload.teacher_image_url = parsed.data.teacherImageUrl;
+        if (parsed.data.signatureUrl !== void 0) updatePayload.signature_url = parsed.data.signatureUrl;
+        if (parsed.data.accentColor !== void 0) updatePayload.accent_color = parsed.data.accentColor;
+        if (parsed.data.semester !== void 0) updatePayload.semester = parsed.data.semester;
+        if (parsed.data.genderSplit !== void 0) updatePayload.gender_split = !!parsed.data.genderSplit;
+        try {
+          await supabaseQuery("platform_settings?id=eq.true", {
+            method: "PATCH",
+            body: updatePayload
+          });
+        } catch (patchErr) {
+          if (updatePayload.semester !== void 0 || updatePayload.gender_split !== void 0) {
+            logger.warn({ err: patchErr }, "new settings column missing, retrying without it");
+            const { semester, gender_split, ...rest } = updatePayload;
+            await supabaseQuery("platform_settings?id=eq.true", { method: "PATCH", body: rest });
+          } else {
+            throw patchErr;
+          }
+        }
+        const { data: updated } = await supabaseQuery("platform_settings?select=*&limit=1");
+        const s = updated?.[0] || {};
+        const response = {
+          platformName: s.platform_name || parsed.data.platformName || "\u0623\u0631\u0636 \u0627\u0644\u0644\u063A\u0629",
+          teacherName: s.teacher_name || parsed.data.teacherName || "\u0627\u0644\u0645\u0639\u0644\u0645 \u0623\u062D\u0645\u062F \u064A\u062D\u064A\u0649 \u0627\u0644\u0623\u0633\u0637\u0644",
+          teacherBio: s.teacher_bio || parsed.data.teacherBio || "",
+          teacherImageUrl: s.teacher_image_url || parsed.data.teacherImageUrl || "/teacher-ahmed.jpg",
+          signatureUrl: s.signature_url || parsed.data.signatureUrl || "",
+          accentColor: s.accent_color || parsed.data.accentColor || "#d7b65e",
+          semester: s.semester || parsed.data.semester || "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644",
+          genderSplit: s.gender_split === true || parsed.data.genderSplit === true
+        };
+        res.json(UpdateTeacherSettingsResponse.parse(response));
+      } catch (err) {
+        logger.error({ err }, "Error in PATCH /teacher/settings");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0645\u0646\u0635\u0629" });
+      }
+    });
+    router5.get("/teacher/books", requireAdmin, async (_req, res) => {
+      try {
+        const { data, error } = await supabaseQuery("books?order=sort_order.asc&limit=50");
+        if (error) throw new Error(String(error));
+        res.json(
+          (data || []).map((b) => ({
+            id: b.id,
+            grade: b.grade || "",
+            term: b.term || "",
+            title: b.title || "",
+            coverUrl: b.cover_url || "",
+            pdfUrl: b.pdf_url || "",
+            sortOrder: b.sort_order ?? 1
+          }))
+        );
+      } catch (err) {
+        logger.error({ err }, "Error in GET /teacher/books");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0627\u0644\u0643\u062A\u0628" });
+      }
+    });
+    router5.post("/teacher/books", requireAdmin, async (req, res) => {
+      try {
+        const b = req.body || {};
+        if (!b.title?.trim()) {
+          res.status(400).json({ error: "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u0643\u062A\u0627\u0628 \u0645\u0637\u0644\u0648\u0628" });
+          return;
+        }
+        const id = String(b.id || `book-${Date.now()}`).slice(0, 60);
+        const full = {
+          id,
+          grade: b.grade || "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0645\u0646",
+          term: b.term || "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644",
+          title: String(b.title).slice(0, 200),
+          cover_url: b.coverUrl || b.cover_url || "",
+          pdf_url: b.pdfUrl || b.pdf_url || "",
+          sort_order: Number(b.sortOrder ?? b.sort_order) || 1
+        };
+        const { error } = await supabaseQuery("books", { method: "POST", body: [full] });
+        if (error) throw new Error(String(error));
+        res.json({ success: true, message: "\u062A\u0645\u062A \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0643\u062A\u0627\u0628!", id });
+      } catch (err) {
+        logger.error({ err }, "Error in POST /teacher/books");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0643\u062A\u0627\u0628" });
+      }
+    });
+    router5.patch("/teacher/books/:id", requireAdmin, async (req, res) => {
+      try {
+        const b = req.body || {};
+        const full = {};
+        if (b.title !== void 0) full.title = String(b.title).slice(0, 200);
+        if (b.grade !== void 0) full.grade = b.grade;
+        if (b.term !== void 0) full.term = b.term;
+        if (b.coverUrl !== void 0 || b.cover_url !== void 0) full.cover_url = b.coverUrl ?? b.cover_url ?? "";
+        if (b.pdfUrl !== void 0 || b.pdf_url !== void 0) full.pdf_url = b.pdfUrl ?? b.pdf_url ?? "";
+        if (b.sortOrder !== void 0 || b.sort_order !== void 0) full.sort_order = Number(b.sortOrder ?? b.sort_order) || 1;
+        const { error } = await supabaseQuery(`books?id=eq.${encodeURIComponent(String(req.params.id))}`, {
+          method: "PATCH",
+          body: full
+        });
+        if (error) throw new Error(String(error));
+        res.json({ success: true, message: "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0643\u062A\u0627\u0628!" });
+      } catch (err) {
+        logger.error({ err }, "Error in PATCH /teacher/books");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u0643\u062A\u0627\u0628" });
+      }
+    });
+    router5.delete("/teacher/books/:id", requireAdmin, async (req, res) => {
+      try {
+        const { error } = await supabaseQuery(`books?id=eq.${encodeURIComponent(String(req.params.id))}`, { method: "DELETE" });
+        if (error) throw new Error(String(error));
+        res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0627\u0644\u0643\u062A\u0627\u0628!" });
+      } catch (err) {
+        logger.error({ err }, "Error in DELETE /teacher/books");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0630\u0641 \u0627\u0644\u0643\u062A\u0627\u0628" });
+      }
+    });
+    router5.get("/teacher/students", requireAdmin, async (_req, res) => {
+      try {
+        const [{ data }, progressAvg, portalRes] = await Promise.all([
+          supabaseQuery("profiles?order=created_at.desc"),
+          getStudentProgressAvg(),
+          supabaseQuery("student_portal_profiles?select=student_id,settings&limit=5000").catch(() => ({ data: [] }))
+        ]);
+        const intakeByUser = {};
+        for (const r of portalRes?.data || []) {
+          const fi = r?.settings?.foundationIntake;
+          if (fi && r?.student_id) intakeByUser[r.student_id] = fi;
+        }
+        const parsed = (data || []).filter((s) => s.role === "student").map((s) => toStudentShape(s, progressAvg[s.id] || 0, void 0, intakeByUser[s.id] || null));
+        res.json(ListStudentsResponse.parse(parsed));
+      } catch (err) {
+        logger.error({ err }, "Error in GET /teacher/students");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0637\u0644\u0627\u0628" });
+      }
+    });
+    router5.get("/teacher/students/report", requireAdmin, async (req, res) => {
+      try {
+        const q = req.query || {};
+        const grade = (q.grade || "").trim();
+        const school = (q.school || "").trim();
+        const gender = (q.gender || "").trim();
+        const [profilesRes, lessonsRes, cpRes, subRes, attemptRes] = await Promise.all([
+          supabaseQuery("profiles?role=eq.student&order=full_name.asc&limit=2000"),
+          // آخر إكمال درس لكل طالب (لحساب الدروس المكتملة وتاريخ آخر نشاط)
+          supabaseQuery("lesson_progress?select=user_id,completed_at,lesson_id&limit=20000"),
+          supabaseQuery("course_progress?select=user_id,progress&limit=20000"),
+          supabaseQuery("assignment_submissions?select=user_id,score,status&limit=20000"),
+          supabaseQuery(
+            // ملاحظة: لا عمود total في assessment_attempts — طُلب مرة خطأً فكسر
+            // الاستعلام كله (42703) وجعل متوسط الاختبارات فارغاً دائماً.
+            "assessment_attempts?select=user_id,score,completed_at&limit=20000"
+          )
+        ]);
+        const lessonCount = /* @__PURE__ */ new Map();
+        const lastLessonAt = /* @__PURE__ */ new Map();
+        for (const r of lessonsRes.data || []) {
+          if (!r.user_id) continue;
+          if (r.lesson_id) {
+            if (!lessonCount.has(r.user_id)) lessonCount.set(r.user_id, /* @__PURE__ */ new Set());
+            lessonCount.get(r.user_id).add(String(r.lesson_id));
+          }
+          const at = r.completed_at ? String(r.completed_at) : "";
+          if (at && (!lastLessonAt.get(r.user_id) || at > lastLessonAt.get(r.user_id))) {
+            lastLessonAt.set(r.user_id, at);
+          }
+        }
+        const courseAvg = /* @__PURE__ */ new Map();
+        for (const r of cpRes.data || []) {
+          if (!r.user_id) continue;
+          courseAvg.set(r.user_id, Number(r.progress) || 0);
+        }
+        const hw = /* @__PURE__ */ new Map();
+        for (const r of subRes.data || []) {
+          if (!r.user_id) continue;
+          const cur = hw.get(r.user_id) || { count: 0, graded: 0, sum: 0, n: 0 };
+          cur.count++;
+          if (typeof r.score === "number") {
+            cur.graded++;
+            cur.sum += r.score;
+            cur.n++;
+          }
+          hw.set(r.user_id, cur);
+        }
+        const exams = /* @__PURE__ */ new Map();
+        for (const r of attemptRes.data || []) {
+          if (!r.user_id) continue;
+          const cur = exams.get(r.user_id) || { count: 0, sum: 0, n: 0 };
+          cur.count++;
+          if (typeof r.score === "number") {
+            cur.sum += r.score;
+            cur.n++;
+          }
+          exams.set(r.user_id, cur);
+        }
+        let rows = (profilesRes.data || []).map((p) => {
+          const h = hw.get(p.id);
+          const e = exams.get(p.id);
+          const completedLessons = lessonCount.get(p.id)?.size || 0;
+          return {
+            id: p.id,
+            name: p.full_name || "",
+            email: p.email || "",
+            phone: p.phone || "",
+            school: p.school || "",
+            branch: p.branch || "",
+            curriculum: detectStudentCurriculum(p),
+            grade: p.grade || "",
+            section: p.section || "",
+            gender: p.gender || "",
+            status: p.status || "\u0646\u0634\u0637",
+            studentNumber: p.student_number || "",
+            createdAt: p.created_at || "",
+            progress: Math.round(courseAvg.get(p.id) || 0),
+            completedLessons,
+            hwSubmitted: h?.count || 0,
+            hwGraded: h?.graded || 0,
+            hwAvg: h && h.n ? Math.round(h.sum / h.n * 10) / 10 : null,
+            examsTaken: e?.count || 0,
+            examAvg: e && e.n ? Math.round(e.sum / e.n * 10) / 10 : null,
+            lastActive: lastLessonAt.get(p.id) || ""
+          };
+        });
+        if (grade) rows = rows.filter((r) => r.grade === grade);
+        if (school) rows = rows.filter((r) => r.school === school);
+        if (gender) rows = rows.filter((r) => r.gender === gender);
+        const [{ data: managedGrades }, { data: managedSchools }] = await Promise.all([
+          supabaseQuery("grade_levels?order=sort_order.asc&limit=500"),
+          supabaseQuery("schools?order=sort_order.asc&limit=500")
+        ]);
+        const allRows = (profilesRes.data || []).map((p) => ({
+          school: p.school || "",
+          grade: p.grade || ""
+        }));
+        const schools = [
+          ...new Set([
+            ...(managedSchools || []).filter((s) => s.is_active !== false).map((s) => s.name),
+            ...allRows.map((r) => r.school)
+          ].filter(Boolean))
+        ].sort((a, b) => a.localeCompare(b, "ar"));
+        const grades = [
+          ...new Set([
+            ...(managedGrades || []).filter((g) => g.is_active !== false).map((g) => g.name),
+            ...allRows.map((r) => r.grade)
+          ].filter(Boolean))
+        ];
+        res.json({
+          success: true,
+          generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          students: rows,
+          schools,
+          grades
+        });
+      } catch (err) {
+        logger.error({ err }, "Error in GET /teacher/students/report");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062C\u0647\u064A\u0632 \u0643\u0634\u0641 \u0627\u0644\u0637\u0644\u0627\u0628" });
+      }
+    });
+    router5.post("/teacher/schools/merge", requireAdmin, async (req, res) => {
+      try {
+        const { from, to } = req.body || {};
+        if (!from || !to) {
+          res.status(400).json({ error: "\u062D\u062F\u0651\u062F \u0627\u0644\u0645\u062F\u0631\u0633\u0629 \u0627\u0644\u0645\u0635\u062F\u0631 \u0648\u0627\u0644\u0648\u062C\u0647\u0629" });
+          return;
+        }
+        if (from === to) {
+          res.status(400).json({ error: "\u0627\u0644\u0645\u0635\u062F\u0631 \u0648\u0627\u0644\u0648\u062C\u0647\u0629 \u0645\u062A\u0637\u0627\u0628\u0642\u0627\u0646" });
+          return;
+        }
+        const { error } = await supabaseQuery(
+          `profiles?school=eq.${encodeURIComponent(from)}`,
+          { method: "PATCH", body: { school: to, updated_at: (/* @__PURE__ */ new Date()).toISOString() } }
+        );
+        if (error) throw new Error(String(error));
+        res.json({ success: true, message: `\u062A\u0645 \u062A\u0648\u062D\u064A\u062F \xAB${from}\xBB \u0625\u0644\u0649 \xAB${to}\xBB` });
+      } catch (err) {
+        logger.error({ err }, "Error in POST /teacher/schools/merge");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u0648\u062D\u064A\u062F \u0627\u0644\u0645\u062F\u0631\u0633\u0629" });
+      }
+    });
+    router5.post("/teacher/students", requireAdmin, async (req, res) => {
+      try {
+        const { name, email, school, grade, section, gender, phone } = req.body;
+        if (!name) {
+          res.status(400).json({ error: "\u0627\u0633\u0645 \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
+          return;
+        }
+        const cleanEmail = String(email || "").trim().toLowerCase();
+        const realEmail = isRealEmail(cleanEmail);
+        if (realEmail) {
+          const { data: existingProf } = await supabaseQuery(
+            `profiles?select=id&email=eq.${encodeURIComponent(cleanEmail)}&limit=1`
+          );
+          if (existingProf?.[0]) {
+            res.status(409).json({ error: "\u064A\u0648\u062C\u062F \u0637\u0627\u0644\u0628 \u0645\u0633\u062C\u0651\u0644 \u0628\u0647\u0630\u0627 \u0627\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0645\u0633\u0628\u0642\u0627\u064B" });
+            return;
+          }
+        }
+        const baseStudent = {
+          full_name: String(name).trim(),
+          email: realEmail ? cleanEmail : `${Date.now()}@student.local`,
+          school: school || DEFAULT_SCHOOL,
+          grade: grade || "\u0627\u0644\u0635\u0641 \u0627\u0644\u0639\u0627\u0634\u0631",
+          section: section || "\u0623",
+          gender: gender || "\u0637\u0627\u0644\u0628",
+          phone: phone || "",
+          role: "student",
+          status: "\u0646\u0634\u0637"
+        };
+        if (realEmail) {
+          let authId = (await findAuthUserByEmail(cleanEmail))?.id;
+          if (!authId) {
+            const created = await createAuthUser({
+              email: cleanEmail,
+              metadata: {
+                full_name: baseStudent.full_name,
+                school: baseStudent.school,
+                grade: baseStudent.grade,
+                section: baseStudent.section,
+                gender: baseStudent.gender,
+                phone: baseStudent.phone
+              },
+              pendingActivation: true
+            });
+            if (!created.ok) {
+              authId = (await findAuthUserByEmail(cleanEmail))?.id;
+              if (!authId) {
+                res.status(400).json({ error: created.error || "\u062A\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628 \u0627\u0644\u0637\u0627\u0644\u0628." });
+                return;
+              }
+            } else {
+              authId = created.user?.id;
+            }
+          }
+          if (authId) baseStudent.id = authId;
+        }
+        const { error } = await supabaseQuery("profiles", {
+          method: "POST",
+          body: [baseStudent],
+          headers: { Prefer: "resolution=merge-duplicates" }
+        });
+        if (error) throw new Error(String(error));
+        res.json({ success: true, message: "\u062A\u0645\u062A \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0637\u0627\u0644\u0628 \u0628\u0646\u062C\u0627\u062D!" });
+      } catch (err) {
+        logger.error({ err }, "Error in POST /teacher/students");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0637\u0627\u0644\u0628" });
+      }
+    });
+    router5.patch("/teacher/students/:id", requireAdmin, async (req, res) => {
+      try {
+        const b = req.body || {};
+        if (b.name !== void 0 && !String(b.name).trim()) {
+          res.status(400).json({ error: "\u0627\u0633\u0645 \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
+          return;
+        }
+        const id = String(req.params.id);
+        const { data: exists } = await supabaseQuery(`profiles?id=eq.${encodeURIComponent(id)}&select=id&limit=1`);
+        if (!exists?.[0]) {
+          res.status(404).json({ error: "\u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0627\u0644\u0642\u0627\u0639\u062F\u0629 \u2014 \u062D\u062F\u0651\u062B \u0627\u0644\u0635\u0641\u062D\u0629 \u0648\u062D\u0627\u0648\u0644 \u0645\u062C\u062F\u062F\u0627\u064B" });
+          return;
+        }
+        const full = { updated_at: (/* @__PURE__ */ new Date()).toISOString() };
+        if (b.name !== void 0) full.full_name = String(b.name).trim();
+        if (b.email !== void 0) full.email = String(b.email || "").trim();
+        if (b.school !== void 0) full.school = String(b.school || "").trim();
+        if (b.branch !== void 0) full.branch = String(b.branch || "").trim();
+        if (b.grade !== void 0) full.grade = b.grade;
+        if (b.section !== void 0) full.section = String(b.section || "").trim();
+        if (b.gender !== void 0) full.gender = b.gender;
+        if (b.phone !== void 0) full.phone = String(b.phone || "").trim();
+        if (b.status !== void 0) full.status = b.status;
+        if (b.avatarUrl !== void 0 || b.avatar_url !== void 0) full.avatar_url = b.avatarUrl ?? b.avatar_url ?? "";
+        const { error } = await supabaseQuery(`profiles?id=eq.${encodeURIComponent(String(req.params.id))}`, {
+          method: "PATCH",
+          body: full
+        });
+        if (error) throw new Error(String(error));
+        res.json({ success: true, message: "\u062A\u0645 \u062D\u0641\u0638 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0627\u0644\u0628 \u0628\u0646\u062C\u0627\u062D!" });
+      } catch (err) {
+        logger.error({ err }, "Error in PATCH /teacher/students/:id");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0627\u0644\u0628" });
+      }
+    });
+    router5.delete("/teacher/students/:id", requireAdmin, async (req, res) => {
+      try {
+        const id = String(req.params.id);
+        const { data: exists } = await supabaseQuery(`profiles?id=eq.${encodeURIComponent(id)}&select=id&limit=1`);
+        if (!exists?.[0]) {
+          res.status(404).json({ error: "\u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0627\u0644\u0642\u0627\u0639\u062F\u0629 \u2014 \u062D\u062F\u0651\u062B \u0627\u0644\u0635\u0641\u062D\u0629 \u0648\u062D\u0627\u0648\u0644 \u0645\u062C\u062F\u062F\u0627\u064B" });
+          return;
+        }
+        const { error } = await supabaseQuery(`profiles?id=eq.${encodeURIComponent(id)}`, { method: "DELETE" });
+        if (error) throw new Error(String(error));
+        try {
+          const base = SUPABASE_URL3.replace(/\/+$/, "");
+          const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "";
+          if (key) {
+            await fetch(`${base}/auth/v1/admin/users/${encodeURIComponent(id)}`, {
+              method: "DELETE",
+              headers: { apikey: key, Authorization: `Bearer ${key}` }
+            });
+          }
+        } catch {
+        }
+        res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0627\u0644\u0637\u0627\u0644\u0628 \u0648\u0628\u064A\u0627\u0646\u0627\u062A\u0647!" });
+      } catch (err) {
+        logger.error({ err }, "Error in DELETE /teacher/students/:id");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0630\u0641 \u0627\u0644\u0637\u0627\u0644\u0628" });
+      }
+    });
+    router5.patch("/teacher/students/:id/password", requireAdmin, async (req, res) => {
+      try {
+        const id = String(req.params.id);
+        const password = String(req.body?.password || "");
+        if (password.length < 6) {
+          res.status(400).json({ error: "\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 6 \u0623\u062D\u0631\u0641 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644" });
+          return;
+        }
+        const { data: exists } = await supabaseQuery(`profiles?id=eq.${encodeURIComponent(id)}&select=id&limit=1`);
+        if (!exists?.[0]) {
+          res.status(404).json({ error: "\u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0627\u0644\u0642\u0627\u0639\u062F\u0629" });
+          return;
+        }
+        const base = SUPABASE_URL3.replace(/\/+$/, "");
+        const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "";
+        if (!key) {
+          res.status(500).json({ error: "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062E\u062F\u0645\u0629 \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0641\u064A \u0627\u0644\u0633\u064A\u0631\u0641\u0631 (SUPABASE_SECRET_KEY) \u2014 \u0623\u0636\u0641\u0647 \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u062A\u0634\u063A\u064A\u0644" });
+          return;
+        }
+        const response = await fetch(`${base}/auth/v1/admin/users/${encodeURIComponent(id)}`, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: key,
+            Authorization: `Bearer ${key}`
+          },
+          body: JSON.stringify({ password })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(String(data?.msg ?? data?.message ?? `Auth error ${response.status}`));
+        }
+        res.json({ success: true, message: "\u062A\u0645 \u062A\u063A\u064A\u064A\u0631 \u0643\u0644\u0645\u0629 \u0633\u0631 \u0627\u0644\u0637\u0627\u0644\u0628 \u0628\u0646\u062C\u0627\u062D!" });
+      } catch (err) {
+        logger.error({ err }, "Error in PATCH /teacher/students/:id/password");
+        res.status(500).json({ error: err?.message || "\u062A\u0639\u0630\u0631 \u062A\u063A\u064A\u064A\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631" });
+      }
+    });
+    router5.get("/teacher/account", requireAdmin, async (req, res) => {
+      try {
+        const auth = req.auth;
+        let adminEmail = "";
+        try {
+          const { data } = await supabaseQuery("platform_settings?select=admin_email&limit=1");
+          adminEmail = String(data?.[0]?.admin_email || "").trim();
+        } catch {
+        }
+        let googleLinked = null;
+        try {
+          const key = serviceKey();
+          if (key) {
+            const r = await fetch(`${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/admin/users/${encodeURIComponent(auth.userId)}`, {
+              headers: { apikey: key, Authorization: `Bearer ${key}` }
+            });
+            if (r.ok) {
+              const u = await r.json().catch(() => ({}));
+              const ids = Array.isArray(u?.identities) ? u.identities : [];
+              googleLinked = ids.some((i) => String(i?.provider || "").toLowerCase() === "google");
+            }
+          }
+        } catch {
+        }
+        res.json({ email: auth.email || "", adminEmail, googleLinked });
+      } catch (err) {
+        logger.error({ err }, "Error in GET /teacher/account");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062D\u0633\u0627\u0628" });
+      }
+    });
+    router5.patch("/teacher/account/password", requireAdmin, async (req, res) => {
+      try {
+        const auth = req.auth;
+        const currentPassword = String(req.body?.currentPassword || "");
+        const newPassword = String(req.body?.newPassword || "");
+        if (newPassword.length < 6) {
+          res.status(400).json({ error: "\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 \u0627\u0644\u062C\u062F\u064A\u062F\u0629 6 \u0623\u062D\u0631\u0641 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644" });
+          return;
+        }
+        if (!auth.email) {
+          res.status(400).json({ error: "\u0644\u0627 \u064A\u0648\u062C\u062F \u0628\u0631\u064A\u062F \u0645\u0631\u062A\u0628\u0637 \u0628\u062D\u0633\u0627\u0628\u0643" });
+          return;
+        }
+        const anon = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SECRET_KEY || "";
+        const verify = await fetch(`${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/token?grant_type=password`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", apikey: anon, Authorization: `Bearer ${anon}` },
+          body: JSON.stringify({ email: auth.email, password: currentPassword })
+        });
+        if (!verify.ok) {
+          res.status(401).json({ error: "\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 \u0627\u0644\u062D\u0627\u0644\u064A\u0629 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629" });
+          return;
+        }
+        const key = serviceKey();
+        if (!key) {
+          res.status(500).json({ error: "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062E\u062F\u0645\u0629 \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0641\u064A \u0627\u0644\u0633\u064A\u0631\u0641\u0631 (SUPABASE_SECRET_KEY)" });
+          return;
+        }
+        const upd = await fetch(`${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/admin/users/${encodeURIComponent(auth.userId)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", apikey: key, Authorization: `Bearer ${key}` },
+          body: JSON.stringify({ password: newPassword })
+        });
+        if (!upd.ok) throw new Error(`Auth error ${upd.status}`);
+        res.json({ success: true, message: "\u062A\u0645 \u062A\u063A\u064A\u064A\u0631 \u0643\u0644\u0645\u0629 \u0633\u0631\u0643 \u0628\u0646\u062C\u0627\u062D!" });
+      } catch (err) {
+        logger.error({ err }, "Error in PATCH /teacher/account/password");
+        res.status(500).json({ error: err?.message || "\u062A\u0639\u0630\u0631 \u062A\u063A\u064A\u064A\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631" });
+      }
+    });
+    router5.patch("/teacher/account/profile", requireAdmin, async (req, res) => {
+      try {
+        const auth = req.auth;
+        const body = req.body ?? {};
+        const payload = { updated_at: (/* @__PURE__ */ new Date()).toISOString() };
+        const fullName = String(body.fullName ?? "").trim();
+        const avatarUrl = String(body.avatarUrl ?? "").trim();
+        if (fullName) payload.full_name = fullName;
+        if (avatarUrl) payload.avatar_url = avatarUrl;
+        if (!fullName && !avatarUrl) {
+          res.status(400).json({ error: "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0627 \u064A\u064F\u062D\u0641\u0638." });
+          return;
+        }
+        const { error } = await supabaseQuery(`profiles?id=eq.${encodeURIComponent(auth.userId)}`, {
+          method: "PATCH",
+          body: payload
+        });
+        if (error) {
+          logger.error({ error }, "Failed to update admin profile identity");
+          res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u0647\u0648\u064A\u0629" });
+          return;
+        }
+        if (fullName) {
+          try {
+            const key = serviceKey();
+            if (key) {
+              await fetch(`${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/admin/users/${encodeURIComponent(auth.userId)}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json", apikey: key, Authorization: `Bearer ${key}` },
+                body: JSON.stringify({ user_metadata: { full_name: fullName } })
+              });
+            }
+          } catch {
+          }
+        }
+        res.json({ success: true, message: "\u062A\u0645 \u062D\u0641\u0638 \u0647\u0648\u064A\u062A\u0643 \u2713" });
+      } catch (err) {
+        logger.error({ err }, "Error in PATCH /teacher/account/profile");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u0647\u0648\u064A\u0629" });
+      }
+    });
+    router5.patch("/teacher/account/email", requireAdmin, async (req, res) => {
+      try {
+        const adminEmail = String(req.body?.adminEmail || "").trim().toLowerCase();
+        if (!adminEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
+          res.status(400).json({ error: "\u0627\u0643\u062A\u0628 \u0628\u0631\u064A\u062F Gmail \u0635\u062D\u064A\u062D\u0627\u064B" });
+          return;
+        }
+        let cleanedProfiles = 0;
+        let cleanedAuth = 0;
+        try {
+          const { data: dupes } = await supabaseQuery(
+            `profiles?email=eq.${encodeURIComponent(adminEmail)}&select=id,role&limit=50`
+          );
+          for (const d of dupes || []) {
+            if (String(d.role || "").toLowerCase() === "student") {
+              const r = await supabaseQuery(`profiles?id=eq.${encodeURIComponent(d.id)}`, { method: "DELETE" });
+              if (!r.error) cleanedProfiles++;
+            }
+          }
+          const key = serviceKey();
+          if (key) {
+            try {
+              const lr = await fetch(
+                `${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/admin/users?per_page=200`,
+                { headers: { apikey: key, Authorization: `Bearer ${key}` } }
+              );
+              if (lr.ok) {
+                const lu = await lr.json().catch(() => ({}));
+                const users = Array.isArray(lu?.users) ? lu.users : [];
+                for (const u of users) {
+                  if (String(u?.email || "").toLowerCase() === adminEmail) {
+                    const dr = await fetch(
+                      `${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/admin/users/${encodeURIComponent(String(u.id))}`,
+                      { method: "DELETE", headers: { apikey: key, Authorization: `Bearer ${key}` } }
+                    );
+                    if (dr.ok) cleanedAuth++;
+                  }
+                }
+              }
+            } catch {
+            }
+          }
+        } catch (err) {
+          logger.warn({ err }, "Admin email cleanup partial failure");
+        }
+        const { error } = await supabaseQuery("platform_settings?id=eq.true", {
+          method: "PATCH",
+          body: { admin_email: adminEmail, updated_at: (/* @__PURE__ */ new Date()).toISOString() }
+        });
+        if (error) {
+          const msg = String(error);
+          if (/column|schema cache|Could not find/i.test(msg)) {
+            res.status(500).json({
+              error: `\u0646\u064F\u0638\u0641\u062A \u0627\u0644\u062D\u0633\u0627\u0628\u0627\u062A \u0627\u0644\u0645\u0643\u0631\u0631\u0629 (${cleanedProfiles}) \u0644\u0643\u0646 \u062D\u0641\u0638 \u0627\u0644\u0628\u0631\u064A\u062F \u064A\u062D\u062A\u0627\u062C \u062A\u0646\u0641\u064A\u0630 \u0645\u0644\u0641 sql_admin_account.sql \u0623\u0648\u0644\u0627\u064B`
+            });
+            return;
+          }
+          throw new Error(msg);
+        }
+        res.json({
+          success: true,
+          message: `\u062A\u0645 \u0627\u0639\u062A\u0645\u0627\u062F ${adminEmail} \u0628\u0631\u064A\u062F\u0627\u064B \u0644\u0644\u0625\u062F\u0627\u0631\u0629 \u2713 \u0648\u062D\u064F\u0630\u0641 ${cleanedProfiles} \u062D\u0633\u0627\u0628 \u0637\u0627\u0644\u0628 \u0648${cleanedAuth} \u062D\u0633\u0627\u0628 \u062F\u062E\u0648\u0644 \u0628\u0646\u0641\u0633 \u0627\u0644\u0628\u0631\u064A\u062F \u2014 \u0633\u062C\u0651\u0644 \u0628\u0647 \u0639\u0628\u0631 Google \u0644\u062A\u062F\u062E\u0644 \u0643\u0645\u0639\u0644\u0645 \u0645\u0628\u0627\u0634\u0631\u0629.`,
+          cleanedProfiles,
+          cleanedAuth
+        });
+      } catch (err) {
+        logger.error({ err }, "Error in PATCH /teacher/account/email");
+        res.status(500).json({ error: err?.message || "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0628\u0631\u064A\u062F \u0627\u0644\u0625\u062F\u0627\u0631\u0629" });
+      }
+    });
+    router5.post("/teacher/courses", requireAdmin, async (req, res) => {
+      try {
+        const { title, description, lessons, duration, color } = req.body;
+        await supabaseQuery("courses", {
+          method: "POST",
+          body: [
+            {
+              title: title || "\u0648\u062D\u062F\u0629 \u062A\u0639\u0644\u064A\u0645\u064A\u0629 \u062C\u062F\u064A\u062F\u0629",
+              description: description || "",
+              lessons_count: parseInt(lessons, 10) || 4,
+              duration: duration || "3 \u0633\u0627\u0639\u0627\u062A",
+              color: color || "#a85d3d",
+              published: true
+            }
+          ]
+        });
+        res.json({ success: true, message: "\u062A\u0645\u062A \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0648\u062D\u062F\u0629 \u0627\u0644\u062A\u0639\u0644\u064A\u0645\u064A\u0629 \u0628\u0646\u062C\u0627\u062D!" });
+      } catch (err) {
+        logger.error({ err }, "Error in POST /teacher/courses");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u0648\u062D\u062F\u0629" });
+      }
+    });
+    router5.post("/teacher/assignments", requireAdmin, async (req, res) => {
+      try {
+        const { title, description, unit, dueDate, points, grade, section } = req.body;
+        const courseId = firstUuid(req.body?.courseId, req.body?.course_id);
+        const lessonId = firstUuid(req.body?.lessonId, req.body?.lesson_id);
+        const images = Array.isArray(req.body?.images) ? req.body.images.filter((u) => String(u || "").trim()) : [];
+        const full = {
+          title: title || "\u0648\u0627\u062C\u0628 \u062C\u062F\u064A\u062F",
+          description: description || "",
+          unit: unit || "\u0627\u0644\u0648\u062D\u062F\u0629 \u0627\u0644\u0623\u0648\u0644\u0649",
+          course_id: courseId,
+          lesson_id: lessonId,
+          images,
+          due_date: dateOrNull(dueDate, new Date(Date.now() + 864e5 * 7).toISOString().split("T")[0]),
+          points: parseInt(points, 10) || 20,
+          published: true,
+          grade: grade || "\u0627\u0644\u062C\u0645\u064A\u0639",
+          section: section || "\u0627\u0644\u062C\u0645\u064A\u0639",
+          school: String(req.body?.school ?? "").trim()
+        };
+        let r = await supabaseQuery("assignments", { method: "POST", body: [full] });
+        if (r.error && /column|schema cache|Could not find/i.test(String(r.error))) {
+          const { lesson_id: _l, course_id: _c, images: _i, ...withoutNew } = full;
+          r = await supabaseQuery("assignments", { method: "POST", body: [withoutNew] });
+        }
+        if (r.error && /column|schema cache|Could not find/i.test(String(r.error))) {
+          const { grade: _g, section: _s, course_id: _cc, lesson_id: _ll, images: _ii, ...base } = full;
+          r = await supabaseQuery("assignments", { method: "POST", body: [base] });
+        }
+        if (r.error) throw new Error(String(r.error));
+        res.json({ success: true, message: "\u062A\u0645\u062A \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0648\u0627\u062C\u0628 \u0628\u0646\u062C\u0627\u062D!" });
+      } catch (err) {
+        logger.error({ err }, "Error in POST /teacher/assignments");
+        res.status(500).json({ error: saveError(err, "\u062A\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u0648\u0627\u062C\u0628") });
+      }
+    });
+    router5.post("/teacher/assessments", requireAdmin, async (req, res) => {
+      try {
+        const { title, questions, duration, date } = req.body;
+        await supabaseQuery("assessments", {
+          method: "POST",
+          body: [
+            {
+              title: title || "\u062A\u0642\u064A\u064A\u0645 \u062C\u062F\u064A\u062F",
+              questions_count: parseInt(questions, 10) || 5,
+              duration: duration || "20 \u062F\u0642\u064A\u0642\u0629",
+              available_date: date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
+              published: true
+            }
+          ]
+        });
+        res.json({ success: true, message: "\u062A\u0645\u062A \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u062A\u0642\u064A\u064A\u0645 \u0628\u0646\u062C\u0627\u062D!" });
+      } catch (err) {
+        logger.error({ err }, "Error in POST /teacher/assessments");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u062A\u0642\u064A\u064A\u0645" });
+      }
+    });
+    router5.patch("/student/profile", requireAuth, async (req, res) => {
+      try {
+        const { id, name, school, branch, grade, section, phone } = req.body;
+        const targetId = await resolveStudentId(id, req);
+        if (!targetId) {
+          res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0646\u0634\u0637" });
+          return;
+        }
+        const updatePayload = { updated_at: (/* @__PURE__ */ new Date()).toISOString() };
+        if (name) updatePayload.full_name = name;
+        if (school) updatePayload.school = school;
+        if (branch) updatePayload.branch = branch;
+        if (grade) updatePayload.grade = grade;
+        if (section) updatePayload.section = section;
+        if (phone !== void 0) updatePayload.phone = phone;
+        await supabaseQuery(`profiles?id=eq.${targetId}`, {
+          method: "PATCH",
+          body: updatePayload
+        });
+        res.json({ success: true, message: "\u062A\u0645 \u062A\u062D\u062F\u064A\u062B \u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0634\u062E\u0635\u064A \u0628\u0646\u062C\u0627\u062D!" });
+      } catch (err) {
+        logger.error({ err }, "Error in PATCH /student/profile");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u062F\u064A\u062B \u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0634\u062E\u0635\u064A" });
+      }
+    });
+    router5.get("/teacher/students/grade-page", requireAdmin, async (req, res) => {
+      try {
+        const grade = String(req.query?.grade || "").trim();
+        if (!grade) {
+          res.status(400).json({ error: "\u062D\u062F\u0651\u062F \u0627\u0644\u0635\u0641 \u0627\u0644\u0645\u0637\u0644\u0648\u0628" });
+          return;
+        }
+        const { data } = await supabaseQuery(
+          `profiles?role=eq.student&grade=eq.${encodeURIComponent(grade)}&order=school.asc&limit=2000`
+        );
+        const rows = (data || []).map((p) => ({
+          id: p.id,
+          name: p.full_name || "",
+          email: p.email || "",
+          phone: p.phone || "",
+          school: p.school || "",
+          grade: p.grade || grade,
+          section: p.section || "",
+          gender: p.gender || "",
+          status: p.status || "\u0646\u0634\u0637",
+          studentNumber: p.student_number || "",
+          createdAt: p.created_at || "",
+          progress: 0,
+          completedLessons: 0,
+          hwSubmitted: 0,
+          hwGraded: 0,
+          hwAvg: null,
+          examsTaken: 0,
+          examAvg: null,
+          lastActive: ""
+        }));
+        res.json({ success: true, grade, students: rows });
+      } catch (err) {
+        logger.error({ err }, "Error in GET /teacher/students/grade-page");
+        res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0637\u0644\u0627\u0628 \u0627\u0644\u0635\u0641" });
+      }
+    });
+    platform_default = router5;
   }
 });
 
@@ -37993,4137 +46512,7 @@ init_auth();
 
 // src/routes/health.ts
 var import_express = __toESM(require_express2(), 1);
-
-// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/helpers/util.js
-var util;
-(function(util2) {
-  util2.assertEqual = (_) => {
-  };
-  function assertIs(_arg) {
-  }
-  util2.assertIs = assertIs;
-  function assertNever(_x) {
-    throw new Error();
-  }
-  util2.assertNever = assertNever;
-  util2.arrayToEnum = (items) => {
-    const obj = {};
-    for (const item of items) {
-      obj[item] = item;
-    }
-    return obj;
-  };
-  util2.getValidEnumValues = (obj) => {
-    const validKeys = util2.objectKeys(obj).filter((k) => typeof obj[obj[k]] !== "number");
-    const filtered = {};
-    for (const k of validKeys) {
-      filtered[k] = obj[k];
-    }
-    return util2.objectValues(filtered);
-  };
-  util2.objectValues = (obj) => {
-    return util2.objectKeys(obj).map(function(e) {
-      return obj[e];
-    });
-  };
-  util2.objectKeys = typeof Object.keys === "function" ? (obj) => Object.keys(obj) : (object) => {
-    const keys = [];
-    for (const key in object) {
-      if (Object.prototype.hasOwnProperty.call(object, key)) {
-        keys.push(key);
-      }
-    }
-    return keys;
-  };
-  util2.find = (arr, checker) => {
-    for (const item of arr) {
-      if (checker(item))
-        return item;
-    }
-    return void 0;
-  };
-  util2.isInteger = typeof Number.isInteger === "function" ? (val) => Number.isInteger(val) : (val) => typeof val === "number" && Number.isFinite(val) && Math.floor(val) === val;
-  function joinValues(array, separator = " | ") {
-    return array.map((val) => typeof val === "string" ? `'${val}'` : val).join(separator);
-  }
-  util2.joinValues = joinValues;
-  util2.jsonStringifyReplacer = (_, value) => {
-    if (typeof value === "bigint") {
-      return value.toString();
-    }
-    return value;
-  };
-})(util || (util = {}));
-var objectUtil;
-(function(objectUtil2) {
-  objectUtil2.mergeShapes = (first, second) => {
-    return {
-      ...first,
-      ...second
-      // second overwrites first
-    };
-  };
-})(objectUtil || (objectUtil = {}));
-var ZodParsedType = util.arrayToEnum([
-  "string",
-  "nan",
-  "number",
-  "integer",
-  "float",
-  "boolean",
-  "date",
-  "bigint",
-  "symbol",
-  "function",
-  "undefined",
-  "null",
-  "array",
-  "object",
-  "unknown",
-  "promise",
-  "void",
-  "never",
-  "map",
-  "set"
-]);
-var getParsedType = (data) => {
-  const t = typeof data;
-  switch (t) {
-    case "undefined":
-      return ZodParsedType.undefined;
-    case "string":
-      return ZodParsedType.string;
-    case "number":
-      return Number.isNaN(data) ? ZodParsedType.nan : ZodParsedType.number;
-    case "boolean":
-      return ZodParsedType.boolean;
-    case "function":
-      return ZodParsedType.function;
-    case "bigint":
-      return ZodParsedType.bigint;
-    case "symbol":
-      return ZodParsedType.symbol;
-    case "object":
-      if (Array.isArray(data)) {
-        return ZodParsedType.array;
-      }
-      if (data === null) {
-        return ZodParsedType.null;
-      }
-      if (data.then && typeof data.then === "function" && data.catch && typeof data.catch === "function") {
-        return ZodParsedType.promise;
-      }
-      if (typeof Map !== "undefined" && data instanceof Map) {
-        return ZodParsedType.map;
-      }
-      if (typeof Set !== "undefined" && data instanceof Set) {
-        return ZodParsedType.set;
-      }
-      if (typeof Date !== "undefined" && data instanceof Date) {
-        return ZodParsedType.date;
-      }
-      return ZodParsedType.object;
-    default:
-      return ZodParsedType.unknown;
-  }
-};
-
-// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/ZodError.js
-var ZodIssueCode = util.arrayToEnum([
-  "invalid_type",
-  "invalid_literal",
-  "custom",
-  "invalid_union",
-  "invalid_union_discriminator",
-  "invalid_enum_value",
-  "unrecognized_keys",
-  "invalid_arguments",
-  "invalid_return_type",
-  "invalid_date",
-  "invalid_string",
-  "too_small",
-  "too_big",
-  "invalid_intersection_types",
-  "not_multiple_of",
-  "not_finite"
-]);
-var ZodError = class _ZodError extends Error {
-  get errors() {
-    return this.issues;
-  }
-  constructor(issues) {
-    super();
-    this.issues = [];
-    this.addIssue = (sub) => {
-      this.issues = [...this.issues, sub];
-    };
-    this.addIssues = (subs = []) => {
-      this.issues = [...this.issues, ...subs];
-    };
-    const actualProto = new.target.prototype;
-    if (Object.setPrototypeOf) {
-      Object.setPrototypeOf(this, actualProto);
-    } else {
-      this.__proto__ = actualProto;
-    }
-    this.name = "ZodError";
-    this.issues = issues;
-  }
-  format(_mapper) {
-    const mapper = _mapper || function(issue) {
-      return issue.message;
-    };
-    const fieldErrors = { _errors: [] };
-    const processError = (error) => {
-      for (const issue of error.issues) {
-        if (issue.code === "invalid_union") {
-          issue.unionErrors.map(processError);
-        } else if (issue.code === "invalid_return_type") {
-          processError(issue.returnTypeError);
-        } else if (issue.code === "invalid_arguments") {
-          processError(issue.argumentsError);
-        } else if (issue.path.length === 0) {
-          fieldErrors._errors.push(mapper(issue));
-        } else {
-          let curr = fieldErrors;
-          let i = 0;
-          while (i < issue.path.length) {
-            const el = issue.path[i];
-            const terminal = i === issue.path.length - 1;
-            if (!terminal) {
-              curr[el] = curr[el] || { _errors: [] };
-            } else {
-              curr[el] = curr[el] || { _errors: [] };
-              curr[el]._errors.push(mapper(issue));
-            }
-            curr = curr[el];
-            i++;
-          }
-        }
-      }
-    };
-    processError(this);
-    return fieldErrors;
-  }
-  static assert(value) {
-    if (!(value instanceof _ZodError)) {
-      throw new Error(`Not a ZodError: ${value}`);
-    }
-  }
-  toString() {
-    return this.message;
-  }
-  get message() {
-    return JSON.stringify(this.issues, util.jsonStringifyReplacer, 2);
-  }
-  get isEmpty() {
-    return this.issues.length === 0;
-  }
-  flatten(mapper = (issue) => issue.message) {
-    const fieldErrors = {};
-    const formErrors = [];
-    for (const sub of this.issues) {
-      if (sub.path.length > 0) {
-        const firstEl = sub.path[0];
-        fieldErrors[firstEl] = fieldErrors[firstEl] || [];
-        fieldErrors[firstEl].push(mapper(sub));
-      } else {
-        formErrors.push(mapper(sub));
-      }
-    }
-    return { formErrors, fieldErrors };
-  }
-  get formErrors() {
-    return this.flatten();
-  }
-};
-ZodError.create = (issues) => {
-  const error = new ZodError(issues);
-  return error;
-};
-
-// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/locales/en.js
-var errorMap = (issue, _ctx) => {
-  let message;
-  switch (issue.code) {
-    case ZodIssueCode.invalid_type:
-      if (issue.received === ZodParsedType.undefined) {
-        message = "Required";
-      } else {
-        message = `Expected ${issue.expected}, received ${issue.received}`;
-      }
-      break;
-    case ZodIssueCode.invalid_literal:
-      message = `Invalid literal value, expected ${JSON.stringify(issue.expected, util.jsonStringifyReplacer)}`;
-      break;
-    case ZodIssueCode.unrecognized_keys:
-      message = `Unrecognized key(s) in object: ${util.joinValues(issue.keys, ", ")}`;
-      break;
-    case ZodIssueCode.invalid_union:
-      message = `Invalid input`;
-      break;
-    case ZodIssueCode.invalid_union_discriminator:
-      message = `Invalid discriminator value. Expected ${util.joinValues(issue.options)}`;
-      break;
-    case ZodIssueCode.invalid_enum_value:
-      message = `Invalid enum value. Expected ${util.joinValues(issue.options)}, received '${issue.received}'`;
-      break;
-    case ZodIssueCode.invalid_arguments:
-      message = `Invalid function arguments`;
-      break;
-    case ZodIssueCode.invalid_return_type:
-      message = `Invalid function return type`;
-      break;
-    case ZodIssueCode.invalid_date:
-      message = `Invalid date`;
-      break;
-    case ZodIssueCode.invalid_string:
-      if (typeof issue.validation === "object") {
-        if ("includes" in issue.validation) {
-          message = `Invalid input: must include "${issue.validation.includes}"`;
-          if (typeof issue.validation.position === "number") {
-            message = `${message} at one or more positions greater than or equal to ${issue.validation.position}`;
-          }
-        } else if ("startsWith" in issue.validation) {
-          message = `Invalid input: must start with "${issue.validation.startsWith}"`;
-        } else if ("endsWith" in issue.validation) {
-          message = `Invalid input: must end with "${issue.validation.endsWith}"`;
-        } else {
-          util.assertNever(issue.validation);
-        }
-      } else if (issue.validation !== "regex") {
-        message = `Invalid ${issue.validation}`;
-      } else {
-        message = "Invalid";
-      }
-      break;
-    case ZodIssueCode.too_small:
-      if (issue.type === "array")
-        message = `Array must contain ${issue.exact ? "exactly" : issue.inclusive ? `at least` : `more than`} ${issue.minimum} element(s)`;
-      else if (issue.type === "string")
-        message = `String must contain ${issue.exact ? "exactly" : issue.inclusive ? `at least` : `over`} ${issue.minimum} character(s)`;
-      else if (issue.type === "number")
-        message = `Number must be ${issue.exact ? `exactly equal to ` : issue.inclusive ? `greater than or equal to ` : `greater than `}${issue.minimum}`;
-      else if (issue.type === "bigint")
-        message = `Number must be ${issue.exact ? `exactly equal to ` : issue.inclusive ? `greater than or equal to ` : `greater than `}${issue.minimum}`;
-      else if (issue.type === "date")
-        message = `Date must be ${issue.exact ? `exactly equal to ` : issue.inclusive ? `greater than or equal to ` : `greater than `}${new Date(Number(issue.minimum))}`;
-      else
-        message = "Invalid input";
-      break;
-    case ZodIssueCode.too_big:
-      if (issue.type === "array")
-        message = `Array must contain ${issue.exact ? `exactly` : issue.inclusive ? `at most` : `less than`} ${issue.maximum} element(s)`;
-      else if (issue.type === "string")
-        message = `String must contain ${issue.exact ? `exactly` : issue.inclusive ? `at most` : `under`} ${issue.maximum} character(s)`;
-      else if (issue.type === "number")
-        message = `Number must be ${issue.exact ? `exactly` : issue.inclusive ? `less than or equal to` : `less than`} ${issue.maximum}`;
-      else if (issue.type === "bigint")
-        message = `BigInt must be ${issue.exact ? `exactly` : issue.inclusive ? `less than or equal to` : `less than`} ${issue.maximum}`;
-      else if (issue.type === "date")
-        message = `Date must be ${issue.exact ? `exactly` : issue.inclusive ? `smaller than or equal to` : `smaller than`} ${new Date(Number(issue.maximum))}`;
-      else
-        message = "Invalid input";
-      break;
-    case ZodIssueCode.custom:
-      message = `Invalid input`;
-      break;
-    case ZodIssueCode.invalid_intersection_types:
-      message = `Intersection results could not be merged`;
-      break;
-    case ZodIssueCode.not_multiple_of:
-      message = `Number must be a multiple of ${issue.multipleOf}`;
-      break;
-    case ZodIssueCode.not_finite:
-      message = "Number must be finite";
-      break;
-    default:
-      message = _ctx.defaultError;
-      util.assertNever(issue);
-  }
-  return { message };
-};
-var en_default = errorMap;
-
-// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/errors.js
-var overrideErrorMap = en_default;
-function getErrorMap() {
-  return overrideErrorMap;
-}
-
-// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/helpers/parseUtil.js
-var makeIssue = (params) => {
-  const { data, path, errorMaps, issueData } = params;
-  const fullPath = [...path, ...issueData.path || []];
-  const fullIssue = {
-    ...issueData,
-    path: fullPath
-  };
-  if (issueData.message !== void 0) {
-    return {
-      ...issueData,
-      path: fullPath,
-      message: issueData.message
-    };
-  }
-  let errorMessage = "";
-  const maps = errorMaps.filter((m) => !!m).slice().reverse();
-  for (const map of maps) {
-    errorMessage = map(fullIssue, { data, defaultError: errorMessage }).message;
-  }
-  return {
-    ...issueData,
-    path: fullPath,
-    message: errorMessage
-  };
-};
-function addIssueToContext(ctx, issueData) {
-  const overrideMap = getErrorMap();
-  const issue = makeIssue({
-    issueData,
-    data: ctx.data,
-    path: ctx.path,
-    errorMaps: [
-      ctx.common.contextualErrorMap,
-      // contextual error map is first priority
-      ctx.schemaErrorMap,
-      // then schema-bound map if available
-      overrideMap,
-      // then global override map
-      overrideMap === en_default ? void 0 : en_default
-      // then global default map
-    ].filter((x) => !!x)
-  });
-  ctx.common.issues.push(issue);
-}
-var ParseStatus = class _ParseStatus {
-  constructor() {
-    this.value = "valid";
-  }
-  dirty() {
-    if (this.value === "valid")
-      this.value = "dirty";
-  }
-  abort() {
-    if (this.value !== "aborted")
-      this.value = "aborted";
-  }
-  static mergeArray(status, results) {
-    const arrayValue = [];
-    for (const s of results) {
-      if (s.status === "aborted")
-        return INVALID;
-      if (s.status === "dirty")
-        status.dirty();
-      arrayValue.push(s.value);
-    }
-    return { status: status.value, value: arrayValue };
-  }
-  static async mergeObjectAsync(status, pairs) {
-    const syncPairs = [];
-    for (const pair of pairs) {
-      const key = await pair.key;
-      const value = await pair.value;
-      syncPairs.push({
-        key,
-        value
-      });
-    }
-    return _ParseStatus.mergeObjectSync(status, syncPairs);
-  }
-  static mergeObjectSync(status, pairs) {
-    const finalObject = {};
-    for (const pair of pairs) {
-      const { key, value } = pair;
-      if (key.status === "aborted")
-        return INVALID;
-      if (value.status === "aborted")
-        return INVALID;
-      if (key.status === "dirty")
-        status.dirty();
-      if (value.status === "dirty")
-        status.dirty();
-      if (key.value !== "__proto__" && (typeof value.value !== "undefined" || pair.alwaysSet)) {
-        finalObject[key.value] = value.value;
-      }
-    }
-    return { status: status.value, value: finalObject };
-  }
-};
-var INVALID = Object.freeze({
-  status: "aborted"
-});
-var DIRTY = (value) => ({ status: "dirty", value });
-var OK = (value) => ({ status: "valid", value });
-var isAborted = (x) => x.status === "aborted";
-var isDirty = (x) => x.status === "dirty";
-var isValid = (x) => x.status === "valid";
-var isAsync = (x) => typeof Promise !== "undefined" && x instanceof Promise;
-
-// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/helpers/errorUtil.js
-var errorUtil;
-(function(errorUtil2) {
-  errorUtil2.errToObj = (message) => typeof message === "string" ? { message } : message || {};
-  errorUtil2.toString = (message) => typeof message === "string" ? message : message?.message;
-})(errorUtil || (errorUtil = {}));
-
-// ../../node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/types.js
-var ParseInputLazyPath = class {
-  constructor(parent, value, path, key) {
-    this._cachedPath = [];
-    this.parent = parent;
-    this.data = value;
-    this._path = path;
-    this._key = key;
-  }
-  get path() {
-    if (!this._cachedPath.length) {
-      if (Array.isArray(this._key)) {
-        this._cachedPath.push(...this._path, ...this._key);
-      } else {
-        this._cachedPath.push(...this._path, this._key);
-      }
-    }
-    return this._cachedPath;
-  }
-};
-var handleResult = (ctx, result) => {
-  if (isValid(result)) {
-    return { success: true, data: result.value };
-  } else {
-    if (!ctx.common.issues.length) {
-      throw new Error("Validation failed but no issues detected.");
-    }
-    return {
-      success: false,
-      get error() {
-        if (this._error)
-          return this._error;
-        const error = new ZodError(ctx.common.issues);
-        this._error = error;
-        return this._error;
-      }
-    };
-  }
-};
-function processCreateParams(params) {
-  if (!params)
-    return {};
-  const { errorMap: errorMap2, invalid_type_error, required_error, description } = params;
-  if (errorMap2 && (invalid_type_error || required_error)) {
-    throw new Error(`Can't use "invalid_type_error" or "required_error" in conjunction with custom error map.`);
-  }
-  if (errorMap2)
-    return { errorMap: errorMap2, description };
-  const customMap = (iss, ctx) => {
-    const { message } = params;
-    if (iss.code === "invalid_enum_value") {
-      return { message: message ?? ctx.defaultError };
-    }
-    if (typeof ctx.data === "undefined") {
-      return { message: message ?? required_error ?? ctx.defaultError };
-    }
-    if (iss.code !== "invalid_type")
-      return { message: ctx.defaultError };
-    return { message: message ?? invalid_type_error ?? ctx.defaultError };
-  };
-  return { errorMap: customMap, description };
-}
-var ZodType = class {
-  get description() {
-    return this._def.description;
-  }
-  _getType(input) {
-    return getParsedType(input.data);
-  }
-  _getOrReturnCtx(input, ctx) {
-    return ctx || {
-      common: input.parent.common,
-      data: input.data,
-      parsedType: getParsedType(input.data),
-      schemaErrorMap: this._def.errorMap,
-      path: input.path,
-      parent: input.parent
-    };
-  }
-  _processInputParams(input) {
-    return {
-      status: new ParseStatus(),
-      ctx: {
-        common: input.parent.common,
-        data: input.data,
-        parsedType: getParsedType(input.data),
-        schemaErrorMap: this._def.errorMap,
-        path: input.path,
-        parent: input.parent
-      }
-    };
-  }
-  _parseSync(input) {
-    const result = this._parse(input);
-    if (isAsync(result)) {
-      throw new Error("Synchronous parse encountered promise.");
-    }
-    return result;
-  }
-  _parseAsync(input) {
-    const result = this._parse(input);
-    return Promise.resolve(result);
-  }
-  parse(data, params) {
-    const result = this.safeParse(data, params);
-    if (result.success)
-      return result.data;
-    throw result.error;
-  }
-  safeParse(data, params) {
-    const ctx = {
-      common: {
-        issues: [],
-        async: params?.async ?? false,
-        contextualErrorMap: params?.errorMap
-      },
-      path: params?.path || [],
-      schemaErrorMap: this._def.errorMap,
-      parent: null,
-      data,
-      parsedType: getParsedType(data)
-    };
-    const result = this._parseSync({ data, path: ctx.path, parent: ctx });
-    return handleResult(ctx, result);
-  }
-  "~validate"(data) {
-    const ctx = {
-      common: {
-        issues: [],
-        async: !!this["~standard"].async
-      },
-      path: [],
-      schemaErrorMap: this._def.errorMap,
-      parent: null,
-      data,
-      parsedType: getParsedType(data)
-    };
-    if (!this["~standard"].async) {
-      try {
-        const result = this._parseSync({ data, path: [], parent: ctx });
-        return isValid(result) ? {
-          value: result.value
-        } : {
-          issues: ctx.common.issues
-        };
-      } catch (err) {
-        if (err?.message?.toLowerCase()?.includes("encountered")) {
-          this["~standard"].async = true;
-        }
-        ctx.common = {
-          issues: [],
-          async: true
-        };
-      }
-    }
-    return this._parseAsync({ data, path: [], parent: ctx }).then((result) => isValid(result) ? {
-      value: result.value
-    } : {
-      issues: ctx.common.issues
-    });
-  }
-  async parseAsync(data, params) {
-    const result = await this.safeParseAsync(data, params);
-    if (result.success)
-      return result.data;
-    throw result.error;
-  }
-  async safeParseAsync(data, params) {
-    const ctx = {
-      common: {
-        issues: [],
-        contextualErrorMap: params?.errorMap,
-        async: true
-      },
-      path: params?.path || [],
-      schemaErrorMap: this._def.errorMap,
-      parent: null,
-      data,
-      parsedType: getParsedType(data)
-    };
-    const maybeAsyncResult = this._parse({ data, path: ctx.path, parent: ctx });
-    const result = await (isAsync(maybeAsyncResult) ? maybeAsyncResult : Promise.resolve(maybeAsyncResult));
-    return handleResult(ctx, result);
-  }
-  refine(check, message) {
-    const getIssueProperties = (val) => {
-      if (typeof message === "string" || typeof message === "undefined") {
-        return { message };
-      } else if (typeof message === "function") {
-        return message(val);
-      } else {
-        return message;
-      }
-    };
-    return this._refinement((val, ctx) => {
-      const result = check(val);
-      const setError = () => ctx.addIssue({
-        code: ZodIssueCode.custom,
-        ...getIssueProperties(val)
-      });
-      if (typeof Promise !== "undefined" && result instanceof Promise) {
-        return result.then((data) => {
-          if (!data) {
-            setError();
-            return false;
-          } else {
-            return true;
-          }
-        });
-      }
-      if (!result) {
-        setError();
-        return false;
-      } else {
-        return true;
-      }
-    });
-  }
-  refinement(check, refinementData) {
-    return this._refinement((val, ctx) => {
-      if (!check(val)) {
-        ctx.addIssue(typeof refinementData === "function" ? refinementData(val, ctx) : refinementData);
-        return false;
-      } else {
-        return true;
-      }
-    });
-  }
-  _refinement(refinement) {
-    return new ZodEffects({
-      schema: this,
-      typeName: ZodFirstPartyTypeKind.ZodEffects,
-      effect: { type: "refinement", refinement }
-    });
-  }
-  superRefine(refinement) {
-    return this._refinement(refinement);
-  }
-  constructor(def) {
-    this.spa = this.safeParseAsync;
-    this._def = def;
-    this.parse = this.parse.bind(this);
-    this.safeParse = this.safeParse.bind(this);
-    this.parseAsync = this.parseAsync.bind(this);
-    this.safeParseAsync = this.safeParseAsync.bind(this);
-    this.spa = this.spa.bind(this);
-    this.refine = this.refine.bind(this);
-    this.refinement = this.refinement.bind(this);
-    this.superRefine = this.superRefine.bind(this);
-    this.optional = this.optional.bind(this);
-    this.nullable = this.nullable.bind(this);
-    this.nullish = this.nullish.bind(this);
-    this.array = this.array.bind(this);
-    this.promise = this.promise.bind(this);
-    this.or = this.or.bind(this);
-    this.and = this.and.bind(this);
-    this.transform = this.transform.bind(this);
-    this.brand = this.brand.bind(this);
-    this.default = this.default.bind(this);
-    this.catch = this.catch.bind(this);
-    this.describe = this.describe.bind(this);
-    this.pipe = this.pipe.bind(this);
-    this.readonly = this.readonly.bind(this);
-    this.isNullable = this.isNullable.bind(this);
-    this.isOptional = this.isOptional.bind(this);
-    this["~standard"] = {
-      version: 1,
-      vendor: "zod",
-      validate: (data) => this["~validate"](data)
-    };
-  }
-  optional() {
-    return ZodOptional.create(this, this._def);
-  }
-  nullable() {
-    return ZodNullable.create(this, this._def);
-  }
-  nullish() {
-    return this.nullable().optional();
-  }
-  array() {
-    return ZodArray.create(this);
-  }
-  promise() {
-    return ZodPromise.create(this, this._def);
-  }
-  or(option) {
-    return ZodUnion.create([this, option], this._def);
-  }
-  and(incoming) {
-    return ZodIntersection.create(this, incoming, this._def);
-  }
-  transform(transform) {
-    return new ZodEffects({
-      ...processCreateParams(this._def),
-      schema: this,
-      typeName: ZodFirstPartyTypeKind.ZodEffects,
-      effect: { type: "transform", transform }
-    });
-  }
-  default(def) {
-    const defaultValueFunc = typeof def === "function" ? def : () => def;
-    return new ZodDefault({
-      ...processCreateParams(this._def),
-      innerType: this,
-      defaultValue: defaultValueFunc,
-      typeName: ZodFirstPartyTypeKind.ZodDefault
-    });
-  }
-  brand() {
-    return new ZodBranded({
-      typeName: ZodFirstPartyTypeKind.ZodBranded,
-      type: this,
-      ...processCreateParams(this._def)
-    });
-  }
-  catch(def) {
-    const catchValueFunc = typeof def === "function" ? def : () => def;
-    return new ZodCatch({
-      ...processCreateParams(this._def),
-      innerType: this,
-      catchValue: catchValueFunc,
-      typeName: ZodFirstPartyTypeKind.ZodCatch
-    });
-  }
-  describe(description) {
-    const This = this.constructor;
-    return new This({
-      ...this._def,
-      description
-    });
-  }
-  pipe(target) {
-    return ZodPipeline.create(this, target);
-  }
-  readonly() {
-    return ZodReadonly.create(this);
-  }
-  isOptional() {
-    return this.safeParse(void 0).success;
-  }
-  isNullable() {
-    return this.safeParse(null).success;
-  }
-};
-var cuidRegex = /^c[^\s-]{8,}$/i;
-var cuid2Regex = /^[0-9a-z]+$/;
-var ulidRegex = /^[0-9A-HJKMNP-TV-Z]{26}$/i;
-var uuidRegex = /^[0-9a-fA-F]{8}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{12}$/i;
-var nanoidRegex = /^[a-z0-9_-]{21}$/i;
-var jwtRegex = /^[A-Za-z0-9-_]+\.[A-Za-z0-9-_]+\.[A-Za-z0-9-_]*$/;
-var durationRegex = /^[-+]?P(?!$)(?:(?:[-+]?\d+Y)|(?:[-+]?\d+[.,]\d+Y$))?(?:(?:[-+]?\d+M)|(?:[-+]?\d+[.,]\d+M$))?(?:(?:[-+]?\d+W)|(?:[-+]?\d+[.,]\d+W$))?(?:(?:[-+]?\d+D)|(?:[-+]?\d+[.,]\d+D$))?(?:T(?=[\d+-])(?:(?:[-+]?\d+H)|(?:[-+]?\d+[.,]\d+H$))?(?:(?:[-+]?\d+M)|(?:[-+]?\d+[.,]\d+M$))?(?:[-+]?\d+(?:[.,]\d+)?S)?)??$/;
-var emailRegex = /^(?!\.)(?!.*\.\.)([A-Z0-9_'+\-\.]*)[A-Z0-9_+-]@([A-Z0-9][A-Z0-9\-]*\.)+[A-Z]{2,}$/i;
-var _emojiRegex = `^(\\p{Extended_Pictographic}|\\p{Emoji_Component})+$`;
-var emojiRegex;
-var ipv4Regex = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$/;
-var ipv4CidrRegex = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\/(3[0-2]|[12]?[0-9])$/;
-var ipv6Regex = /^(([0-9a-fA-F]{1,4}:){7,7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:)|fe80:(:[0-9a-fA-F]{0,4}){0,4}%[0-9a-zA-Z]{1,}|::(ffff(:0{1,4}){0,1}:){0,1}((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])|([0-9a-fA-F]{1,4}:){1,4}:((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9]))$/;
-var ipv6CidrRegex = /^(([0-9a-fA-F]{1,4}:){7,7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:)|fe80:(:[0-9a-fA-F]{0,4}){0,4}%[0-9a-zA-Z]{1,}|::(ffff(:0{1,4}){0,1}:){0,1}((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])|([0-9a-fA-F]{1,4}:){1,4}:((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9]))\/(12[0-8]|1[01][0-9]|[1-9]?[0-9])$/;
-var base64Regex = /^([0-9a-zA-Z+/]{4})*(([0-9a-zA-Z+/]{2}==)|([0-9a-zA-Z+/]{3}=))?$/;
-var base64urlRegex = /^([0-9a-zA-Z-_]{4})*(([0-9a-zA-Z-_]{2}(==)?)|([0-9a-zA-Z-_]{3}(=)?))?$/;
-var dateRegexSource = `((\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-((0[13578]|1[02])-(0[1-9]|[12]\\d|3[01])|(0[469]|11)-(0[1-9]|[12]\\d|30)|(02)-(0[1-9]|1\\d|2[0-8])))`;
-var dateRegex = new RegExp(`^${dateRegexSource}$`);
-function timeRegexSource(args) {
-  let secondsRegexSource = `[0-5]\\d`;
-  if (args.precision) {
-    secondsRegexSource = `${secondsRegexSource}\\.\\d{${args.precision}}`;
-  } else if (args.precision == null) {
-    secondsRegexSource = `${secondsRegexSource}(\\.\\d+)?`;
-  }
-  const secondsQuantifier = args.precision ? "+" : "?";
-  return `([01]\\d|2[0-3]):[0-5]\\d(:${secondsRegexSource})${secondsQuantifier}`;
-}
-function timeRegex(args) {
-  return new RegExp(`^${timeRegexSource(args)}$`);
-}
-function datetimeRegex(args) {
-  let regex = `${dateRegexSource}T${timeRegexSource(args)}`;
-  const opts = [];
-  opts.push(args.local ? `Z?` : `Z`);
-  if (args.offset)
-    opts.push(`([+-]\\d{2}:?\\d{2})`);
-  regex = `${regex}(${opts.join("|")})`;
-  return new RegExp(`^${regex}$`);
-}
-function isValidIP(ip, version) {
-  if ((version === "v4" || !version) && ipv4Regex.test(ip)) {
-    return true;
-  }
-  if ((version === "v6" || !version) && ipv6Regex.test(ip)) {
-    return true;
-  }
-  return false;
-}
-function isValidJWT(jwt, alg) {
-  if (!jwtRegex.test(jwt))
-    return false;
-  try {
-    const [header] = jwt.split(".");
-    if (!header)
-      return false;
-    const base64 = header.replace(/-/g, "+").replace(/_/g, "/").padEnd(header.length + (4 - header.length % 4) % 4, "=");
-    const decoded = JSON.parse(atob(base64));
-    if (typeof decoded !== "object" || decoded === null)
-      return false;
-    if ("typ" in decoded && decoded?.typ !== "JWT")
-      return false;
-    if (!decoded.alg)
-      return false;
-    if (alg && decoded.alg !== alg)
-      return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
-function isValidCidr(ip, version) {
-  if ((version === "v4" || !version) && ipv4CidrRegex.test(ip)) {
-    return true;
-  }
-  if ((version === "v6" || !version) && ipv6CidrRegex.test(ip)) {
-    return true;
-  }
-  return false;
-}
-var ZodString = class _ZodString extends ZodType {
-  _parse(input) {
-    if (this._def.coerce) {
-      input.data = String(input.data);
-    }
-    const parsedType = this._getType(input);
-    if (parsedType !== ZodParsedType.string) {
-      const ctx2 = this._getOrReturnCtx(input);
-      addIssueToContext(ctx2, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.string,
-        received: ctx2.parsedType
-      });
-      return INVALID;
-    }
-    const status = new ParseStatus();
-    let ctx = void 0;
-    for (const check of this._def.checks) {
-      if (check.kind === "min") {
-        if (input.data.length < check.value) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.too_small,
-            minimum: check.value,
-            type: "string",
-            inclusive: true,
-            exact: false,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "max") {
-        if (input.data.length > check.value) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.too_big,
-            maximum: check.value,
-            type: "string",
-            inclusive: true,
-            exact: false,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "length") {
-        const tooBig = input.data.length > check.value;
-        const tooSmall = input.data.length < check.value;
-        if (tooBig || tooSmall) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          if (tooBig) {
-            addIssueToContext(ctx, {
-              code: ZodIssueCode.too_big,
-              maximum: check.value,
-              type: "string",
-              inclusive: true,
-              exact: true,
-              message: check.message
-            });
-          } else if (tooSmall) {
-            addIssueToContext(ctx, {
-              code: ZodIssueCode.too_small,
-              minimum: check.value,
-              type: "string",
-              inclusive: true,
-              exact: true,
-              message: check.message
-            });
-          }
-          status.dirty();
-        }
-      } else if (check.kind === "email") {
-        if (!emailRegex.test(input.data)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            validation: "email",
-            code: ZodIssueCode.invalid_string,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "emoji") {
-        if (!emojiRegex) {
-          emojiRegex = new RegExp(_emojiRegex, "u");
-        }
-        if (!emojiRegex.test(input.data)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            validation: "emoji",
-            code: ZodIssueCode.invalid_string,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "uuid") {
-        if (!uuidRegex.test(input.data)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            validation: "uuid",
-            code: ZodIssueCode.invalid_string,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "nanoid") {
-        if (!nanoidRegex.test(input.data)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            validation: "nanoid",
-            code: ZodIssueCode.invalid_string,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "cuid") {
-        if (!cuidRegex.test(input.data)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            validation: "cuid",
-            code: ZodIssueCode.invalid_string,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "cuid2") {
-        if (!cuid2Regex.test(input.data)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            validation: "cuid2",
-            code: ZodIssueCode.invalid_string,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "ulid") {
-        if (!ulidRegex.test(input.data)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            validation: "ulid",
-            code: ZodIssueCode.invalid_string,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "url") {
-        try {
-          new URL(input.data);
-        } catch {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            validation: "url",
-            code: ZodIssueCode.invalid_string,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "regex") {
-        check.regex.lastIndex = 0;
-        const testResult = check.regex.test(input.data);
-        if (!testResult) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            validation: "regex",
-            code: ZodIssueCode.invalid_string,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "trim") {
-        input.data = input.data.trim();
-      } else if (check.kind === "includes") {
-        if (!input.data.includes(check.value, check.position)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.invalid_string,
-            validation: { includes: check.value, position: check.position },
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "toLowerCase") {
-        input.data = input.data.toLowerCase();
-      } else if (check.kind === "toUpperCase") {
-        input.data = input.data.toUpperCase();
-      } else if (check.kind === "startsWith") {
-        if (!input.data.startsWith(check.value)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.invalid_string,
-            validation: { startsWith: check.value },
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "endsWith") {
-        if (!input.data.endsWith(check.value)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.invalid_string,
-            validation: { endsWith: check.value },
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "datetime") {
-        const regex = datetimeRegex(check);
-        if (!regex.test(input.data)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.invalid_string,
-            validation: "datetime",
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "date") {
-        const regex = dateRegex;
-        if (!regex.test(input.data)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.invalid_string,
-            validation: "date",
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "time") {
-        const regex = timeRegex(check);
-        if (!regex.test(input.data)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.invalid_string,
-            validation: "time",
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "duration") {
-        if (!durationRegex.test(input.data)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            validation: "duration",
-            code: ZodIssueCode.invalid_string,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "ip") {
-        if (!isValidIP(input.data, check.version)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            validation: "ip",
-            code: ZodIssueCode.invalid_string,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "jwt") {
-        if (!isValidJWT(input.data, check.alg)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            validation: "jwt",
-            code: ZodIssueCode.invalid_string,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "cidr") {
-        if (!isValidCidr(input.data, check.version)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            validation: "cidr",
-            code: ZodIssueCode.invalid_string,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "base64") {
-        if (!base64Regex.test(input.data)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            validation: "base64",
-            code: ZodIssueCode.invalid_string,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "base64url") {
-        if (!base64urlRegex.test(input.data)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            validation: "base64url",
-            code: ZodIssueCode.invalid_string,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else {
-        util.assertNever(check);
-      }
-    }
-    return { status: status.value, value: input.data };
-  }
-  _regex(regex, validation, message) {
-    return this.refinement((data) => regex.test(data), {
-      validation,
-      code: ZodIssueCode.invalid_string,
-      ...errorUtil.errToObj(message)
-    });
-  }
-  _addCheck(check) {
-    return new _ZodString({
-      ...this._def,
-      checks: [...this._def.checks, check]
-    });
-  }
-  email(message) {
-    return this._addCheck({ kind: "email", ...errorUtil.errToObj(message) });
-  }
-  url(message) {
-    return this._addCheck({ kind: "url", ...errorUtil.errToObj(message) });
-  }
-  emoji(message) {
-    return this._addCheck({ kind: "emoji", ...errorUtil.errToObj(message) });
-  }
-  uuid(message) {
-    return this._addCheck({ kind: "uuid", ...errorUtil.errToObj(message) });
-  }
-  nanoid(message) {
-    return this._addCheck({ kind: "nanoid", ...errorUtil.errToObj(message) });
-  }
-  cuid(message) {
-    return this._addCheck({ kind: "cuid", ...errorUtil.errToObj(message) });
-  }
-  cuid2(message) {
-    return this._addCheck({ kind: "cuid2", ...errorUtil.errToObj(message) });
-  }
-  ulid(message) {
-    return this._addCheck({ kind: "ulid", ...errorUtil.errToObj(message) });
-  }
-  base64(message) {
-    return this._addCheck({ kind: "base64", ...errorUtil.errToObj(message) });
-  }
-  base64url(message) {
-    return this._addCheck({
-      kind: "base64url",
-      ...errorUtil.errToObj(message)
-    });
-  }
-  jwt(options) {
-    return this._addCheck({ kind: "jwt", ...errorUtil.errToObj(options) });
-  }
-  ip(options) {
-    return this._addCheck({ kind: "ip", ...errorUtil.errToObj(options) });
-  }
-  cidr(options) {
-    return this._addCheck({ kind: "cidr", ...errorUtil.errToObj(options) });
-  }
-  datetime(options) {
-    if (typeof options === "string") {
-      return this._addCheck({
-        kind: "datetime",
-        precision: null,
-        offset: false,
-        local: false,
-        message: options
-      });
-    }
-    return this._addCheck({
-      kind: "datetime",
-      precision: typeof options?.precision === "undefined" ? null : options?.precision,
-      offset: options?.offset ?? false,
-      local: options?.local ?? false,
-      ...errorUtil.errToObj(options?.message)
-    });
-  }
-  date(message) {
-    return this._addCheck({ kind: "date", message });
-  }
-  time(options) {
-    if (typeof options === "string") {
-      return this._addCheck({
-        kind: "time",
-        precision: null,
-        message: options
-      });
-    }
-    return this._addCheck({
-      kind: "time",
-      precision: typeof options?.precision === "undefined" ? null : options?.precision,
-      ...errorUtil.errToObj(options?.message)
-    });
-  }
-  duration(message) {
-    return this._addCheck({ kind: "duration", ...errorUtil.errToObj(message) });
-  }
-  regex(regex, message) {
-    return this._addCheck({
-      kind: "regex",
-      regex,
-      ...errorUtil.errToObj(message)
-    });
-  }
-  includes(value, options) {
-    return this._addCheck({
-      kind: "includes",
-      value,
-      position: options?.position,
-      ...errorUtil.errToObj(options?.message)
-    });
-  }
-  startsWith(value, message) {
-    return this._addCheck({
-      kind: "startsWith",
-      value,
-      ...errorUtil.errToObj(message)
-    });
-  }
-  endsWith(value, message) {
-    return this._addCheck({
-      kind: "endsWith",
-      value,
-      ...errorUtil.errToObj(message)
-    });
-  }
-  min(minLength, message) {
-    return this._addCheck({
-      kind: "min",
-      value: minLength,
-      ...errorUtil.errToObj(message)
-    });
-  }
-  max(maxLength, message) {
-    return this._addCheck({
-      kind: "max",
-      value: maxLength,
-      ...errorUtil.errToObj(message)
-    });
-  }
-  length(len, message) {
-    return this._addCheck({
-      kind: "length",
-      value: len,
-      ...errorUtil.errToObj(message)
-    });
-  }
-  /**
-   * Equivalent to `.min(1)`
-   */
-  nonempty(message) {
-    return this.min(1, errorUtil.errToObj(message));
-  }
-  trim() {
-    return new _ZodString({
-      ...this._def,
-      checks: [...this._def.checks, { kind: "trim" }]
-    });
-  }
-  toLowerCase() {
-    return new _ZodString({
-      ...this._def,
-      checks: [...this._def.checks, { kind: "toLowerCase" }]
-    });
-  }
-  toUpperCase() {
-    return new _ZodString({
-      ...this._def,
-      checks: [...this._def.checks, { kind: "toUpperCase" }]
-    });
-  }
-  get isDatetime() {
-    return !!this._def.checks.find((ch) => ch.kind === "datetime");
-  }
-  get isDate() {
-    return !!this._def.checks.find((ch) => ch.kind === "date");
-  }
-  get isTime() {
-    return !!this._def.checks.find((ch) => ch.kind === "time");
-  }
-  get isDuration() {
-    return !!this._def.checks.find((ch) => ch.kind === "duration");
-  }
-  get isEmail() {
-    return !!this._def.checks.find((ch) => ch.kind === "email");
-  }
-  get isURL() {
-    return !!this._def.checks.find((ch) => ch.kind === "url");
-  }
-  get isEmoji() {
-    return !!this._def.checks.find((ch) => ch.kind === "emoji");
-  }
-  get isUUID() {
-    return !!this._def.checks.find((ch) => ch.kind === "uuid");
-  }
-  get isNANOID() {
-    return !!this._def.checks.find((ch) => ch.kind === "nanoid");
-  }
-  get isCUID() {
-    return !!this._def.checks.find((ch) => ch.kind === "cuid");
-  }
-  get isCUID2() {
-    return !!this._def.checks.find((ch) => ch.kind === "cuid2");
-  }
-  get isULID() {
-    return !!this._def.checks.find((ch) => ch.kind === "ulid");
-  }
-  get isIP() {
-    return !!this._def.checks.find((ch) => ch.kind === "ip");
-  }
-  get isCIDR() {
-    return !!this._def.checks.find((ch) => ch.kind === "cidr");
-  }
-  get isBase64() {
-    return !!this._def.checks.find((ch) => ch.kind === "base64");
-  }
-  get isBase64url() {
-    return !!this._def.checks.find((ch) => ch.kind === "base64url");
-  }
-  get minLength() {
-    let min = null;
-    for (const ch of this._def.checks) {
-      if (ch.kind === "min") {
-        if (min === null || ch.value > min)
-          min = ch.value;
-      }
-    }
-    return min;
-  }
-  get maxLength() {
-    let max = null;
-    for (const ch of this._def.checks) {
-      if (ch.kind === "max") {
-        if (max === null || ch.value < max)
-          max = ch.value;
-      }
-    }
-    return max;
-  }
-};
-ZodString.create = (params) => {
-  return new ZodString({
-    checks: [],
-    typeName: ZodFirstPartyTypeKind.ZodString,
-    coerce: params?.coerce ?? false,
-    ...processCreateParams(params)
-  });
-};
-function floatSafeRemainder(val, step) {
-  const valDecCount = (val.toString().split(".")[1] || "").length;
-  const stepDecCount = (step.toString().split(".")[1] || "").length;
-  const decCount = valDecCount > stepDecCount ? valDecCount : stepDecCount;
-  const valInt = Number.parseInt(val.toFixed(decCount).replace(".", ""));
-  const stepInt = Number.parseInt(step.toFixed(decCount).replace(".", ""));
-  return valInt % stepInt / 10 ** decCount;
-}
-var ZodNumber = class _ZodNumber extends ZodType {
-  constructor() {
-    super(...arguments);
-    this.min = this.gte;
-    this.max = this.lte;
-    this.step = this.multipleOf;
-  }
-  _parse(input) {
-    if (this._def.coerce) {
-      input.data = Number(input.data);
-    }
-    const parsedType = this._getType(input);
-    if (parsedType !== ZodParsedType.number) {
-      const ctx2 = this._getOrReturnCtx(input);
-      addIssueToContext(ctx2, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.number,
-        received: ctx2.parsedType
-      });
-      return INVALID;
-    }
-    let ctx = void 0;
-    const status = new ParseStatus();
-    for (const check of this._def.checks) {
-      if (check.kind === "int") {
-        if (!util.isInteger(input.data)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.invalid_type,
-            expected: "integer",
-            received: "float",
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "min") {
-        const tooSmall = check.inclusive ? input.data < check.value : input.data <= check.value;
-        if (tooSmall) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.too_small,
-            minimum: check.value,
-            type: "number",
-            inclusive: check.inclusive,
-            exact: false,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "max") {
-        const tooBig = check.inclusive ? input.data > check.value : input.data >= check.value;
-        if (tooBig) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.too_big,
-            maximum: check.value,
-            type: "number",
-            inclusive: check.inclusive,
-            exact: false,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "multipleOf") {
-        if (floatSafeRemainder(input.data, check.value) !== 0) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.not_multiple_of,
-            multipleOf: check.value,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "finite") {
-        if (!Number.isFinite(input.data)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.not_finite,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else {
-        util.assertNever(check);
-      }
-    }
-    return { status: status.value, value: input.data };
-  }
-  gte(value, message) {
-    return this.setLimit("min", value, true, errorUtil.toString(message));
-  }
-  gt(value, message) {
-    return this.setLimit("min", value, false, errorUtil.toString(message));
-  }
-  lte(value, message) {
-    return this.setLimit("max", value, true, errorUtil.toString(message));
-  }
-  lt(value, message) {
-    return this.setLimit("max", value, false, errorUtil.toString(message));
-  }
-  setLimit(kind, value, inclusive, message) {
-    return new _ZodNumber({
-      ...this._def,
-      checks: [
-        ...this._def.checks,
-        {
-          kind,
-          value,
-          inclusive,
-          message: errorUtil.toString(message)
-        }
-      ]
-    });
-  }
-  _addCheck(check) {
-    return new _ZodNumber({
-      ...this._def,
-      checks: [...this._def.checks, check]
-    });
-  }
-  int(message) {
-    return this._addCheck({
-      kind: "int",
-      message: errorUtil.toString(message)
-    });
-  }
-  positive(message) {
-    return this._addCheck({
-      kind: "min",
-      value: 0,
-      inclusive: false,
-      message: errorUtil.toString(message)
-    });
-  }
-  negative(message) {
-    return this._addCheck({
-      kind: "max",
-      value: 0,
-      inclusive: false,
-      message: errorUtil.toString(message)
-    });
-  }
-  nonpositive(message) {
-    return this._addCheck({
-      kind: "max",
-      value: 0,
-      inclusive: true,
-      message: errorUtil.toString(message)
-    });
-  }
-  nonnegative(message) {
-    return this._addCheck({
-      kind: "min",
-      value: 0,
-      inclusive: true,
-      message: errorUtil.toString(message)
-    });
-  }
-  multipleOf(value, message) {
-    return this._addCheck({
-      kind: "multipleOf",
-      value,
-      message: errorUtil.toString(message)
-    });
-  }
-  finite(message) {
-    return this._addCheck({
-      kind: "finite",
-      message: errorUtil.toString(message)
-    });
-  }
-  safe(message) {
-    return this._addCheck({
-      kind: "min",
-      inclusive: true,
-      value: Number.MIN_SAFE_INTEGER,
-      message: errorUtil.toString(message)
-    })._addCheck({
-      kind: "max",
-      inclusive: true,
-      value: Number.MAX_SAFE_INTEGER,
-      message: errorUtil.toString(message)
-    });
-  }
-  get minValue() {
-    let min = null;
-    for (const ch of this._def.checks) {
-      if (ch.kind === "min") {
-        if (min === null || ch.value > min)
-          min = ch.value;
-      }
-    }
-    return min;
-  }
-  get maxValue() {
-    let max = null;
-    for (const ch of this._def.checks) {
-      if (ch.kind === "max") {
-        if (max === null || ch.value < max)
-          max = ch.value;
-      }
-    }
-    return max;
-  }
-  get isInt() {
-    return !!this._def.checks.find((ch) => ch.kind === "int" || ch.kind === "multipleOf" && util.isInteger(ch.value));
-  }
-  get isFinite() {
-    let max = null;
-    let min = null;
-    for (const ch of this._def.checks) {
-      if (ch.kind === "finite" || ch.kind === "int" || ch.kind === "multipleOf") {
-        return true;
-      } else if (ch.kind === "min") {
-        if (min === null || ch.value > min)
-          min = ch.value;
-      } else if (ch.kind === "max") {
-        if (max === null || ch.value < max)
-          max = ch.value;
-      }
-    }
-    return Number.isFinite(min) && Number.isFinite(max);
-  }
-};
-ZodNumber.create = (params) => {
-  return new ZodNumber({
-    checks: [],
-    typeName: ZodFirstPartyTypeKind.ZodNumber,
-    coerce: params?.coerce || false,
-    ...processCreateParams(params)
-  });
-};
-var ZodBigInt = class _ZodBigInt extends ZodType {
-  constructor() {
-    super(...arguments);
-    this.min = this.gte;
-    this.max = this.lte;
-  }
-  _parse(input) {
-    if (this._def.coerce) {
-      try {
-        input.data = BigInt(input.data);
-      } catch {
-        return this._getInvalidInput(input);
-      }
-    }
-    const parsedType = this._getType(input);
-    if (parsedType !== ZodParsedType.bigint) {
-      return this._getInvalidInput(input);
-    }
-    let ctx = void 0;
-    const status = new ParseStatus();
-    for (const check of this._def.checks) {
-      if (check.kind === "min") {
-        const tooSmall = check.inclusive ? input.data < check.value : input.data <= check.value;
-        if (tooSmall) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.too_small,
-            type: "bigint",
-            minimum: check.value,
-            inclusive: check.inclusive,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "max") {
-        const tooBig = check.inclusive ? input.data > check.value : input.data >= check.value;
-        if (tooBig) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.too_big,
-            type: "bigint",
-            maximum: check.value,
-            inclusive: check.inclusive,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "multipleOf") {
-        if (input.data % check.value !== BigInt(0)) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.not_multiple_of,
-            multipleOf: check.value,
-            message: check.message
-          });
-          status.dirty();
-        }
-      } else {
-        util.assertNever(check);
-      }
-    }
-    return { status: status.value, value: input.data };
-  }
-  _getInvalidInput(input) {
-    const ctx = this._getOrReturnCtx(input);
-    addIssueToContext(ctx, {
-      code: ZodIssueCode.invalid_type,
-      expected: ZodParsedType.bigint,
-      received: ctx.parsedType
-    });
-    return INVALID;
-  }
-  gte(value, message) {
-    return this.setLimit("min", value, true, errorUtil.toString(message));
-  }
-  gt(value, message) {
-    return this.setLimit("min", value, false, errorUtil.toString(message));
-  }
-  lte(value, message) {
-    return this.setLimit("max", value, true, errorUtil.toString(message));
-  }
-  lt(value, message) {
-    return this.setLimit("max", value, false, errorUtil.toString(message));
-  }
-  setLimit(kind, value, inclusive, message) {
-    return new _ZodBigInt({
-      ...this._def,
-      checks: [
-        ...this._def.checks,
-        {
-          kind,
-          value,
-          inclusive,
-          message: errorUtil.toString(message)
-        }
-      ]
-    });
-  }
-  _addCheck(check) {
-    return new _ZodBigInt({
-      ...this._def,
-      checks: [...this._def.checks, check]
-    });
-  }
-  positive(message) {
-    return this._addCheck({
-      kind: "min",
-      value: BigInt(0),
-      inclusive: false,
-      message: errorUtil.toString(message)
-    });
-  }
-  negative(message) {
-    return this._addCheck({
-      kind: "max",
-      value: BigInt(0),
-      inclusive: false,
-      message: errorUtil.toString(message)
-    });
-  }
-  nonpositive(message) {
-    return this._addCheck({
-      kind: "max",
-      value: BigInt(0),
-      inclusive: true,
-      message: errorUtil.toString(message)
-    });
-  }
-  nonnegative(message) {
-    return this._addCheck({
-      kind: "min",
-      value: BigInt(0),
-      inclusive: true,
-      message: errorUtil.toString(message)
-    });
-  }
-  multipleOf(value, message) {
-    return this._addCheck({
-      kind: "multipleOf",
-      value,
-      message: errorUtil.toString(message)
-    });
-  }
-  get minValue() {
-    let min = null;
-    for (const ch of this._def.checks) {
-      if (ch.kind === "min") {
-        if (min === null || ch.value > min)
-          min = ch.value;
-      }
-    }
-    return min;
-  }
-  get maxValue() {
-    let max = null;
-    for (const ch of this._def.checks) {
-      if (ch.kind === "max") {
-        if (max === null || ch.value < max)
-          max = ch.value;
-      }
-    }
-    return max;
-  }
-};
-ZodBigInt.create = (params) => {
-  return new ZodBigInt({
-    checks: [],
-    typeName: ZodFirstPartyTypeKind.ZodBigInt,
-    coerce: params?.coerce ?? false,
-    ...processCreateParams(params)
-  });
-};
-var ZodBoolean = class extends ZodType {
-  _parse(input) {
-    if (this._def.coerce) {
-      input.data = Boolean(input.data);
-    }
-    const parsedType = this._getType(input);
-    if (parsedType !== ZodParsedType.boolean) {
-      const ctx = this._getOrReturnCtx(input);
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.boolean,
-        received: ctx.parsedType
-      });
-      return INVALID;
-    }
-    return OK(input.data);
-  }
-};
-ZodBoolean.create = (params) => {
-  return new ZodBoolean({
-    typeName: ZodFirstPartyTypeKind.ZodBoolean,
-    coerce: params?.coerce || false,
-    ...processCreateParams(params)
-  });
-};
-var ZodDate = class _ZodDate extends ZodType {
-  _parse(input) {
-    if (this._def.coerce) {
-      input.data = new Date(input.data);
-    }
-    const parsedType = this._getType(input);
-    if (parsedType !== ZodParsedType.date) {
-      const ctx2 = this._getOrReturnCtx(input);
-      addIssueToContext(ctx2, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.date,
-        received: ctx2.parsedType
-      });
-      return INVALID;
-    }
-    if (Number.isNaN(input.data.getTime())) {
-      const ctx2 = this._getOrReturnCtx(input);
-      addIssueToContext(ctx2, {
-        code: ZodIssueCode.invalid_date
-      });
-      return INVALID;
-    }
-    const status = new ParseStatus();
-    let ctx = void 0;
-    for (const check of this._def.checks) {
-      if (check.kind === "min") {
-        if (input.data.getTime() < check.value) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.too_small,
-            message: check.message,
-            inclusive: true,
-            exact: false,
-            minimum: check.value,
-            type: "date"
-          });
-          status.dirty();
-        }
-      } else if (check.kind === "max") {
-        if (input.data.getTime() > check.value) {
-          ctx = this._getOrReturnCtx(input, ctx);
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.too_big,
-            message: check.message,
-            inclusive: true,
-            exact: false,
-            maximum: check.value,
-            type: "date"
-          });
-          status.dirty();
-        }
-      } else {
-        util.assertNever(check);
-      }
-    }
-    return {
-      status: status.value,
-      value: new Date(input.data.getTime())
-    };
-  }
-  _addCheck(check) {
-    return new _ZodDate({
-      ...this._def,
-      checks: [...this._def.checks, check]
-    });
-  }
-  min(minDate, message) {
-    return this._addCheck({
-      kind: "min",
-      value: minDate.getTime(),
-      message: errorUtil.toString(message)
-    });
-  }
-  max(maxDate, message) {
-    return this._addCheck({
-      kind: "max",
-      value: maxDate.getTime(),
-      message: errorUtil.toString(message)
-    });
-  }
-  get minDate() {
-    let min = null;
-    for (const ch of this._def.checks) {
-      if (ch.kind === "min") {
-        if (min === null || ch.value > min)
-          min = ch.value;
-      }
-    }
-    return min != null ? new Date(min) : null;
-  }
-  get maxDate() {
-    let max = null;
-    for (const ch of this._def.checks) {
-      if (ch.kind === "max") {
-        if (max === null || ch.value < max)
-          max = ch.value;
-      }
-    }
-    return max != null ? new Date(max) : null;
-  }
-};
-ZodDate.create = (params) => {
-  return new ZodDate({
-    checks: [],
-    coerce: params?.coerce || false,
-    typeName: ZodFirstPartyTypeKind.ZodDate,
-    ...processCreateParams(params)
-  });
-};
-var ZodSymbol = class extends ZodType {
-  _parse(input) {
-    const parsedType = this._getType(input);
-    if (parsedType !== ZodParsedType.symbol) {
-      const ctx = this._getOrReturnCtx(input);
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.symbol,
-        received: ctx.parsedType
-      });
-      return INVALID;
-    }
-    return OK(input.data);
-  }
-};
-ZodSymbol.create = (params) => {
-  return new ZodSymbol({
-    typeName: ZodFirstPartyTypeKind.ZodSymbol,
-    ...processCreateParams(params)
-  });
-};
-var ZodUndefined = class extends ZodType {
-  _parse(input) {
-    const parsedType = this._getType(input);
-    if (parsedType !== ZodParsedType.undefined) {
-      const ctx = this._getOrReturnCtx(input);
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.undefined,
-        received: ctx.parsedType
-      });
-      return INVALID;
-    }
-    return OK(input.data);
-  }
-};
-ZodUndefined.create = (params) => {
-  return new ZodUndefined({
-    typeName: ZodFirstPartyTypeKind.ZodUndefined,
-    ...processCreateParams(params)
-  });
-};
-var ZodNull = class extends ZodType {
-  _parse(input) {
-    const parsedType = this._getType(input);
-    if (parsedType !== ZodParsedType.null) {
-      const ctx = this._getOrReturnCtx(input);
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.null,
-        received: ctx.parsedType
-      });
-      return INVALID;
-    }
-    return OK(input.data);
-  }
-};
-ZodNull.create = (params) => {
-  return new ZodNull({
-    typeName: ZodFirstPartyTypeKind.ZodNull,
-    ...processCreateParams(params)
-  });
-};
-var ZodAny = class extends ZodType {
-  constructor() {
-    super(...arguments);
-    this._any = true;
-  }
-  _parse(input) {
-    return OK(input.data);
-  }
-};
-ZodAny.create = (params) => {
-  return new ZodAny({
-    typeName: ZodFirstPartyTypeKind.ZodAny,
-    ...processCreateParams(params)
-  });
-};
-var ZodUnknown = class extends ZodType {
-  constructor() {
-    super(...arguments);
-    this._unknown = true;
-  }
-  _parse(input) {
-    return OK(input.data);
-  }
-};
-ZodUnknown.create = (params) => {
-  return new ZodUnknown({
-    typeName: ZodFirstPartyTypeKind.ZodUnknown,
-    ...processCreateParams(params)
-  });
-};
-var ZodNever = class extends ZodType {
-  _parse(input) {
-    const ctx = this._getOrReturnCtx(input);
-    addIssueToContext(ctx, {
-      code: ZodIssueCode.invalid_type,
-      expected: ZodParsedType.never,
-      received: ctx.parsedType
-    });
-    return INVALID;
-  }
-};
-ZodNever.create = (params) => {
-  return new ZodNever({
-    typeName: ZodFirstPartyTypeKind.ZodNever,
-    ...processCreateParams(params)
-  });
-};
-var ZodVoid = class extends ZodType {
-  _parse(input) {
-    const parsedType = this._getType(input);
-    if (parsedType !== ZodParsedType.undefined) {
-      const ctx = this._getOrReturnCtx(input);
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.void,
-        received: ctx.parsedType
-      });
-      return INVALID;
-    }
-    return OK(input.data);
-  }
-};
-ZodVoid.create = (params) => {
-  return new ZodVoid({
-    typeName: ZodFirstPartyTypeKind.ZodVoid,
-    ...processCreateParams(params)
-  });
-};
-var ZodArray = class _ZodArray extends ZodType {
-  _parse(input) {
-    const { ctx, status } = this._processInputParams(input);
-    const def = this._def;
-    if (ctx.parsedType !== ZodParsedType.array) {
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.array,
-        received: ctx.parsedType
-      });
-      return INVALID;
-    }
-    if (def.exactLength !== null) {
-      const tooBig = ctx.data.length > def.exactLength.value;
-      const tooSmall = ctx.data.length < def.exactLength.value;
-      if (tooBig || tooSmall) {
-        addIssueToContext(ctx, {
-          code: tooBig ? ZodIssueCode.too_big : ZodIssueCode.too_small,
-          minimum: tooSmall ? def.exactLength.value : void 0,
-          maximum: tooBig ? def.exactLength.value : void 0,
-          type: "array",
-          inclusive: true,
-          exact: true,
-          message: def.exactLength.message
-        });
-        status.dirty();
-      }
-    }
-    if (def.minLength !== null) {
-      if (ctx.data.length < def.minLength.value) {
-        addIssueToContext(ctx, {
-          code: ZodIssueCode.too_small,
-          minimum: def.minLength.value,
-          type: "array",
-          inclusive: true,
-          exact: false,
-          message: def.minLength.message
-        });
-        status.dirty();
-      }
-    }
-    if (def.maxLength !== null) {
-      if (ctx.data.length > def.maxLength.value) {
-        addIssueToContext(ctx, {
-          code: ZodIssueCode.too_big,
-          maximum: def.maxLength.value,
-          type: "array",
-          inclusive: true,
-          exact: false,
-          message: def.maxLength.message
-        });
-        status.dirty();
-      }
-    }
-    if (ctx.common.async) {
-      return Promise.all([...ctx.data].map((item, i) => {
-        return def.type._parseAsync(new ParseInputLazyPath(ctx, item, ctx.path, i));
-      })).then((result2) => {
-        return ParseStatus.mergeArray(status, result2);
-      });
-    }
-    const result = [...ctx.data].map((item, i) => {
-      return def.type._parseSync(new ParseInputLazyPath(ctx, item, ctx.path, i));
-    });
-    return ParseStatus.mergeArray(status, result);
-  }
-  get element() {
-    return this._def.type;
-  }
-  min(minLength, message) {
-    return new _ZodArray({
-      ...this._def,
-      minLength: { value: minLength, message: errorUtil.toString(message) }
-    });
-  }
-  max(maxLength, message) {
-    return new _ZodArray({
-      ...this._def,
-      maxLength: { value: maxLength, message: errorUtil.toString(message) }
-    });
-  }
-  length(len, message) {
-    return new _ZodArray({
-      ...this._def,
-      exactLength: { value: len, message: errorUtil.toString(message) }
-    });
-  }
-  nonempty(message) {
-    return this.min(1, message);
-  }
-};
-ZodArray.create = (schema, params) => {
-  return new ZodArray({
-    type: schema,
-    minLength: null,
-    maxLength: null,
-    exactLength: null,
-    typeName: ZodFirstPartyTypeKind.ZodArray,
-    ...processCreateParams(params)
-  });
-};
-function deepPartialify(schema) {
-  if (schema instanceof ZodObject) {
-    const newShape = {};
-    for (const key in schema.shape) {
-      const fieldSchema = schema.shape[key];
-      newShape[key] = ZodOptional.create(deepPartialify(fieldSchema));
-    }
-    return new ZodObject({
-      ...schema._def,
-      shape: () => newShape
-    });
-  } else if (schema instanceof ZodArray) {
-    return new ZodArray({
-      ...schema._def,
-      type: deepPartialify(schema.element)
-    });
-  } else if (schema instanceof ZodOptional) {
-    return ZodOptional.create(deepPartialify(schema.unwrap()));
-  } else if (schema instanceof ZodNullable) {
-    return ZodNullable.create(deepPartialify(schema.unwrap()));
-  } else if (schema instanceof ZodTuple) {
-    return ZodTuple.create(schema.items.map((item) => deepPartialify(item)));
-  } else {
-    return schema;
-  }
-}
-var ZodObject = class _ZodObject extends ZodType {
-  constructor() {
-    super(...arguments);
-    this._cached = null;
-    this.nonstrict = this.passthrough;
-    this.augment = this.extend;
-  }
-  _getCached() {
-    if (this._cached !== null)
-      return this._cached;
-    const shape = this._def.shape();
-    const keys = util.objectKeys(shape);
-    this._cached = { shape, keys };
-    return this._cached;
-  }
-  _parse(input) {
-    const parsedType = this._getType(input);
-    if (parsedType !== ZodParsedType.object) {
-      const ctx2 = this._getOrReturnCtx(input);
-      addIssueToContext(ctx2, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.object,
-        received: ctx2.parsedType
-      });
-      return INVALID;
-    }
-    const { status, ctx } = this._processInputParams(input);
-    const { shape, keys: shapeKeys } = this._getCached();
-    const extraKeys = [];
-    if (!(this._def.catchall instanceof ZodNever && this._def.unknownKeys === "strip")) {
-      for (const key in ctx.data) {
-        if (!shapeKeys.includes(key)) {
-          extraKeys.push(key);
-        }
-      }
-    }
-    const pairs = [];
-    for (const key of shapeKeys) {
-      const keyValidator = shape[key];
-      const value = ctx.data[key];
-      pairs.push({
-        key: { status: "valid", value: key },
-        value: keyValidator._parse(new ParseInputLazyPath(ctx, value, ctx.path, key)),
-        alwaysSet: key in ctx.data
-      });
-    }
-    if (this._def.catchall instanceof ZodNever) {
-      const unknownKeys = this._def.unknownKeys;
-      if (unknownKeys === "passthrough") {
-        for (const key of extraKeys) {
-          pairs.push({
-            key: { status: "valid", value: key },
-            value: { status: "valid", value: ctx.data[key] }
-          });
-        }
-      } else if (unknownKeys === "strict") {
-        if (extraKeys.length > 0) {
-          addIssueToContext(ctx, {
-            code: ZodIssueCode.unrecognized_keys,
-            keys: extraKeys
-          });
-          status.dirty();
-        }
-      } else if (unknownKeys === "strip") {
-      } else {
-        throw new Error(`Internal ZodObject error: invalid unknownKeys value.`);
-      }
-    } else {
-      const catchall = this._def.catchall;
-      for (const key of extraKeys) {
-        const value = ctx.data[key];
-        pairs.push({
-          key: { status: "valid", value: key },
-          value: catchall._parse(
-            new ParseInputLazyPath(ctx, value, ctx.path, key)
-            //, ctx.child(key), value, getParsedType(value)
-          ),
-          alwaysSet: key in ctx.data
-        });
-      }
-    }
-    if (ctx.common.async) {
-      return Promise.resolve().then(async () => {
-        const syncPairs = [];
-        for (const pair of pairs) {
-          const key = await pair.key;
-          const value = await pair.value;
-          syncPairs.push({
-            key,
-            value,
-            alwaysSet: pair.alwaysSet
-          });
-        }
-        return syncPairs;
-      }).then((syncPairs) => {
-        return ParseStatus.mergeObjectSync(status, syncPairs);
-      });
-    } else {
-      return ParseStatus.mergeObjectSync(status, pairs);
-    }
-  }
-  get shape() {
-    return this._def.shape();
-  }
-  strict(message) {
-    errorUtil.errToObj;
-    return new _ZodObject({
-      ...this._def,
-      unknownKeys: "strict",
-      ...message !== void 0 ? {
-        errorMap: (issue, ctx) => {
-          const defaultError = this._def.errorMap?.(issue, ctx).message ?? ctx.defaultError;
-          if (issue.code === "unrecognized_keys")
-            return {
-              message: errorUtil.errToObj(message).message ?? defaultError
-            };
-          return {
-            message: defaultError
-          };
-        }
-      } : {}
-    });
-  }
-  strip() {
-    return new _ZodObject({
-      ...this._def,
-      unknownKeys: "strip"
-    });
-  }
-  passthrough() {
-    return new _ZodObject({
-      ...this._def,
-      unknownKeys: "passthrough"
-    });
-  }
-  // const AugmentFactory =
-  //   <Def extends ZodObjectDef>(def: Def) =>
-  //   <Augmentation extends ZodRawShape>(
-  //     augmentation: Augmentation
-  //   ): ZodObject<
-  //     extendShape<ReturnType<Def["shape"]>, Augmentation>,
-  //     Def["unknownKeys"],
-  //     Def["catchall"]
-  //   > => {
-  //     return new ZodObject({
-  //       ...def,
-  //       shape: () => ({
-  //         ...def.shape(),
-  //         ...augmentation,
-  //       }),
-  //     }) as any;
-  //   };
-  extend(augmentation) {
-    return new _ZodObject({
-      ...this._def,
-      shape: () => ({
-        ...this._def.shape(),
-        ...augmentation
-      })
-    });
-  }
-  /**
-   * Prior to zod@1.0.12 there was a bug in the
-   * inferred type of merged objects. Please
-   * upgrade if you are experiencing issues.
-   */
-  merge(merging) {
-    const merged = new _ZodObject({
-      unknownKeys: merging._def.unknownKeys,
-      catchall: merging._def.catchall,
-      shape: () => ({
-        ...this._def.shape(),
-        ...merging._def.shape()
-      }),
-      typeName: ZodFirstPartyTypeKind.ZodObject
-    });
-    return merged;
-  }
-  // merge<
-  //   Incoming extends AnyZodObject,
-  //   Augmentation extends Incoming["shape"],
-  //   NewOutput extends {
-  //     [k in keyof Augmentation | keyof Output]: k extends keyof Augmentation
-  //       ? Augmentation[k]["_output"]
-  //       : k extends keyof Output
-  //       ? Output[k]
-  //       : never;
-  //   },
-  //   NewInput extends {
-  //     [k in keyof Augmentation | keyof Input]: k extends keyof Augmentation
-  //       ? Augmentation[k]["_input"]
-  //       : k extends keyof Input
-  //       ? Input[k]
-  //       : never;
-  //   }
-  // >(
-  //   merging: Incoming
-  // ): ZodObject<
-  //   extendShape<T, ReturnType<Incoming["_def"]["shape"]>>,
-  //   Incoming["_def"]["unknownKeys"],
-  //   Incoming["_def"]["catchall"],
-  //   NewOutput,
-  //   NewInput
-  // > {
-  //   const merged: any = new ZodObject({
-  //     unknownKeys: merging._def.unknownKeys,
-  //     catchall: merging._def.catchall,
-  //     shape: () =>
-  //       objectUtil.mergeShapes(this._def.shape(), merging._def.shape()),
-  //     typeName: ZodFirstPartyTypeKind.ZodObject,
-  //   }) as any;
-  //   return merged;
-  // }
-  setKey(key, schema) {
-    return this.augment({ [key]: schema });
-  }
-  // merge<Incoming extends AnyZodObject>(
-  //   merging: Incoming
-  // ): //ZodObject<T & Incoming["_shape"], UnknownKeys, Catchall> = (merging) => {
-  // ZodObject<
-  //   extendShape<T, ReturnType<Incoming["_def"]["shape"]>>,
-  //   Incoming["_def"]["unknownKeys"],
-  //   Incoming["_def"]["catchall"]
-  // > {
-  //   // const mergedShape = objectUtil.mergeShapes(
-  //   //   this._def.shape(),
-  //   //   merging._def.shape()
-  //   // );
-  //   const merged: any = new ZodObject({
-  //     unknownKeys: merging._def.unknownKeys,
-  //     catchall: merging._def.catchall,
-  //     shape: () =>
-  //       objectUtil.mergeShapes(this._def.shape(), merging._def.shape()),
-  //     typeName: ZodFirstPartyTypeKind.ZodObject,
-  //   }) as any;
-  //   return merged;
-  // }
-  catchall(index) {
-    return new _ZodObject({
-      ...this._def,
-      catchall: index
-    });
-  }
-  pick(mask) {
-    const shape = {};
-    for (const key of util.objectKeys(mask)) {
-      if (mask[key] && this.shape[key]) {
-        shape[key] = this.shape[key];
-      }
-    }
-    return new _ZodObject({
-      ...this._def,
-      shape: () => shape
-    });
-  }
-  omit(mask) {
-    const shape = {};
-    for (const key of util.objectKeys(this.shape)) {
-      if (!mask[key]) {
-        shape[key] = this.shape[key];
-      }
-    }
-    return new _ZodObject({
-      ...this._def,
-      shape: () => shape
-    });
-  }
-  /**
-   * @deprecated
-   */
-  deepPartial() {
-    return deepPartialify(this);
-  }
-  partial(mask) {
-    const newShape = {};
-    for (const key of util.objectKeys(this.shape)) {
-      const fieldSchema = this.shape[key];
-      if (mask && !mask[key]) {
-        newShape[key] = fieldSchema;
-      } else {
-        newShape[key] = fieldSchema.optional();
-      }
-    }
-    return new _ZodObject({
-      ...this._def,
-      shape: () => newShape
-    });
-  }
-  required(mask) {
-    const newShape = {};
-    for (const key of util.objectKeys(this.shape)) {
-      if (mask && !mask[key]) {
-        newShape[key] = this.shape[key];
-      } else {
-        const fieldSchema = this.shape[key];
-        let newField = fieldSchema;
-        while (newField instanceof ZodOptional) {
-          newField = newField._def.innerType;
-        }
-        newShape[key] = newField;
-      }
-    }
-    return new _ZodObject({
-      ...this._def,
-      shape: () => newShape
-    });
-  }
-  keyof() {
-    return createZodEnum(util.objectKeys(this.shape));
-  }
-};
-ZodObject.create = (shape, params) => {
-  return new ZodObject({
-    shape: () => shape,
-    unknownKeys: "strip",
-    catchall: ZodNever.create(),
-    typeName: ZodFirstPartyTypeKind.ZodObject,
-    ...processCreateParams(params)
-  });
-};
-ZodObject.strictCreate = (shape, params) => {
-  return new ZodObject({
-    shape: () => shape,
-    unknownKeys: "strict",
-    catchall: ZodNever.create(),
-    typeName: ZodFirstPartyTypeKind.ZodObject,
-    ...processCreateParams(params)
-  });
-};
-ZodObject.lazycreate = (shape, params) => {
-  return new ZodObject({
-    shape,
-    unknownKeys: "strip",
-    catchall: ZodNever.create(),
-    typeName: ZodFirstPartyTypeKind.ZodObject,
-    ...processCreateParams(params)
-  });
-};
-var ZodUnion = class extends ZodType {
-  _parse(input) {
-    const { ctx } = this._processInputParams(input);
-    const options = this._def.options;
-    function handleResults(results) {
-      for (const result of results) {
-        if (result.result.status === "valid") {
-          return result.result;
-        }
-      }
-      for (const result of results) {
-        if (result.result.status === "dirty") {
-          ctx.common.issues.push(...result.ctx.common.issues);
-          return result.result;
-        }
-      }
-      const unionErrors = results.map((result) => new ZodError(result.ctx.common.issues));
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_union,
-        unionErrors
-      });
-      return INVALID;
-    }
-    if (ctx.common.async) {
-      return Promise.all(options.map(async (option) => {
-        const childCtx = {
-          ...ctx,
-          common: {
-            ...ctx.common,
-            issues: []
-          },
-          parent: null
-        };
-        return {
-          result: await option._parseAsync({
-            data: ctx.data,
-            path: ctx.path,
-            parent: childCtx
-          }),
-          ctx: childCtx
-        };
-      })).then(handleResults);
-    } else {
-      let dirty = void 0;
-      const issues = [];
-      for (const option of options) {
-        const childCtx = {
-          ...ctx,
-          common: {
-            ...ctx.common,
-            issues: []
-          },
-          parent: null
-        };
-        const result = option._parseSync({
-          data: ctx.data,
-          path: ctx.path,
-          parent: childCtx
-        });
-        if (result.status === "valid") {
-          return result;
-        } else if (result.status === "dirty" && !dirty) {
-          dirty = { result, ctx: childCtx };
-        }
-        if (childCtx.common.issues.length) {
-          issues.push(childCtx.common.issues);
-        }
-      }
-      if (dirty) {
-        ctx.common.issues.push(...dirty.ctx.common.issues);
-        return dirty.result;
-      }
-      const unionErrors = issues.map((issues2) => new ZodError(issues2));
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_union,
-        unionErrors
-      });
-      return INVALID;
-    }
-  }
-  get options() {
-    return this._def.options;
-  }
-};
-ZodUnion.create = (types, params) => {
-  return new ZodUnion({
-    options: types,
-    typeName: ZodFirstPartyTypeKind.ZodUnion,
-    ...processCreateParams(params)
-  });
-};
-var getDiscriminator = (type) => {
-  if (type instanceof ZodLazy) {
-    return getDiscriminator(type.schema);
-  } else if (type instanceof ZodEffects) {
-    return getDiscriminator(type.innerType());
-  } else if (type instanceof ZodLiteral) {
-    return [type.value];
-  } else if (type instanceof ZodEnum) {
-    return type.options;
-  } else if (type instanceof ZodNativeEnum) {
-    return util.objectValues(type.enum);
-  } else if (type instanceof ZodDefault) {
-    return getDiscriminator(type._def.innerType);
-  } else if (type instanceof ZodUndefined) {
-    return [void 0];
-  } else if (type instanceof ZodNull) {
-    return [null];
-  } else if (type instanceof ZodOptional) {
-    return [void 0, ...getDiscriminator(type.unwrap())];
-  } else if (type instanceof ZodNullable) {
-    return [null, ...getDiscriminator(type.unwrap())];
-  } else if (type instanceof ZodBranded) {
-    return getDiscriminator(type.unwrap());
-  } else if (type instanceof ZodReadonly) {
-    return getDiscriminator(type.unwrap());
-  } else if (type instanceof ZodCatch) {
-    return getDiscriminator(type._def.innerType);
-  } else {
-    return [];
-  }
-};
-var ZodDiscriminatedUnion = class _ZodDiscriminatedUnion extends ZodType {
-  _parse(input) {
-    const { ctx } = this._processInputParams(input);
-    if (ctx.parsedType !== ZodParsedType.object) {
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.object,
-        received: ctx.parsedType
-      });
-      return INVALID;
-    }
-    const discriminator = this.discriminator;
-    const discriminatorValue = ctx.data[discriminator];
-    const option = this.optionsMap.get(discriminatorValue);
-    if (!option) {
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_union_discriminator,
-        options: Array.from(this.optionsMap.keys()),
-        path: [discriminator]
-      });
-      return INVALID;
-    }
-    if (ctx.common.async) {
-      return option._parseAsync({
-        data: ctx.data,
-        path: ctx.path,
-        parent: ctx
-      });
-    } else {
-      return option._parseSync({
-        data: ctx.data,
-        path: ctx.path,
-        parent: ctx
-      });
-    }
-  }
-  get discriminator() {
-    return this._def.discriminator;
-  }
-  get options() {
-    return this._def.options;
-  }
-  get optionsMap() {
-    return this._def.optionsMap;
-  }
-  /**
-   * The constructor of the discriminated union schema. Its behaviour is very similar to that of the normal z.union() constructor.
-   * However, it only allows a union of objects, all of which need to share a discriminator property. This property must
-   * have a different value for each object in the union.
-   * @param discriminator the name of the discriminator property
-   * @param types an array of object schemas
-   * @param params
-   */
-  static create(discriminator, options, params) {
-    const optionsMap = /* @__PURE__ */ new Map();
-    for (const type of options) {
-      const discriminatorValues = getDiscriminator(type.shape[discriminator]);
-      if (!discriminatorValues.length) {
-        throw new Error(`A discriminator value for key \`${discriminator}\` could not be extracted from all schema options`);
-      }
-      for (const value of discriminatorValues) {
-        if (optionsMap.has(value)) {
-          throw new Error(`Discriminator property ${String(discriminator)} has duplicate value ${String(value)}`);
-        }
-        optionsMap.set(value, type);
-      }
-    }
-    return new _ZodDiscriminatedUnion({
-      typeName: ZodFirstPartyTypeKind.ZodDiscriminatedUnion,
-      discriminator,
-      options,
-      optionsMap,
-      ...processCreateParams(params)
-    });
-  }
-};
-function mergeValues(a, b) {
-  const aType = getParsedType(a);
-  const bType = getParsedType(b);
-  if (a === b) {
-    return { valid: true, data: a };
-  } else if (aType === ZodParsedType.object && bType === ZodParsedType.object) {
-    const bKeys = util.objectKeys(b);
-    const sharedKeys = util.objectKeys(a).filter((key) => bKeys.indexOf(key) !== -1);
-    const newObj = { ...a, ...b };
-    for (const key of sharedKeys) {
-      const sharedValue = mergeValues(a[key], b[key]);
-      if (!sharedValue.valid) {
-        return { valid: false };
-      }
-      newObj[key] = sharedValue.data;
-    }
-    return { valid: true, data: newObj };
-  } else if (aType === ZodParsedType.array && bType === ZodParsedType.array) {
-    if (a.length !== b.length) {
-      return { valid: false };
-    }
-    const newArray = [];
-    for (let index = 0; index < a.length; index++) {
-      const itemA = a[index];
-      const itemB = b[index];
-      const sharedValue = mergeValues(itemA, itemB);
-      if (!sharedValue.valid) {
-        return { valid: false };
-      }
-      newArray.push(sharedValue.data);
-    }
-    return { valid: true, data: newArray };
-  } else if (aType === ZodParsedType.date && bType === ZodParsedType.date && +a === +b) {
-    return { valid: true, data: a };
-  } else {
-    return { valid: false };
-  }
-}
-var ZodIntersection = class extends ZodType {
-  _parse(input) {
-    const { status, ctx } = this._processInputParams(input);
-    const handleParsed = (parsedLeft, parsedRight) => {
-      if (isAborted(parsedLeft) || isAborted(parsedRight)) {
-        return INVALID;
-      }
-      const merged = mergeValues(parsedLeft.value, parsedRight.value);
-      if (!merged.valid) {
-        addIssueToContext(ctx, {
-          code: ZodIssueCode.invalid_intersection_types
-        });
-        return INVALID;
-      }
-      if (isDirty(parsedLeft) || isDirty(parsedRight)) {
-        status.dirty();
-      }
-      return { status: status.value, value: merged.data };
-    };
-    if (ctx.common.async) {
-      return Promise.all([
-        this._def.left._parseAsync({
-          data: ctx.data,
-          path: ctx.path,
-          parent: ctx
-        }),
-        this._def.right._parseAsync({
-          data: ctx.data,
-          path: ctx.path,
-          parent: ctx
-        })
-      ]).then(([left, right]) => handleParsed(left, right));
-    } else {
-      return handleParsed(this._def.left._parseSync({
-        data: ctx.data,
-        path: ctx.path,
-        parent: ctx
-      }), this._def.right._parseSync({
-        data: ctx.data,
-        path: ctx.path,
-        parent: ctx
-      }));
-    }
-  }
-};
-ZodIntersection.create = (left, right, params) => {
-  return new ZodIntersection({
-    left,
-    right,
-    typeName: ZodFirstPartyTypeKind.ZodIntersection,
-    ...processCreateParams(params)
-  });
-};
-var ZodTuple = class _ZodTuple extends ZodType {
-  _parse(input) {
-    const { status, ctx } = this._processInputParams(input);
-    if (ctx.parsedType !== ZodParsedType.array) {
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.array,
-        received: ctx.parsedType
-      });
-      return INVALID;
-    }
-    if (ctx.data.length < this._def.items.length) {
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.too_small,
-        minimum: this._def.items.length,
-        inclusive: true,
-        exact: false,
-        type: "array"
-      });
-      return INVALID;
-    }
-    const rest = this._def.rest;
-    if (!rest && ctx.data.length > this._def.items.length) {
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.too_big,
-        maximum: this._def.items.length,
-        inclusive: true,
-        exact: false,
-        type: "array"
-      });
-      status.dirty();
-    }
-    const items = [...ctx.data].map((item, itemIndex) => {
-      const schema = this._def.items[itemIndex] || this._def.rest;
-      if (!schema)
-        return null;
-      return schema._parse(new ParseInputLazyPath(ctx, item, ctx.path, itemIndex));
-    }).filter((x) => !!x);
-    if (ctx.common.async) {
-      return Promise.all(items).then((results) => {
-        return ParseStatus.mergeArray(status, results);
-      });
-    } else {
-      return ParseStatus.mergeArray(status, items);
-    }
-  }
-  get items() {
-    return this._def.items;
-  }
-  rest(rest) {
-    return new _ZodTuple({
-      ...this._def,
-      rest
-    });
-  }
-};
-ZodTuple.create = (schemas, params) => {
-  if (!Array.isArray(schemas)) {
-    throw new Error("You must pass an array of schemas to z.tuple([ ... ])");
-  }
-  return new ZodTuple({
-    items: schemas,
-    typeName: ZodFirstPartyTypeKind.ZodTuple,
-    rest: null,
-    ...processCreateParams(params)
-  });
-};
-var ZodRecord = class _ZodRecord extends ZodType {
-  get keySchema() {
-    return this._def.keyType;
-  }
-  get valueSchema() {
-    return this._def.valueType;
-  }
-  _parse(input) {
-    const { status, ctx } = this._processInputParams(input);
-    if (ctx.parsedType !== ZodParsedType.object) {
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.object,
-        received: ctx.parsedType
-      });
-      return INVALID;
-    }
-    const pairs = [];
-    const keyType = this._def.keyType;
-    const valueType = this._def.valueType;
-    for (const key in ctx.data) {
-      pairs.push({
-        key: keyType._parse(new ParseInputLazyPath(ctx, key, ctx.path, key)),
-        value: valueType._parse(new ParseInputLazyPath(ctx, ctx.data[key], ctx.path, key)),
-        alwaysSet: key in ctx.data
-      });
-    }
-    if (ctx.common.async) {
-      return ParseStatus.mergeObjectAsync(status, pairs);
-    } else {
-      return ParseStatus.mergeObjectSync(status, pairs);
-    }
-  }
-  get element() {
-    return this._def.valueType;
-  }
-  static create(first, second, third) {
-    if (second instanceof ZodType) {
-      return new _ZodRecord({
-        keyType: first,
-        valueType: second,
-        typeName: ZodFirstPartyTypeKind.ZodRecord,
-        ...processCreateParams(third)
-      });
-    }
-    return new _ZodRecord({
-      keyType: ZodString.create(),
-      valueType: first,
-      typeName: ZodFirstPartyTypeKind.ZodRecord,
-      ...processCreateParams(second)
-    });
-  }
-};
-var ZodMap = class extends ZodType {
-  get keySchema() {
-    return this._def.keyType;
-  }
-  get valueSchema() {
-    return this._def.valueType;
-  }
-  _parse(input) {
-    const { status, ctx } = this._processInputParams(input);
-    if (ctx.parsedType !== ZodParsedType.map) {
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.map,
-        received: ctx.parsedType
-      });
-      return INVALID;
-    }
-    const keyType = this._def.keyType;
-    const valueType = this._def.valueType;
-    const pairs = [...ctx.data.entries()].map(([key, value], index) => {
-      return {
-        key: keyType._parse(new ParseInputLazyPath(ctx, key, ctx.path, [index, "key"])),
-        value: valueType._parse(new ParseInputLazyPath(ctx, value, ctx.path, [index, "value"]))
-      };
-    });
-    if (ctx.common.async) {
-      const finalMap = /* @__PURE__ */ new Map();
-      return Promise.resolve().then(async () => {
-        for (const pair of pairs) {
-          const key = await pair.key;
-          const value = await pair.value;
-          if (key.status === "aborted" || value.status === "aborted") {
-            return INVALID;
-          }
-          if (key.status === "dirty" || value.status === "dirty") {
-            status.dirty();
-          }
-          finalMap.set(key.value, value.value);
-        }
-        return { status: status.value, value: finalMap };
-      });
-    } else {
-      const finalMap = /* @__PURE__ */ new Map();
-      for (const pair of pairs) {
-        const key = pair.key;
-        const value = pair.value;
-        if (key.status === "aborted" || value.status === "aborted") {
-          return INVALID;
-        }
-        if (key.status === "dirty" || value.status === "dirty") {
-          status.dirty();
-        }
-        finalMap.set(key.value, value.value);
-      }
-      return { status: status.value, value: finalMap };
-    }
-  }
-};
-ZodMap.create = (keyType, valueType, params) => {
-  return new ZodMap({
-    valueType,
-    keyType,
-    typeName: ZodFirstPartyTypeKind.ZodMap,
-    ...processCreateParams(params)
-  });
-};
-var ZodSet = class _ZodSet extends ZodType {
-  _parse(input) {
-    const { status, ctx } = this._processInputParams(input);
-    if (ctx.parsedType !== ZodParsedType.set) {
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.set,
-        received: ctx.parsedType
-      });
-      return INVALID;
-    }
-    const def = this._def;
-    if (def.minSize !== null) {
-      if (ctx.data.size < def.minSize.value) {
-        addIssueToContext(ctx, {
-          code: ZodIssueCode.too_small,
-          minimum: def.minSize.value,
-          type: "set",
-          inclusive: true,
-          exact: false,
-          message: def.minSize.message
-        });
-        status.dirty();
-      }
-    }
-    if (def.maxSize !== null) {
-      if (ctx.data.size > def.maxSize.value) {
-        addIssueToContext(ctx, {
-          code: ZodIssueCode.too_big,
-          maximum: def.maxSize.value,
-          type: "set",
-          inclusive: true,
-          exact: false,
-          message: def.maxSize.message
-        });
-        status.dirty();
-      }
-    }
-    const valueType = this._def.valueType;
-    function finalizeSet(elements2) {
-      const parsedSet = /* @__PURE__ */ new Set();
-      for (const element of elements2) {
-        if (element.status === "aborted")
-          return INVALID;
-        if (element.status === "dirty")
-          status.dirty();
-        parsedSet.add(element.value);
-      }
-      return { status: status.value, value: parsedSet };
-    }
-    const elements = [...ctx.data.values()].map((item, i) => valueType._parse(new ParseInputLazyPath(ctx, item, ctx.path, i)));
-    if (ctx.common.async) {
-      return Promise.all(elements).then((elements2) => finalizeSet(elements2));
-    } else {
-      return finalizeSet(elements);
-    }
-  }
-  min(minSize, message) {
-    return new _ZodSet({
-      ...this._def,
-      minSize: { value: minSize, message: errorUtil.toString(message) }
-    });
-  }
-  max(maxSize, message) {
-    return new _ZodSet({
-      ...this._def,
-      maxSize: { value: maxSize, message: errorUtil.toString(message) }
-    });
-  }
-  size(size, message) {
-    return this.min(size, message).max(size, message);
-  }
-  nonempty(message) {
-    return this.min(1, message);
-  }
-};
-ZodSet.create = (valueType, params) => {
-  return new ZodSet({
-    valueType,
-    minSize: null,
-    maxSize: null,
-    typeName: ZodFirstPartyTypeKind.ZodSet,
-    ...processCreateParams(params)
-  });
-};
-var ZodFunction = class _ZodFunction extends ZodType {
-  constructor() {
-    super(...arguments);
-    this.validate = this.implement;
-  }
-  _parse(input) {
-    const { ctx } = this._processInputParams(input);
-    if (ctx.parsedType !== ZodParsedType.function) {
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.function,
-        received: ctx.parsedType
-      });
-      return INVALID;
-    }
-    function makeArgsIssue(args, error) {
-      return makeIssue({
-        data: args,
-        path: ctx.path,
-        errorMaps: [ctx.common.contextualErrorMap, ctx.schemaErrorMap, getErrorMap(), en_default].filter((x) => !!x),
-        issueData: {
-          code: ZodIssueCode.invalid_arguments,
-          argumentsError: error
-        }
-      });
-    }
-    function makeReturnsIssue(returns, error) {
-      return makeIssue({
-        data: returns,
-        path: ctx.path,
-        errorMaps: [ctx.common.contextualErrorMap, ctx.schemaErrorMap, getErrorMap(), en_default].filter((x) => !!x),
-        issueData: {
-          code: ZodIssueCode.invalid_return_type,
-          returnTypeError: error
-        }
-      });
-    }
-    const params = { errorMap: ctx.common.contextualErrorMap };
-    const fn = ctx.data;
-    if (this._def.returns instanceof ZodPromise) {
-      const me = this;
-      return OK(async function(...args) {
-        const error = new ZodError([]);
-        const parsedArgs = await me._def.args.parseAsync(args, params).catch((e) => {
-          error.addIssue(makeArgsIssue(args, e));
-          throw error;
-        });
-        const result = await Reflect.apply(fn, this, parsedArgs);
-        const parsedReturns = await me._def.returns._def.type.parseAsync(result, params).catch((e) => {
-          error.addIssue(makeReturnsIssue(result, e));
-          throw error;
-        });
-        return parsedReturns;
-      });
-    } else {
-      const me = this;
-      return OK(function(...args) {
-        const parsedArgs = me._def.args.safeParse(args, params);
-        if (!parsedArgs.success) {
-          throw new ZodError([makeArgsIssue(args, parsedArgs.error)]);
-        }
-        const result = Reflect.apply(fn, this, parsedArgs.data);
-        const parsedReturns = me._def.returns.safeParse(result, params);
-        if (!parsedReturns.success) {
-          throw new ZodError([makeReturnsIssue(result, parsedReturns.error)]);
-        }
-        return parsedReturns.data;
-      });
-    }
-  }
-  parameters() {
-    return this._def.args;
-  }
-  returnType() {
-    return this._def.returns;
-  }
-  args(...items) {
-    return new _ZodFunction({
-      ...this._def,
-      args: ZodTuple.create(items).rest(ZodUnknown.create())
-    });
-  }
-  returns(returnType) {
-    return new _ZodFunction({
-      ...this._def,
-      returns: returnType
-    });
-  }
-  implement(func) {
-    const validatedFunc = this.parse(func);
-    return validatedFunc;
-  }
-  strictImplement(func) {
-    const validatedFunc = this.parse(func);
-    return validatedFunc;
-  }
-  static create(args, returns, params) {
-    return new _ZodFunction({
-      args: args ? args : ZodTuple.create([]).rest(ZodUnknown.create()),
-      returns: returns || ZodUnknown.create(),
-      typeName: ZodFirstPartyTypeKind.ZodFunction,
-      ...processCreateParams(params)
-    });
-  }
-};
-var ZodLazy = class extends ZodType {
-  get schema() {
-    return this._def.getter();
-  }
-  _parse(input) {
-    const { ctx } = this._processInputParams(input);
-    const lazySchema = this._def.getter();
-    return lazySchema._parse({ data: ctx.data, path: ctx.path, parent: ctx });
-  }
-};
-ZodLazy.create = (getter, params) => {
-  return new ZodLazy({
-    getter,
-    typeName: ZodFirstPartyTypeKind.ZodLazy,
-    ...processCreateParams(params)
-  });
-};
-var ZodLiteral = class extends ZodType {
-  _parse(input) {
-    if (input.data !== this._def.value) {
-      const ctx = this._getOrReturnCtx(input);
-      addIssueToContext(ctx, {
-        received: ctx.data,
-        code: ZodIssueCode.invalid_literal,
-        expected: this._def.value
-      });
-      return INVALID;
-    }
-    return { status: "valid", value: input.data };
-  }
-  get value() {
-    return this._def.value;
-  }
-};
-ZodLiteral.create = (value, params) => {
-  return new ZodLiteral({
-    value,
-    typeName: ZodFirstPartyTypeKind.ZodLiteral,
-    ...processCreateParams(params)
-  });
-};
-function createZodEnum(values, params) {
-  return new ZodEnum({
-    values,
-    typeName: ZodFirstPartyTypeKind.ZodEnum,
-    ...processCreateParams(params)
-  });
-}
-var ZodEnum = class _ZodEnum extends ZodType {
-  _parse(input) {
-    if (typeof input.data !== "string") {
-      const ctx = this._getOrReturnCtx(input);
-      const expectedValues = this._def.values;
-      addIssueToContext(ctx, {
-        expected: util.joinValues(expectedValues),
-        received: ctx.parsedType,
-        code: ZodIssueCode.invalid_type
-      });
-      return INVALID;
-    }
-    if (!this._cache) {
-      this._cache = new Set(this._def.values);
-    }
-    if (!this._cache.has(input.data)) {
-      const ctx = this._getOrReturnCtx(input);
-      const expectedValues = this._def.values;
-      addIssueToContext(ctx, {
-        received: ctx.data,
-        code: ZodIssueCode.invalid_enum_value,
-        options: expectedValues
-      });
-      return INVALID;
-    }
-    return OK(input.data);
-  }
-  get options() {
-    return this._def.values;
-  }
-  get enum() {
-    const enumValues = {};
-    for (const val of this._def.values) {
-      enumValues[val] = val;
-    }
-    return enumValues;
-  }
-  get Values() {
-    const enumValues = {};
-    for (const val of this._def.values) {
-      enumValues[val] = val;
-    }
-    return enumValues;
-  }
-  get Enum() {
-    const enumValues = {};
-    for (const val of this._def.values) {
-      enumValues[val] = val;
-    }
-    return enumValues;
-  }
-  extract(values, newDef = this._def) {
-    return _ZodEnum.create(values, {
-      ...this._def,
-      ...newDef
-    });
-  }
-  exclude(values, newDef = this._def) {
-    return _ZodEnum.create(this.options.filter((opt) => !values.includes(opt)), {
-      ...this._def,
-      ...newDef
-    });
-  }
-};
-ZodEnum.create = createZodEnum;
-var ZodNativeEnum = class extends ZodType {
-  _parse(input) {
-    const nativeEnumValues = util.getValidEnumValues(this._def.values);
-    const ctx = this._getOrReturnCtx(input);
-    if (ctx.parsedType !== ZodParsedType.string && ctx.parsedType !== ZodParsedType.number) {
-      const expectedValues = util.objectValues(nativeEnumValues);
-      addIssueToContext(ctx, {
-        expected: util.joinValues(expectedValues),
-        received: ctx.parsedType,
-        code: ZodIssueCode.invalid_type
-      });
-      return INVALID;
-    }
-    if (!this._cache) {
-      this._cache = new Set(util.getValidEnumValues(this._def.values));
-    }
-    if (!this._cache.has(input.data)) {
-      const expectedValues = util.objectValues(nativeEnumValues);
-      addIssueToContext(ctx, {
-        received: ctx.data,
-        code: ZodIssueCode.invalid_enum_value,
-        options: expectedValues
-      });
-      return INVALID;
-    }
-    return OK(input.data);
-  }
-  get enum() {
-    return this._def.values;
-  }
-};
-ZodNativeEnum.create = (values, params) => {
-  return new ZodNativeEnum({
-    values,
-    typeName: ZodFirstPartyTypeKind.ZodNativeEnum,
-    ...processCreateParams(params)
-  });
-};
-var ZodPromise = class extends ZodType {
-  unwrap() {
-    return this._def.type;
-  }
-  _parse(input) {
-    const { ctx } = this._processInputParams(input);
-    if (ctx.parsedType !== ZodParsedType.promise && ctx.common.async === false) {
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.promise,
-        received: ctx.parsedType
-      });
-      return INVALID;
-    }
-    const promisified = ctx.parsedType === ZodParsedType.promise ? ctx.data : Promise.resolve(ctx.data);
-    return OK(promisified.then((data) => {
-      return this._def.type.parseAsync(data, {
-        path: ctx.path,
-        errorMap: ctx.common.contextualErrorMap
-      });
-    }));
-  }
-};
-ZodPromise.create = (schema, params) => {
-  return new ZodPromise({
-    type: schema,
-    typeName: ZodFirstPartyTypeKind.ZodPromise,
-    ...processCreateParams(params)
-  });
-};
-var ZodEffects = class extends ZodType {
-  innerType() {
-    return this._def.schema;
-  }
-  sourceType() {
-    return this._def.schema._def.typeName === ZodFirstPartyTypeKind.ZodEffects ? this._def.schema.sourceType() : this._def.schema;
-  }
-  _parse(input) {
-    const { status, ctx } = this._processInputParams(input);
-    const effect = this._def.effect || null;
-    const checkCtx = {
-      addIssue: (arg) => {
-        addIssueToContext(ctx, arg);
-        if (arg.fatal) {
-          status.abort();
-        } else {
-          status.dirty();
-        }
-      },
-      get path() {
-        return ctx.path;
-      }
-    };
-    checkCtx.addIssue = checkCtx.addIssue.bind(checkCtx);
-    if (effect.type === "preprocess") {
-      const processed = effect.transform(ctx.data, checkCtx);
-      if (ctx.common.async) {
-        return Promise.resolve(processed).then(async (processed2) => {
-          if (status.value === "aborted")
-            return INVALID;
-          const result = await this._def.schema._parseAsync({
-            data: processed2,
-            path: ctx.path,
-            parent: ctx
-          });
-          if (result.status === "aborted")
-            return INVALID;
-          if (result.status === "dirty")
-            return DIRTY(result.value);
-          if (status.value === "dirty")
-            return DIRTY(result.value);
-          return result;
-        });
-      } else {
-        if (status.value === "aborted")
-          return INVALID;
-        const result = this._def.schema._parseSync({
-          data: processed,
-          path: ctx.path,
-          parent: ctx
-        });
-        if (result.status === "aborted")
-          return INVALID;
-        if (result.status === "dirty")
-          return DIRTY(result.value);
-        if (status.value === "dirty")
-          return DIRTY(result.value);
-        return result;
-      }
-    }
-    if (effect.type === "refinement") {
-      const executeRefinement = (acc) => {
-        const result = effect.refinement(acc, checkCtx);
-        if (ctx.common.async) {
-          return Promise.resolve(result);
-        }
-        if (result instanceof Promise) {
-          throw new Error("Async refinement encountered during synchronous parse operation. Use .parseAsync instead.");
-        }
-        return acc;
-      };
-      if (ctx.common.async === false) {
-        const inner = this._def.schema._parseSync({
-          data: ctx.data,
-          path: ctx.path,
-          parent: ctx
-        });
-        if (inner.status === "aborted")
-          return INVALID;
-        if (inner.status === "dirty")
-          status.dirty();
-        executeRefinement(inner.value);
-        return { status: status.value, value: inner.value };
-      } else {
-        return this._def.schema._parseAsync({ data: ctx.data, path: ctx.path, parent: ctx }).then((inner) => {
-          if (inner.status === "aborted")
-            return INVALID;
-          if (inner.status === "dirty")
-            status.dirty();
-          return executeRefinement(inner.value).then(() => {
-            return { status: status.value, value: inner.value };
-          });
-        });
-      }
-    }
-    if (effect.type === "transform") {
-      if (ctx.common.async === false) {
-        const base = this._def.schema._parseSync({
-          data: ctx.data,
-          path: ctx.path,
-          parent: ctx
-        });
-        if (!isValid(base))
-          return INVALID;
-        const result = effect.transform(base.value, checkCtx);
-        if (result instanceof Promise) {
-          throw new Error(`Asynchronous transform encountered during synchronous parse operation. Use .parseAsync instead.`);
-        }
-        return { status: status.value, value: result };
-      } else {
-        return this._def.schema._parseAsync({ data: ctx.data, path: ctx.path, parent: ctx }).then((base) => {
-          if (!isValid(base))
-            return INVALID;
-          return Promise.resolve(effect.transform(base.value, checkCtx)).then((result) => ({
-            status: status.value,
-            value: result
-          }));
-        });
-      }
-    }
-    util.assertNever(effect);
-  }
-};
-ZodEffects.create = (schema, effect, params) => {
-  return new ZodEffects({
-    schema,
-    typeName: ZodFirstPartyTypeKind.ZodEffects,
-    effect,
-    ...processCreateParams(params)
-  });
-};
-ZodEffects.createWithPreprocess = (preprocess, schema, params) => {
-  return new ZodEffects({
-    schema,
-    effect: { type: "preprocess", transform: preprocess },
-    typeName: ZodFirstPartyTypeKind.ZodEffects,
-    ...processCreateParams(params)
-  });
-};
-var ZodOptional = class extends ZodType {
-  _parse(input) {
-    const parsedType = this._getType(input);
-    if (parsedType === ZodParsedType.undefined) {
-      return OK(void 0);
-    }
-    return this._def.innerType._parse(input);
-  }
-  unwrap() {
-    return this._def.innerType;
-  }
-};
-ZodOptional.create = (type, params) => {
-  return new ZodOptional({
-    innerType: type,
-    typeName: ZodFirstPartyTypeKind.ZodOptional,
-    ...processCreateParams(params)
-  });
-};
-var ZodNullable = class extends ZodType {
-  _parse(input) {
-    const parsedType = this._getType(input);
-    if (parsedType === ZodParsedType.null) {
-      return OK(null);
-    }
-    return this._def.innerType._parse(input);
-  }
-  unwrap() {
-    return this._def.innerType;
-  }
-};
-ZodNullable.create = (type, params) => {
-  return new ZodNullable({
-    innerType: type,
-    typeName: ZodFirstPartyTypeKind.ZodNullable,
-    ...processCreateParams(params)
-  });
-};
-var ZodDefault = class extends ZodType {
-  _parse(input) {
-    const { ctx } = this._processInputParams(input);
-    let data = ctx.data;
-    if (ctx.parsedType === ZodParsedType.undefined) {
-      data = this._def.defaultValue();
-    }
-    return this._def.innerType._parse({
-      data,
-      path: ctx.path,
-      parent: ctx
-    });
-  }
-  removeDefault() {
-    return this._def.innerType;
-  }
-};
-ZodDefault.create = (type, params) => {
-  return new ZodDefault({
-    innerType: type,
-    typeName: ZodFirstPartyTypeKind.ZodDefault,
-    defaultValue: typeof params.default === "function" ? params.default : () => params.default,
-    ...processCreateParams(params)
-  });
-};
-var ZodCatch = class extends ZodType {
-  _parse(input) {
-    const { ctx } = this._processInputParams(input);
-    const newCtx = {
-      ...ctx,
-      common: {
-        ...ctx.common,
-        issues: []
-      }
-    };
-    const result = this._def.innerType._parse({
-      data: newCtx.data,
-      path: newCtx.path,
-      parent: {
-        ...newCtx
-      }
-    });
-    if (isAsync(result)) {
-      return result.then((result2) => {
-        return {
-          status: "valid",
-          value: result2.status === "valid" ? result2.value : this._def.catchValue({
-            get error() {
-              return new ZodError(newCtx.common.issues);
-            },
-            input: newCtx.data
-          })
-        };
-      });
-    } else {
-      return {
-        status: "valid",
-        value: result.status === "valid" ? result.value : this._def.catchValue({
-          get error() {
-            return new ZodError(newCtx.common.issues);
-          },
-          input: newCtx.data
-        })
-      };
-    }
-  }
-  removeCatch() {
-    return this._def.innerType;
-  }
-};
-ZodCatch.create = (type, params) => {
-  return new ZodCatch({
-    innerType: type,
-    typeName: ZodFirstPartyTypeKind.ZodCatch,
-    catchValue: typeof params.catch === "function" ? params.catch : () => params.catch,
-    ...processCreateParams(params)
-  });
-};
-var ZodNaN = class extends ZodType {
-  _parse(input) {
-    const parsedType = this._getType(input);
-    if (parsedType !== ZodParsedType.nan) {
-      const ctx = this._getOrReturnCtx(input);
-      addIssueToContext(ctx, {
-        code: ZodIssueCode.invalid_type,
-        expected: ZodParsedType.nan,
-        received: ctx.parsedType
-      });
-      return INVALID;
-    }
-    return { status: "valid", value: input.data };
-  }
-};
-ZodNaN.create = (params) => {
-  return new ZodNaN({
-    typeName: ZodFirstPartyTypeKind.ZodNaN,
-    ...processCreateParams(params)
-  });
-};
-var ZodBranded = class extends ZodType {
-  _parse(input) {
-    const { ctx } = this._processInputParams(input);
-    const data = ctx.data;
-    return this._def.type._parse({
-      data,
-      path: ctx.path,
-      parent: ctx
-    });
-  }
-  unwrap() {
-    return this._def.type;
-  }
-};
-var ZodPipeline = class _ZodPipeline extends ZodType {
-  _parse(input) {
-    const { status, ctx } = this._processInputParams(input);
-    if (ctx.common.async) {
-      const handleAsync = async () => {
-        const inResult = await this._def.in._parseAsync({
-          data: ctx.data,
-          path: ctx.path,
-          parent: ctx
-        });
-        if (inResult.status === "aborted")
-          return INVALID;
-        if (inResult.status === "dirty") {
-          status.dirty();
-          return DIRTY(inResult.value);
-        } else {
-          return this._def.out._parseAsync({
-            data: inResult.value,
-            path: ctx.path,
-            parent: ctx
-          });
-        }
-      };
-      return handleAsync();
-    } else {
-      const inResult = this._def.in._parseSync({
-        data: ctx.data,
-        path: ctx.path,
-        parent: ctx
-      });
-      if (inResult.status === "aborted")
-        return INVALID;
-      if (inResult.status === "dirty") {
-        status.dirty();
-        return {
-          status: "dirty",
-          value: inResult.value
-        };
-      } else {
-        return this._def.out._parseSync({
-          data: inResult.value,
-          path: ctx.path,
-          parent: ctx
-        });
-      }
-    }
-  }
-  static create(a, b) {
-    return new _ZodPipeline({
-      in: a,
-      out: b,
-      typeName: ZodFirstPartyTypeKind.ZodPipeline
-    });
-  }
-};
-var ZodReadonly = class extends ZodType {
-  _parse(input) {
-    const result = this._def.innerType._parse(input);
-    const freeze = (data) => {
-      if (isValid(data)) {
-        data.value = Object.freeze(data.value);
-      }
-      return data;
-    };
-    return isAsync(result) ? result.then((data) => freeze(data)) : freeze(result);
-  }
-  unwrap() {
-    return this._def.innerType;
-  }
-};
-ZodReadonly.create = (type, params) => {
-  return new ZodReadonly({
-    innerType: type,
-    typeName: ZodFirstPartyTypeKind.ZodReadonly,
-    ...processCreateParams(params)
-  });
-};
-var late = {
-  object: ZodObject.lazycreate
-};
-var ZodFirstPartyTypeKind;
-(function(ZodFirstPartyTypeKind2) {
-  ZodFirstPartyTypeKind2["ZodString"] = "ZodString";
-  ZodFirstPartyTypeKind2["ZodNumber"] = "ZodNumber";
-  ZodFirstPartyTypeKind2["ZodNaN"] = "ZodNaN";
-  ZodFirstPartyTypeKind2["ZodBigInt"] = "ZodBigInt";
-  ZodFirstPartyTypeKind2["ZodBoolean"] = "ZodBoolean";
-  ZodFirstPartyTypeKind2["ZodDate"] = "ZodDate";
-  ZodFirstPartyTypeKind2["ZodSymbol"] = "ZodSymbol";
-  ZodFirstPartyTypeKind2["ZodUndefined"] = "ZodUndefined";
-  ZodFirstPartyTypeKind2["ZodNull"] = "ZodNull";
-  ZodFirstPartyTypeKind2["ZodAny"] = "ZodAny";
-  ZodFirstPartyTypeKind2["ZodUnknown"] = "ZodUnknown";
-  ZodFirstPartyTypeKind2["ZodNever"] = "ZodNever";
-  ZodFirstPartyTypeKind2["ZodVoid"] = "ZodVoid";
-  ZodFirstPartyTypeKind2["ZodArray"] = "ZodArray";
-  ZodFirstPartyTypeKind2["ZodObject"] = "ZodObject";
-  ZodFirstPartyTypeKind2["ZodUnion"] = "ZodUnion";
-  ZodFirstPartyTypeKind2["ZodDiscriminatedUnion"] = "ZodDiscriminatedUnion";
-  ZodFirstPartyTypeKind2["ZodIntersection"] = "ZodIntersection";
-  ZodFirstPartyTypeKind2["ZodTuple"] = "ZodTuple";
-  ZodFirstPartyTypeKind2["ZodRecord"] = "ZodRecord";
-  ZodFirstPartyTypeKind2["ZodMap"] = "ZodMap";
-  ZodFirstPartyTypeKind2["ZodSet"] = "ZodSet";
-  ZodFirstPartyTypeKind2["ZodFunction"] = "ZodFunction";
-  ZodFirstPartyTypeKind2["ZodLazy"] = "ZodLazy";
-  ZodFirstPartyTypeKind2["ZodLiteral"] = "ZodLiteral";
-  ZodFirstPartyTypeKind2["ZodEnum"] = "ZodEnum";
-  ZodFirstPartyTypeKind2["ZodEffects"] = "ZodEffects";
-  ZodFirstPartyTypeKind2["ZodNativeEnum"] = "ZodNativeEnum";
-  ZodFirstPartyTypeKind2["ZodOptional"] = "ZodOptional";
-  ZodFirstPartyTypeKind2["ZodNullable"] = "ZodNullable";
-  ZodFirstPartyTypeKind2["ZodDefault"] = "ZodDefault";
-  ZodFirstPartyTypeKind2["ZodCatch"] = "ZodCatch";
-  ZodFirstPartyTypeKind2["ZodPromise"] = "ZodPromise";
-  ZodFirstPartyTypeKind2["ZodBranded"] = "ZodBranded";
-  ZodFirstPartyTypeKind2["ZodPipeline"] = "ZodPipeline";
-  ZodFirstPartyTypeKind2["ZodReadonly"] = "ZodReadonly";
-})(ZodFirstPartyTypeKind || (ZodFirstPartyTypeKind = {}));
-var stringType = ZodString.create;
-var numberType = ZodNumber.create;
-var nanType = ZodNaN.create;
-var bigIntType = ZodBigInt.create;
-var booleanType = ZodBoolean.create;
-var dateType = ZodDate.create;
-var symbolType = ZodSymbol.create;
-var undefinedType = ZodUndefined.create;
-var nullType = ZodNull.create;
-var anyType = ZodAny.create;
-var unknownType = ZodUnknown.create;
-var neverType = ZodNever.create;
-var voidType = ZodVoid.create;
-var arrayType = ZodArray.create;
-var objectType = ZodObject.create;
-var strictObjectType = ZodObject.strictCreate;
-var unionType = ZodUnion.create;
-var discriminatedUnionType = ZodDiscriminatedUnion.create;
-var intersectionType = ZodIntersection.create;
-var tupleType = ZodTuple.create;
-var recordType = ZodRecord.create;
-var mapType = ZodMap.create;
-var setType = ZodSet.create;
-var functionType = ZodFunction.create;
-var lazyType = ZodLazy.create;
-var literalType = ZodLiteral.create;
-var enumType = ZodEnum.create;
-var nativeEnumType = ZodNativeEnum.create;
-var promiseType = ZodPromise.create;
-var effectsType = ZodEffects.create;
-var optionalType = ZodOptional.create;
-var nullableType = ZodNullable.create;
-var preprocessType = ZodEffects.createWithPreprocess;
-var pipelineType = ZodPipeline.create;
-
-// ../../lib/api-zod/src/generated/api.ts
-var HealthCheckResponse = objectType({
-  "status": stringType()
-});
-var BookM = objectType({
-  "id": stringType(),
-  "grade": stringType(),
-  "term": stringType(),
-  "title": stringType(),
-  "coverUrl": stringType(),
-  "pdfUrl": stringType()
-});
-var GetPlatformOverviewResponse = objectType({
-  "platformName": stringType(),
-  "teacherName": stringType(),
-  "tagline": stringType(),
-  "description": stringType(),
-  "semester": stringType(),
-  "books": arrayType(BookM),
-  "stats": objectType({
-    "students": numberType().int(),
-    "units": numberType().int(),
-    "assessments": numberType().int(),
-    "assignments": numberType().int(),
-    "certificates": numberType().int()
-  }),
-  "settings": objectType({
-    "platformName": stringType(),
-    "teacherName": stringType(),
-    "teacherBio": stringType(),
-    "teacherImageUrl": stringType(),
-    "signatureUrl": stringType(),
-    "accentColor": stringType()
-  })
-});
-var GetStudentDashboardResponse = objectType({
-  "student": objectType({
-    "id": stringType(),
-    "name": stringType(),
-    "email": stringType(),
-    "school": stringType(),
-    "branch": stringType(),
-    "grade": stringType(),
-    "section": stringType(),
-    "gender": stringType(),
-    "progress": numberType().int(),
-    "status": stringType(),
-    "avatarUrl": stringType(),
-    "book": nullableType(BookM)
-  }),
-  "progress": numberType().int(),
-  "completedLessons": numberType().int(),
-  "nextUp": arrayType(objectType({
-    "id": stringType(),
-    "title": stringType(),
-    "description": stringType(),
-    "lessons": numberType().int(),
-    "duration": stringType(),
-    "progress": numberType().int(),
-    "color": stringType(),
-    "icon": stringType()
-  })),
-  "announcements": arrayType(objectType({
-    "id": stringType(),
-    "title": stringType(),
-    "body": stringType(),
-    "date": stringType(),
-    "type": stringType(),
-    "audience": stringType()
-  }))
-});
-var GetTeacherDashboardResponse = objectType({
-  "stats": objectType({
-    "students": numberType().int(),
-    "activeStudents": numberType().int(),
-    "schools": numberType().int(),
-    "units": numberType().int(),
-    "assignments": numberType().int(),
-    "assessments": numberType().int(),
-    "averageScore": numberType().int(),
-    "certificates": numberType().int()
-  }),
-  "weeklyActivity": arrayType(objectType({
-    "label": stringType(),
-    "value": numberType().int()
-  })),
-  "recentStudents": arrayType(objectType({
-    "id": stringType(),
-    "name": stringType(),
-    "email": stringType(),
-    "school": stringType(),
-    "branch": stringType(),
-    "grade": stringType(),
-    "section": stringType(),
-    "gender": stringType(),
-    "progress": numberType().int(),
-    "status": stringType(),
-    "avatarUrl": stringType()
-  })),
-  "pendingAssignments": arrayType(objectType({
-    "id": stringType(),
-    "title": stringType(),
-    "description": stringType(),
-    "unit": stringType(),
-    "dueDate": stringType(),
-    "status": stringType(),
-    "points": numberType().int()
-  }))
-});
-var ListCoursesResponseItem = objectType({
-  "id": stringType(),
-  "title": stringType(),
-  "description": stringType(),
-  "lessons": numberType().int(),
-  "duration": stringType(),
-  "progress": numberType().int(),
-  "color": stringType(),
-  "icon": stringType()
-});
-var ListCoursesResponse = arrayType(ListCoursesResponseItem);
-var ListAssignmentsResponseItem = objectType({
-  "id": stringType(),
-  "title": stringType(),
-  "description": stringType(),
-  "unit": stringType(),
-  // ترقيع يدوي إضافي (الملف مولّد): ربط الواجب بالوحدة لعرضه تحتها
-  "courseId": stringType().nullable().optional(),
-  // ترقيع يدوي إضافي (الملف مولّد): الدرس المستهدف من الواجب لعرضه تحته
-  "lessonId": stringType().nullable().optional(),
-  // ترقيع يدوي إضافي (الملف مولّد): صور الأستاذ التوضيحية على الواجب
-  "images": arrayType(stringType()).optional(),
-  "dueDate": stringType(),
-  "status": stringType(),
-  // ترقيع يدوي إضافي (الملف مولّد): علامة الطالب في الواجب لعرضها في القائمة
-  "score": numberType().nullable().optional(),
-  "points": numberType().int(),
-  "grade": stringType().optional(),
-  "section": stringType().optional()
-});
-var ListAssignmentsResponse = arrayType(ListAssignmentsResponseItem);
-var ListAssessmentsResponseItem = objectType({
-  "id": stringType(),
-  "title": stringType(),
-  "questions": numberType().int(),
-  "duration": stringType(),
-  "score": numberType().int(),
-  "status": stringType(),
-  "date": stringType()
-});
-var ListAssessmentsResponse = arrayType(ListAssessmentsResponseItem);
-var ListAnnouncementsResponseItem = objectType({
-  "id": stringType(),
-  "title": stringType(),
-  "body": stringType(),
-  "date": stringType(),
-  "type": stringType(),
-  "audience": stringType()
-});
-var ListAnnouncementsResponse = arrayType(ListAnnouncementsResponseItem);
-var GetTeacherSettingsResponse = objectType({
-  "platformName": stringType(),
-  "teacherName": stringType(),
-  "teacherBio": stringType(),
-  "teacherImageUrl": stringType(),
-  "signatureUrl": stringType(),
-  "accentColor": stringType(),
-  "semester": stringType(),
-  "genderSplit": booleanType().optional()
-});
-var UpdateTeacherSettingsBody = objectType({
-  "platformName": stringType().optional(),
-  "teacherName": stringType().optional(),
-  "teacherBio": stringType().optional(),
-  "teacherImageUrl": stringType().optional(),
-  "signatureUrl": stringType().optional(),
-  "accentColor": stringType().optional(),
-  "semester": stringType().optional(),
-  "genderSplit": booleanType().optional()
-});
-var UpdateTeacherSettingsResponse = objectType({
-  "platformName": stringType(),
-  "teacherName": stringType(),
-  "teacherBio": stringType(),
-  "teacherImageUrl": stringType(),
-  "signatureUrl": stringType(),
-  "accentColor": stringType(),
-  "semester": stringType(),
-  "genderSplit": booleanType().optional()
-});
-var ListStudentsResponseItem = objectType({
-  "id": stringType(),
-  "name": stringType(),
-  "email": stringType(),
-  "school": stringType(),
-  "branch": stringType(),
-  "grade": stringType(),
-  "section": stringType(),
-  "gender": stringType(),
-  // ترقيع يدوي إضافي (الملف مولّد): رقم هاتف الطالب للتعديل الكامل
-  "phone": stringType().optional(),
-  "progress": numberType().int(),
-  "status": stringType(),
-  "avatarUrl": stringType()
-});
-var ListStudentsResponse = arrayType(ListStudentsResponseItem);
-var registerAccountBodyPasswordMin = 6;
-var registerAccountBodyFullNameMin = 2;
-var RegisterAccountBody = objectType({
-  "email": stringType().email(),
-  "password": stringType().min(registerAccountBodyPasswordMin),
-  "fullName": stringType().min(registerAccountBodyFullNameMin),
-  "studentNumber": stringType().optional(),
-  "school": stringType().optional(),
-  "branch": stringType().optional(),
-  "grade": stringType().optional(),
-  "section": stringType().optional(),
-  "gender": stringType().optional(),
-  "phone": stringType().optional()
-});
-var RegisterAccountResponse = objectType({
-  "message": stringType(),
-  "user": objectType({
-    "id": stringType(),
-    "email": stringType(),
-    "fullName": stringType()
-  })
-});
-var loginAccountBodyPasswordMin = 6;
-var LoginAccountBody = objectType({
-  "email": stringType().email(),
-  "password": stringType().min(loginAccountBodyPasswordMin)
-});
-var LoginAccountResponse = objectType({
-  "message": stringType(),
-  "user": objectType({
-    "id": stringType(),
-    "email": stringType(),
-    "fullName": stringType()
-  })
-});
-var RequestPasswordResetBody = objectType({
-  "email": stringType().email()
-});
-var RequestPasswordResetResponse = objectType({
-  "message": stringType()
-});
-var GetGoogleAuthUrlResponse = objectType({
-  "url": stringType().url()
-});
-var LogoutAccountResponse = objectType({
-  "message": stringType()
-});
-
-// src/routes/health.ts
+init_src();
 var router = (0, import_express.Router)();
 router.get("/healthz", (_req, res) => {
   const data = HealthCheckResponse.parse({ status: "ok" });
@@ -42131,1748 +46520,16 @@ router.get("/healthz", (_req, res) => {
 });
 var health_default = router;
 
-// src/routes/platform.ts
-var import_express4 = __toESM(require_express2(), 1);
-init_supabase();
-
-// src/lib/supabase-auth.ts
-init_logger();
-import { randomBytes } from "node:crypto";
-var SUPABASE_URL2 = (process.env.SUPABASE_URL || "https://zjxotgcsbsfwrfqtximw.supabase.co").replace(/\/+$/, "");
-function serviceRoleKey() {
-  return process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "";
-}
-function adminHeaders() {
-  const key = serviceRoleKey();
-  return {
-    "Content-Type": "application/json",
-    apikey: key,
-    // مفاتيح sb_secret_* الجديدة تُرسل في apikey فقط (ليست JWT)
-    ...key.startsWith("sb_") ? {} : { Authorization: `Bearer ${key}` }
-  };
-}
-function isRealEmail(email) {
-  const v = String(email ?? "").trim().toLowerCase();
-  return v.includes("@") && !v.endsWith("@student.local") && !v.includes(" ");
-}
-function randomPassword() {
-  return randomBytes(18).toString("base64url");
-}
-async function findAuthUserByEmail(email) {
-  const target = String(email || "").trim().toLowerCase();
-  if (!target || !target.includes("@") || !serviceRoleKey()) return null;
-  try {
-    for (let page = 1; page <= 10; page++) {
-      const res = await fetch(
-        `${SUPABASE_URL2}/auth/v1/admin/users?page=${page}&per_page=1000`,
-        { headers: adminHeaders() }
-      );
-      if (!res.ok) return null;
-      const data = await res.json().catch(() => ({}));
-      const users = Array.isArray(data?.users) ? data.users : Array.isArray(data) ? data : [];
-      const hit = users.find(
-        (u) => String(u.email || "").trim().toLowerCase() === target
-      );
-      if (hit) return hit;
-      if (users.length < 1e3) break;
-    }
-    return null;
-  } catch (err) {
-    logger.warn({ err }, "findAuthUserByEmail failed");
-    return null;
-  }
-}
-async function updateAuthUser(id, payload) {
-  if (!id || !serviceRoleKey()) {
-    return { ok: false, status: 500, error: "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062E\u062F\u0645\u0629 \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0641\u064A \u0627\u0644\u0633\u064A\u0631\u0641\u0631." };
-  }
-  try {
-    const res = await fetch(
-      `${SUPABASE_URL2}/auth/v1/admin/users/${encodeURIComponent(id)}`,
-      { method: "PUT", headers: adminHeaders(), body: JSON.stringify(payload) }
-    );
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      return {
-        ok: false,
-        status: res.status,
-        error: String(
-          data.msg ?? data.message ?? data.error_description ?? data.error ?? `Auth error ${res.status}`
-        )
-      };
-    }
-    return { ok: true, status: res.status, error: "" };
-  } catch (err) {
-    logger.error({ err, id }, "updateAuthUser failed");
-    return { ok: false, status: 500, error: "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u062E\u062F\u0645\u0629 \u0627\u0644\u0645\u0635\u0627\u062F\u0642\u0629." };
-  }
-}
-async function createAuthUser(input) {
-  if (!serviceRoleKey()) {
-    return { ok: false, status: 500, error: "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062E\u062F\u0645\u0629 \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0641\u064A \u0627\u0644\u0633\u064A\u0631\u0641\u0631." };
-  }
-  try {
-    const body = {
-      email: input.email,
-      password: input.password || randomPassword(),
-      email_confirm: true,
-      user_metadata: {
-        ...input.metadata || {},
-        ...input.pendingActivation ? { pending_activation: true } : {}
-      }
-    };
-    if (input.id) body.id = input.id;
-    const res = await fetch(`${SUPABASE_URL2}/auth/v1/admin/users`, {
-      method: "POST",
-      headers: adminHeaders(),
-      body: JSON.stringify(body)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      return {
-        ok: false,
-        status: res.status,
-        error: String(
-          data.msg ?? data.message ?? data.error_description ?? data.error ?? `Auth error ${res.status}`
-        )
-      };
-    }
-    return { ok: true, status: res.status, error: "", user: data };
-  } catch (err) {
-    logger.error({ err, email: input.email }, "createAuthUser failed");
-    return { ok: false, status: 500, error: "\u062A\u0639\u0630\u0631 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u062E\u062F\u0645\u0629 \u0627\u0644\u0645\u0635\u0627\u062F\u0642\u0629." };
-  }
-}
-
-// src/routes/platform.ts
-init_auth();
-init_logger();
-init_study();
-var router4 = (0, import_express4.Router)();
-var SUPABASE_URL3 = process.env.SUPABASE_URL || "https://zjxotgcsbsfwrfqtximw.supabase.co";
-function serviceKey() {
-  return process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "";
-}
-async function getAdminEmails() {
-  const list = [];
-  const push = (v) => {
-    for (const part of String(v || "").split(",")) {
-      const s = part.trim().toLowerCase();
-      if (s && s.includes("@") && !list.includes(s)) list.push(s);
-    }
-  };
-  const env = process.env.ADMIN_EMAILS || process.env.ADMIN_EMAIL || "";
-  push(env);
-  try {
-    const { data } = await supabaseQuery("platform_settings?select=admin_email&limit=1");
-    push(data?.[0]?.admin_email);
-  } catch {
-  }
-  return list;
-}
-async function getOwnerEmail() {
-  try {
-    const { data } = await supabaseQuery("platform_settings?select=admin_email&limit=1");
-    const db = String(data?.[0]?.admin_email || "").trim().toLowerCase();
-    if (db && db.includes("@")) return db.split(",")[0].trim();
-  } catch {
-  }
-  const env = process.env.ADMIN_EMAILS || process.env.ADMIN_EMAIL || "";
-  const first = env.split(",")[0]?.trim().toLowerCase() || "";
-  return first.includes("@") ? first : "";
-}
-async function resolveProfileFromSession(accessToken) {
-  if (!accessToken) return null;
-  try {
-    const user = await getSupabaseUser(accessToken);
-    if (!user) return null;
-    const userId = String(user.id ?? "");
-    if (!userId) return null;
-    const { data } = await supabaseQuery(
-      `profiles?select=*&id=eq.${userId}&limit=1`
-    );
-    return data?.[0] || null;
-  } catch (err) {
-    logger.error({ err }, "resolveProfileFromSession failed");
-    return null;
-  }
-}
-async function getActiveStudent(req, res) {
-  const authUserId = req?.auth?.userId;
-  if (authUserId) {
-    try {
-      const { data } = await supabaseQuery(
-        `profiles?id=eq.${encodeURIComponent(authUserId)}&select=*&limit=1`
-      );
-      if (data?.[0]) return data[0];
-    } catch {
-    }
-  }
-  const sessionProfile = await resolveProfileFromSession(
-    req?.cookies?.supabase_access_token
-  );
-  if (sessionProfile) return sessionProfile;
-  if (!res) return null;
-  const refreshed = await trySilentRefresh(req, res);
-  if (!refreshed) return null;
-  if (req) req.cookies = { ...req.cookies || {}, supabase_access_token: refreshed };
-  return await resolveProfileFromSession(refreshed) || null;
-}
-var DEFAULT_SCHOOL = "\u0645\u062F\u0631\u0633\u0629 \u0648\u0627\u064A\u0644\u062F";
-function toStudentShape(profile, progress) {
-  return {
-    id: profile.id,
-    name: profile.full_name,
-    email: profile.email || "",
-    school: profile.school || "",
-    branch: profile.branch || "",
-    curriculum: String(profile.branch || "").includes("\u062E\u0644\u064A\u062C\u064A") ? "\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u062E\u0644\u064A\u062C\u064A" : "\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u0641\u0644\u0633\u0637\u064A\u0646\u064A",
-    grade: profile.grade || "",
-    section: profile.section || "",
-    gender: profile.gender || "",
-    phone: profile.phone || "",
-    progress,
-    status: profile.status || "\u0646\u0634\u0637",
-    avatarUrl: profile.avatar_url || ""
-  };
-}
-var ARABIC_DAY_LABELS = ["\u0627\u0644\u0623\u062D\u062F", "\u0627\u0644\u0627\u062B\u0646\u064A\u0646", "\u0627\u0644\u062B\u0644\u0627\u062B\u0627\u0621", "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621", "\u0627\u0644\u062E\u0645\u064A\u0633", "\u0627\u0644\u062C\u0645\u0639\u0629", "\u0627\u0644\u0633\u0628\u062A"];
-function toLocalDateKey(d) {
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
-}
-async function getWeeklyActivity() {
-  const days = [];
-  const keys = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = /* @__PURE__ */ new Date();
-    d.setHours(0, 0, 0, 0);
-    d.setDate(d.getDate() - i);
-    days.push(d);
-    keys.push(toLocalDateKey(d));
-  }
-  const from = keys[0];
-  const [lessons, hw, notebooks, attempts] = await Promise.all([
-    supabaseQuery(`lesson_progress?select=completed_at&completed_at=gte.${from}&limit=5000`),
-    supabaseQuery(`assignment_submissions?select=submitted_at&submitted_at=gte.${from}&limit=5000`),
-    supabaseQuery(`notebook_submissions?select=submitted_at&submitted_at=gte.${from}&limit=5000`),
-    supabaseQuery(`assessment_attempts?select=completed_at&completed_at=gte.${from}&limit=5000`)
-  ]);
-  const counts = {};
-  const bump = (raw) => {
-    if (!raw) return;
-    const key = toLocalDateKey(new Date(String(raw)));
-    if (key && keys.includes(key)) counts[key] = (counts[key] || 0) + 1;
-  };
-  for (const r of lessons.data || []) bump(r.completed_at);
-  for (const r of hw.data || []) bump(r.submitted_at);
-  for (const r of notebooks.data || []) bump(r.submitted_at);
-  for (const r of attempts.data || []) bump(r.completed_at);
-  return days.map((d, i) => ({ label: ARABIC_DAY_LABELS[d.getDay()], value: counts[keys[i]] || 0 }));
-}
-async function getCompletedLessons(userId, grade) {
-  const [{ data: lessonsData }, { data: progressData }] = await Promise.all([
-    supabaseQuery("lessons?published=eq.true&select=id,grade&limit=2000"),
-    supabaseQuery(`lesson_progress?user_id=eq.${userId}&select=lesson_id&limit=2000`)
-  ]);
-  const rows = lessonsData || [];
-  const total = grade ? rows.filter((l) => !l.grade || l.grade === grade).length : rows.length;
-  const completed = progressData?.length || 0;
-  return { completed, total };
-}
-async function getStudentProgressAvg() {
-  const { data } = await supabaseQuery("course_progress?select=user_id,progress&limit=1000");
-  const sums = {};
-  for (const cp of data || []) {
-    (sums[cp.user_id] ||= []).push(cp.progress || 0);
-  }
-  const map = {};
-  for (const [uid, vals] of Object.entries(sums)) {
-    map[uid] = Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
-  }
-  return map;
-}
-async function getCourseProgressMap(userId) {
-  const { data } = await supabaseQuery(`course_progress?user_id=eq.${userId}&select=course_id,progress&limit=1000`);
-  const map = {};
-  for (const cp of data || []) map[cp.course_id] = cp.progress || 0;
-  return map;
-}
-async function getAssessmentQuestions(assessmentId) {
-  const { data } = await supabaseQuery(
-    `assessment_questions?assessment_id=eq.${assessmentId}&order=position.asc&limit=100`
-  );
-  return (data || []).map((q) => ({
-    id: q.id,
-    question: q.question,
-    options: q.options || [],
-    correctAnswer: q.correct_answer,
-    explanation: q.explanation || ""
-  }));
-}
-async function resolveStudentId(requestedUserId, req) {
-  const authUserId = req?.auth?.userId;
-  if (authUserId) return authUserId;
-  const active = await getActiveStudent(req);
-  if (active?.id) return active.id;
-  return requestedUserId || null;
-}
-function normalizeArabic(value) {
-  return value.replace(/[\u0622\u0623\u0625]/g, "\u0627").replace(/[\u0649]/g, "\u064A").replace(/\s+/g, " ").trim();
-}
-async function fetchBooksSafe() {
-  try {
-    const { data } = await supabaseQuery("books?order=sort_order.asc");
-    return data || [];
-  } catch (err) {
-    logger.warn({ err }, "books table not available yet, using empty list");
-    return [];
-  }
-}
-router4.get("/platform/overview", async (_req, res) => {
-  try {
-    const [{ data: settingsList }, books] = await Promise.all([
-      supabaseQuery("platform_settings?select=*&limit=1"),
-      fetchBooksSafe()
-    ]);
-    const settings = settingsList?.[0] || {};
-    const semester = settings.semester || "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644";
-    const booksMapped = books.map((b) => ({
-      id: b.id,
-      grade: b.grade,
-      term: b.term,
-      title: b.title,
-      coverUrl: b.cover_url,
-      pdfUrl: b.pdf_url
-    }));
-    const [{ count: studentsCount }, { count: unitsCount }, { count: assignmentsCount }, { count: assessmentsCount }, { count: certificatesCount }] = await Promise.all([
-      supabaseQuery("profiles?role=eq.student", { headers: { Prefer: "count=exact" } }),
-      supabaseQuery("courses?published=eq.true", { headers: { Prefer: "count=exact" } }),
-      supabaseQuery("assignments?published=eq.true", { headers: { Prefer: "count=exact" } }),
-      supabaseQuery("assessments?published=eq.true", { headers: { Prefer: "count=exact" } }),
-      supabaseQuery("certificates", { headers: { Prefer: "count=exact" } })
-    ]);
-    const overview = {
-      platformName: settings.platform_name || "\u0623\u0631\u0636 \u0627\u0644\u0644\u063A\u0629",
-      teacherName: settings.teacher_name || "\u0627\u0644\u0645\u0639\u0644\u0645 \u0623\u062D\u0645\u062F \u064A\u062D\u064A\u0649 \u0627\u0644\u0623\u0633\u0637\u0644",
-      tagline: settings.tagline || "",
-      description: settings.description || "",
-      semester,
-      books: booksMapped,
-      stats: {
-        students: studentsCount ?? 0,
-        units: unitsCount ?? 0,
-        assignments: assignmentsCount ?? 0,
-        assessments: assessmentsCount ?? 0,
-        certificates: certificatesCount ?? 0
-      },
-      settings: {
-        platformName: settings.platform_name || "\u0623\u0631\u0636 \u0627\u0644\u0644\u063A\u0629",
-        teacherName: settings.teacher_name || "\u0627\u0644\u0645\u0639\u0644\u0645 \u0623\u062D\u0645\u062F \u064A\u062D\u064A\u0649 \u0627\u0644\u0623\u0633\u0637\u0644",
-        teacherBio: settings.teacher_bio || "",
-        teacherImageUrl: settings.teacher_image_url || "/teacher-ahmed.jpg",
-        signatureUrl: settings.signature_url || "",
-        accentColor: settings.accent_color || "#d7b65e"
-      }
-    };
-    res.json(GetPlatformOverviewResponse.parse(overview));
-  } catch (err) {
-    logger.error({ err }, "Error in GET /platform/overview");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u0646\u0635\u0629" });
-  }
-});
-router4.get("/platform/identity", async (_req, res) => {
-  try {
-    const { data } = await supabaseQuery("platform_settings?select=*&limit=1");
-    const s = data?.[0] || {};
-    res.json({
-      platformName: s.platform_name || "\u0623\u0631\u0636 \u0627\u0644\u0644\u063A\u0629",
-      teacherName: s.teacher_name || "\u0627\u0644\u0645\u0639\u0644\u0645 \u0623\u062D\u0645\u062F \u064A\u062D\u064A\u0649 \u0627\u0644\u0623\u0633\u0637\u0644",
-      teacherBio: s.teacher_bio || "",
-      teacherImageUrl: s.teacher_image_url || "/teacher-ahmed.jpg",
-      accentColor: s.accent_color || "#d7b65e",
-      semester: s.semester || "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644"
-    });
-  } catch (err) {
-    logger.error({ err }, "Error in GET /platform/identity");
-    res.json({
-      platformName: "\u0623\u0631\u0636 \u0627\u0644\u0644\u063A\u0629",
-      teacherName: "\u0627\u0644\u0645\u0639\u0644\u0645 \u0623\u062D\u0645\u062F \u064A\u062D\u064A\u0649 \u0627\u0644\u0623\u0633\u0637\u0644",
-      teacherBio: "",
-      teacherImageUrl: "/teacher-ahmed.jpg",
-      accentColor: "#d7b65e",
-      semester: "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644"
-    });
-  }
-});
-router4.get("/student/dashboard", requireAuth, async (req, res) => {
-  try {
-    const activeStudent = await getActiveStudent(req, res);
-    if (!activeStudent) {
-      res.status(404).json({ error: "\u0644\u0627 \u064A\u0648\u062C\u062F \u0637\u0644\u0627\u0628 \u0645\u0633\u062C\u0644\u0648\u0646 \u0628\u0639\u062F" });
-      return;
-    }
-    const [{ data: coursesData }, { data: announcementsData }, booksData, { data: settingsData }, { completed, total }, courseProgressMap] = await Promise.all([
-      supabaseQuery("courses?published=eq.true&order=sort_order.asc"),
-      supabaseQuery("announcements?published=eq.true&order=published_at.desc&limit=5"),
-      fetchBooksSafe(),
-      supabaseQuery("platform_settings?select=*&limit=1"),
-      getCompletedLessons(activeStudent.id, activeStudent.grade),
-      getCourseProgressMap(activeStudent.id)
-    ]);
-    const semester = settingsData?.[0]?.semester || "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644";
-    const termBook = (booksData || []).find((b) => normalizeArabic(b.term) === normalizeArabic(semester) && b.grade === activeStudent.grade);
-    const studentBook = termBook ? {
-      id: termBook.id,
-      grade: termBook.grade,
-      term: termBook.term,
-      title: termBook.title,
-      coverUrl: termBook.cover_url,
-      pdfUrl: termBook.pdf_url
-    } : null;
-    const progressPercent = total > 0 ? Math.min(Math.round(completed / total * 100), 100) : 0;
-    const nextUp = (coursesData || []).filter((c) => {
-      if (activeStudent.grade && c.grade && c.grade !== activeStudent.grade) return false;
-      if (activeStudent.school && c.school && c.school !== activeStudent.school) return false;
-      return true;
-    }).map((c) => ({
-      id: c.id,
-      title: c.title,
-      description: c.description || "",
-      lessons: c.lessons_count || 0,
-      duration: c.duration || "",
-      progress: courseProgressMap[c.id] || 0,
-      color: c.color || "#a85d3d",
-      icon: c.icon || "book-open"
-    }));
-    const { getStudentProfile: getStudentProfile2, getSplitMap: getSplitMap2, itemVisible: itemVisible2 } = await Promise.resolve().then(() => (init_curriculum(), curriculum_exports));
-    const [studentProfile, splitMap] = await Promise.all([
-      getStudentProfile2(activeStudent.id),
-      getSplitMap2()
-    ]);
-    const announcements = (announcementsData || []).filter((a) => studentProfile && itemVisible2(
-      a.grade,
-      a.section,
-      studentProfile.grade,
-      studentProfile.gender,
-      splitMap,
-      a.school,
-      studentProfile.school
-    )).map((a) => ({
-      id: a.id,
-      title: a.title,
-      body: a.body,
-      date: new Date(a.published_at || a.created_at).toLocaleDateString("ar-EG", { month: "short", day: "numeric" }),
-      type: a.announcement_type || "\u0625\u0631\u0634\u0627\u062F",
-      audience: a.audience || "\u0627\u0644\u062C\u0645\u064A\u0639"
-    }));
-    const studentDashboard = {
-      student: { ...toStudentShape(activeStudent, progressPercent), book: studentBook },
-      progress: progressPercent,
-      completedLessons: completed,
-      nextUp,
-      announcements
-    };
-    res.json(GetStudentDashboardResponse.parse(studentDashboard));
-  } catch (err) {
-    logger.error({ err }, "Error in GET /student/dashboard");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0644\u0648\u062D\u0629 \u0627\u0644\u0637\u0627\u0644\u0628" });
-  }
-});
-router4.get("/teacher/dashboard", requireAdmin, async (_req, res) => {
-  try {
-    const [{ count: studentsCount }, { count: activeStudents }, { count: unitsCount }, { count: assignmentsCount }, { count: assessmentsCount }, { count: certificatesCount }, { data: recentStudentsData }, { data: assignmentsData }, { data: attemptsData }, { data: schoolsData }, weeklyActivity] = await Promise.all([
-      supabaseQuery("profiles?role=eq.student", { headers: { Prefer: "count=exact" } }),
-      supabaseQuery("profiles?role=eq.student&status=eq.\u0646\u0634\u0637", { headers: { Prefer: "count=exact" } }),
-      supabaseQuery("courses?published=eq.true", { headers: { Prefer: "count=exact" } }),
-      supabaseQuery("assignments?published=eq.true", { headers: { Prefer: "count=exact" } }),
-      supabaseQuery("assessments?published=eq.true", { headers: { Prefer: "count=exact" } }),
-      supabaseQuery("certificates", { headers: { Prefer: "count=exact" } }),
-      supabaseQuery("profiles?role=eq.student&order=created_at.desc&limit=6"),
-      supabaseQuery("assignments?published=eq.true&order=due_date.asc&limit=50"),
-      supabaseQuery("assessment_attempts?select=score&limit=1000"),
-      supabaseQuery("profiles?role=eq.student&select=school&limit=1000"),
-      getWeeklyActivity()
-    ]);
-    const studentProgressAvg = await getStudentProgressAvg();
-    const scores = (attemptsData || []).map((r) => r.score).filter((s) => typeof s === "number");
-    const averageScore = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
-    const schoolCount = new Set((schoolsData || []).map((s) => s.school).filter(Boolean)).size;
-    const stats = {
-      students: studentsCount ?? 0,
-      activeStudents,
-      schools: schoolCount,
-      units: unitsCount ?? 0,
-      assignments: assignmentsCount ?? 0,
-      assessments: assessmentsCount ?? 0,
-      averageScore,
-      certificates: certificatesCount ?? 0
-    };
-    const recentStudents = (recentStudentsData || []).map((s) => toStudentShape(s, studentProgressAvg[s.id] || 0));
-    const submissionsData = await supabaseQuery(
-      "assignment_submissions?select=assignment_id,score,status&limit=1000"
-    );
-    const submissionStatusMap = {};
-    for (const sub of submissionsData.data || []) {
-      if (sub.score != null) {
-        submissionStatusMap[sub.assignment_id] = "\u062A\u0645 \u0627\u0644\u062A\u0633\u0644\u064A\u0645";
-      } else if (!submissionStatusMap[sub.assignment_id]) {
-        submissionStatusMap[sub.assignment_id] = "\u0642\u064A\u062F \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629";
-      }
-    }
-    const pendingAssignments = (assignmentsData || []).filter((a) => submissionStatusMap[a.id] === "\u0642\u064A\u062F \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629" || !submissionStatusMap[a.id]).map((a) => ({
-      id: a.id,
-      title: a.title,
-      description: a.description || "",
-      unit: a.unit || "",
-      dueDate: a.due_date || "",
-      status: submissionStatusMap[a.id] === "\u0642\u064A\u062F \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629" ? "\u0628\u062D\u0627\u062C\u0629 \u0644\u0644\u0645\u0631\u0627\u062C\u0639\u0629" : "\u0644\u0645 \u064A\u0628\u062F\u0623",
-      points: a.points || 0
-    }));
-    const teacherDashboard = {
-      stats,
-      weeklyActivity,
-      recentStudents,
-      pendingAssignments
-    };
-    res.json(GetTeacherDashboardResponse.parse(teacherDashboard));
-  } catch (err) {
-    logger.error({ err }, "Error in GET /teacher/dashboard");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0639\u0644\u0645" });
-  }
-});
-router4.get("/courses", async (req, res) => {
-  try {
-    const [activeStudent, { data }] = await Promise.all([
-      getActiveStudent(req, res),
-      supabaseQuery("courses?published=eq.true&order=sort_order.asc")
-    ]);
-    const courseProgressMap = activeStudent ? await getCourseProgressMap(activeStudent.id) : {};
-    const parsed = (data || []).map((c) => ({
-      id: c.id,
-      title: c.title,
-      description: c.description || "",
-      lessons: c.lessons_count || 0,
-      duration: c.duration || "",
-      progress: courseProgressMap[c.id] || 0,
-      color: c.color || "#a85d3d",
-      icon: c.icon || "book-open"
-    }));
-    res.json(ListCoursesResponse.parse(parsed));
-  } catch (err) {
-    logger.error({ err }, "Error in GET /courses");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0627\u0644\u0648\u062D\u062F\u0627\u062A \u0627\u0644\u062A\u0639\u0644\u064A\u0645\u064A\u0629" });
-  }
-});
-router4.get("/courses/:id/lessons", async (req, res) => {
-  try {
-    const courseId = req.params.id;
-    const { data } = await supabaseQuery(`lessons?course_id=eq.${courseId}&order=position.asc`);
-    res.json(data || []);
-  } catch (err) {
-    logger.error({ err }, "Error in GET /courses/:id/lessons");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u062F\u0631\u0648\u0633 \u0627\u0644\u0648\u062D\u062F\u0629" });
-  }
-});
-router4.post("/lessons/:id/complete", requireAuth, async (req, res) => {
-  try {
-    const lessonId = req.params.id;
-    const userId = await resolveStudentId(req.body?.userId, req);
-    if (!userId) {
-      res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0646\u0634\u0637" });
-      return;
-    }
-    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-    try {
-      await supabaseQuery("lesson_progress?on_conflict=user_id,lesson_id", {
-        method: "POST",
-        body: [{ user_id: userId, lesson_id: lessonId, progress_percent: 100, completed: true, completed_at: nowIso, updated_at: nowIso }],
-        headers: { Prefer: "resolution=merge-duplicates" }
-      });
-    } catch {
-      await supabaseQuery("lesson_progress", {
-        method: "POST",
-        body: [{ user_id: userId, lesson_id: lessonId, completed_at: nowIso }],
-        headers: { Prefer: "resolution=merge-duplicates" }
-      });
-    }
-    res.json({ success: true, message: "\u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u062F\u0631\u0633 \u0628\u0646\u062C\u0627\u062D!" });
-  } catch (err) {
-    logger.error({ err }, "Error in POST /lessons/:id/complete");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u0633\u062C\u064A\u0644 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u062F\u0631\u0633" });
-  }
-});
-router4.get("/assignments", async (req, res) => {
-  try {
-    const [activeStudent, { data }] = await Promise.all([
-      getActiveStudent(req, res),
-      supabaseQuery("assignments?published=eq.true&order=due_date.asc")
-    ]);
-    let submissions = [];
-    if (activeStudent) {
-      const subRes = await supabaseQuery(
-        `assignment_submissions?user_id=eq.${activeStudent.id}&select=assignment_id,score&limit=1000`
-      );
-      submissions = subRes.data || [];
-    }
-    const statusMap = {};
-    const scoreMap = {};
-    for (const sub of submissions) {
-      statusMap[sub.assignment_id] = sub.score != null ? "\u062A\u0645 \u0627\u0644\u062A\u0642\u064A\u064A\u0645" : "\u0642\u064A\u062F \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629";
-      scoreMap[sub.assignment_id] = sub.score ?? null;
-    }
-    let parsed = (data || []).map((a) => {
-      let images = [];
-      try {
-        images = Array.isArray(a.images) ? a.images : JSON.parse(a.images || "[]");
-      } catch {
-        images = [];
-      }
-      return {
-        id: a.id,
-        title: a.title,
-        description: a.description || "",
-        unit: a.unit || "",
-        courseId: a.course_id || null,
-        lessonId: a.lesson_id || null,
-        images: images.filter((u) => String(u || "").trim()),
-        dueDate: a.due_date || "",
-        status: statusMap[a.id] || "\u0644\u0645 \u064A\u0628\u062F\u0623",
-        score: scoreMap[a.id] ?? null,
-        points: a.points || 0,
-        grade: a.grade || "\u0627\u0644\u062C\u0645\u064A\u0639",
-        section: a.section || "\u0627\u0644\u062C\u0645\u064A\u0639",
-        school: a.school || ""
-      };
-    });
-    {
-      const { getStudentProfile: getStudentProfile2, getSplitMap: getSplitMap2, itemVisible: itemVisible2 } = await Promise.resolve().then(() => (init_curriculum(), curriculum_exports));
-      const [profile, splitMap] = await Promise.all([
-        activeStudent ? getStudentProfile2(activeStudent.id) : Promise.resolve(null),
-        getSplitMap2()
-      ]);
-      if (!profile) {
-        res.json(ListAssignmentsResponse.parse([]));
-        return;
-      }
-      if (!isStaffRole(activeStudent.role)) {
-        parsed = parsed.filter((a) => itemVisible2(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school));
-      }
-    }
-    res.json(ListAssignmentsResponse.parse(parsed));
-  } catch (err) {
-    logger.error({ err }, "Error in GET /assignments");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0627\u0644\u0648\u0627\u062C\u0628\u0627\u062A" });
-  }
-});
-router4.post("/assignments/:id/submit", requireAuth, async (req, res) => {
-  try {
-    const assignmentId = Array.isArray(req.params.id) ? req.params.id[0] : String(req.params.id);
-    const { answer, userId, photos } = req.body;
-    const studentId = await resolveStudentId(userId, req);
-    if (!studentId) {
-      res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0646\u0634\u0637" });
-      return;
-    }
-    try {
-      const { data: hwRows } = await supabaseQuery(
-        `assignments?id=eq.${encodeURIComponent(assignmentId)}&select=id,title,due_date&limit=1`
-      );
-      const { deadlineState: deadlineState2 } = await Promise.resolve().then(() => (init_curriculum(), curriculum_exports));
-      const dl = deadlineState2(hwRows?.[0]?.due_date);
-      if (dl.passed) {
-        res.status(403).json({
-          error: "\u0627\u0646\u062A\u0647\u062A \u0645\u0647\u0644\u0629 \u0627\u0644\u062A\u0633\u0644\u064A\u0645 \u26D4 \u2014 \u0644\u0645 \u064A\u0639\u062F \u0627\u0644\u062A\u0633\u0644\u064A\u0645 \u0645\u062A\u0627\u062D\u0627\u064B \u0644\u0647\u0630\u0627 \u0627\u0644\u0648\u0627\u062C\u0628. \u0631\u0627\u062C\u0639 \u0623\u0633\u062A\u0627\u0630\u0643 \u0625\u0646 \u0643\u0627\u0646 \u062B\u0645 \u062E\u0637\u0623.",
-          code: "DEADLINE_PASSED",
-          dueDate: hwRows?.[0]?.due_date || ""
-        });
-        return;
-      }
-    } catch {
-    }
-    const cleanPhotos = Array.isArray(photos) ? photos.filter((u) => String(u || "").trim()) : [];
-    if (!String(answer || "").trim() && !cleanPhotos.length) {
-      res.status(400).json({ error: "\u0627\u0643\u062A\u0628 \u062D\u0644\u0651\u0643 \u0623\u0648 \u0623\u0631\u0641\u0642 \u0635\u0648\u0631\u0629 \u0648\u0627\u062D\u062F\u0629 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644" });
-      return;
-    }
-    const { data: prev } = await supabaseQuery(
-      `assignment_submissions?assignment_id=eq.${assignmentId}&user_id=eq.${studentId}&select=id,score,status&limit=1`
-    );
-    if (prev?.[0] && prev[0].score == null && String(prev[0].status || "") !== "\u062A\u0645 \u0627\u0644\u062A\u0642\u064A\u064A\u0645") {
-      res.status(400).json({ error: "\u062A\u0633\u0644\u064A\u0645\u0643 \u0642\u064A\u062F \u0645\u0631\u0627\u062C\u0639\u0629 \u0627\u0644\u0623\u0633\u062A\u0627\u0630 \u{1F512} \u2014 \u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u062A\u0639\u062F\u064A\u0644 \u0623\u0648 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0631\u0641\u0639 \u062D\u062A\u0649 \u064A\u0642\u064A\u0651\u0645\u0647." });
-      return;
-    }
-    const fullRow = {
-      assignment_id: assignmentId,
-      user_id: studentId,
-      status: "\u062A\u0645 \u0627\u0644\u062A\u0633\u0644\u064A\u0645 \u0628\u0646\u062C\u0627\u062D",
-      answer: String(answer || "").trim() || "\u062A\u0633\u0644\u064A\u0645 \u0628\u0635\u0648\u0631 \u0645\u0631\u0641\u0642\u0629",
-      photos: cleanPhotos,
-      submitted_at: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    const writeRow = async (row) => {
-      if (prev?.[0]) {
-        return supabaseQuery(`assignment_submissions?id=eq.${prev[0].id}`, {
-          method: "PATCH",
-          body: { ...row, score: null, feedback: "" }
-        });
-      }
-      return supabaseQuery("assignment_submissions", { method: "POST", body: [row] });
-    };
-    let r = await writeRow(fullRow);
-    if (r.error && /column|schema cache|Could not find/i.test(String(r.error))) {
-      const { photos: _p, ...withoutPhotos } = fullRow;
-      if (cleanPhotos.length) withoutPhotos.attachment_url = JSON.stringify(cleanPhotos);
-      r = await writeRow(withoutPhotos);
-    }
-    if (r.error) throw new Error(String(r.error));
-    res.json({ success: true, message: "\u062A\u0645 \u0625\u0631\u0633\u0627\u0644 \u0625\u062C\u0627\u0628\u062A\u0643 \u0625\u0644\u0649 \u0627\u0644\u0623\u0633\u062A\u0627\u0630 \u0623\u062D\u0645\u062F \u064A\u062D\u064A\u0649 \u0627\u0644\u0623\u0633\u0637\u0644 \u0628\u0646\u062C\u0627\u062D!" });
-  } catch (err) {
-    logger.error({ err }, "Error in POST /assignments/:id/submit");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0648\u0627\u062C\u0628" });
-  }
-});
-router4.get("/assignments/:id/mine", requireAuth, async (req, res) => {
-  try {
-    const assignmentId = req.params.id;
-    const { userId } = req.query;
-    const studentId = await resolveStudentId(userId, req);
-    if (!studentId) {
-      res.json(null);
-      return;
-    }
-    const { data } = await supabaseQuery(
-      `assignment_submissions?assignment_id=eq.${assignmentId}&user_id=eq.${studentId}&order=submitted_at.desc&limit=1`
-    );
-    const s = data?.[0];
-    if (!s) {
-      res.json(null);
-      return;
-    }
-    let photos = [];
-    try {
-      if (Array.isArray(s.photos)) photos = s.photos;
-      else if (typeof s.photos === "string" && s.photos.trim()) photos = JSON.parse(s.photos);
-      else if (s.attachment_url && String(s.attachment_url).trim().startsWith("[")) photos = JSON.parse(s.attachment_url);
-      else if (s.attachment_url && String(s.attachment_url).trim()) photos = [String(s.attachment_url)];
-    } catch {
-      photos = [];
-    }
-    res.json({
-      answer: s.answer || "",
-      photos: photos.filter((u) => String(u || "").trim()),
-      score: s.score ?? null,
-      feedback: s.feedback || "",
-      status: s.status || "\u062A\u0645 \u0627\u0644\u062A\u0633\u0644\u064A\u0645",
-      submittedAt: s.submitted_at || null
-    });
-  } catch (err) {
-    logger.error({ err }, "Error in GET /assignments/:id/mine");
-    res.json(null);
-  }
-});
-router4.get("/assessments", async (req, res) => {
-  try {
-    const [activeStudent, { data }] = await Promise.all([
-      getActiveStudent(req, res),
-      supabaseQuery("assessments?published=eq.true&order=available_date.asc")
-    ]);
-    let attempts = [];
-    if (activeStudent) {
-      const attemptsRes = await supabaseQuery(
-        `assessment_attempts?user_id=eq.${activeStudent.id}&select=assessment_id,score,status&order=completed_at.desc&limit=1000`
-      );
-      attempts = attemptsRes.data || [];
-    }
-    const bestAttempt = {};
-    for (const att of attempts) {
-      if (!bestAttempt[att.assessment_id]) bestAttempt[att.assessment_id] = att;
-    }
-    const { getStudentProfile: getStudentProfile2, getSplitMap: getSplitMap2, itemVisible: itemVisible2, unpackAssessmentRow: unpackAssessmentRow2 } = await Promise.resolve().then(() => (init_curriculum(), curriculum_exports));
-    const parsed = (data || []).map((ass) => {
-      const attempt = bestAttempt[ass.id];
-      const rich = unpackAssessmentRow2(ass);
-      return {
-        id: ass.id,
-        title: ass.title,
-        description: rich.description,
-        questions: ass.questions_count || 0,
-        duration: ass.duration || "",
-        score: attempt?.score || 0,
-        status: attempt ? attempt.status || "\u0645\u0643\u062A\u0645\u0644" : "\u0645\u062A\u0627\u062D \u0627\u0644\u0622\u0646",
-        date: ass.available_date || "",
-        grade: ass.grade || "",
-        section: ass.section || "",
-        school: ass.school || "",
-        htmlContent: rich.htmlContent,
-        htmlFileUrl: rich.htmlFileUrl,
-        documentUrl: rich.documentUrl,
-        documentName: rich.documentName,
-        examKind: rich.examKind,
-        allowRetake: rich.allowRetake
-      };
-    });
-    let visible = parsed;
-    {
-      const [profile, splitMap] = await Promise.all([
-        activeStudent ? getStudentProfile2(activeStudent.id) : Promise.resolve(null),
-        getSplitMap2()
-      ]);
-      if (!profile) {
-        res.json([]);
-        return;
-      }
-      if (!isStaffRole(activeStudent.role)) {
-        visible = parsed.filter(
-          (a) => itemVisible2(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school)
-        );
-      }
-    }
-    res.json(visible);
-  } catch (err) {
-    logger.error({ err }, "Error in GET /assessments");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0627\u0644\u062A\u0642\u064A\u064A\u0645\u0627\u062A" });
-  }
-});
-router4.get("/assessments/:id/questions", async (req, res) => {
-  try {
-    const assessmentId = req.params.id;
-    const questions = await getAssessmentQuestions(assessmentId);
-    res.json(questions);
-  } catch (err) {
-    logger.error({ err }, "Error in GET /assessments/:id/questions");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0623\u0633\u0626\u0644\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631" });
-  }
-});
-router4.post("/assessments/:id/attempt", requireAuth, async (req, res) => {
-  try {
-    const assessmentId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    const { answers, userId } = req.body;
-    const studentId = await resolveStudentId(userId, req);
-    if (!studentId) {
-      res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0646\u0634\u0637" });
-      return;
-    }
-    try {
-      const { data: exRows } = await supabaseQuery(
-        `assessments?id=eq.${encodeURIComponent(assessmentId)}&select=id,title,due_date,closed_at,description,available_date&limit=1`
-      );
-      const { deadlineState: deadlineState2, examWindow: examWindow2, unpackAssessmentRow: unpackAssessmentRow2 } = await Promise.resolve().then(() => (init_curriculum(), curriculum_exports));
-      const examRow = exRows?.[0];
-      const richExam = unpackAssessmentRow2(examRow || {});
-      const win = examWindow2(examRow?.available_date, richExam.visibleDays);
-      if (win.expired) {
-        res.status(403).json({
-          error: "\u0627\u0646\u062A\u0647\u062A \u0645\u062F\u0629 \u0638\u0647\u0648\u0631 \u0647\u0630\u0627 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u26D4 \u2014 \u0644\u0645 \u064A\u0639\u062F \u0627\u0644\u062A\u0633\u0644\u064A\u0645 \u0645\u062A\u0627\u062D\u0627\u064B. \u0631\u0627\u062C\u0639 \u0623\u0633\u062A\u0627\u0630\u0643 \u0625\u0646 \u0643\u0627\u0646 \u062B\u0645 \u062E\u0637\u0623.",
-          code: "EXAM_EXPIRED",
-          expiresAt: win.expiresAt
-        });
-        return;
-      }
-      const dl = deadlineState2(exRows?.[0]?.due_date ?? exRows?.[0]?.closed_at);
-      if (dl.passed) {
-        res.status(403).json({
-          error: "\u0627\u0646\u062A\u0647\u062A \u0645\u0647\u0644\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u26D4 \u2014 \u0644\u0645 \u064A\u0639\u062F \u0627\u0644\u062A\u0633\u0644\u064A\u0645 \u0645\u062A\u0627\u062D\u0627\u064B. \u0631\u0627\u062C\u0639 \u0623\u0633\u062A\u0627\u0630\u0643 \u0625\u0646 \u0643\u0627\u0646 \u062B\u0645 \u062E\u0637\u0623.",
-          code: "DEADLINE_PASSED",
-          dueDate: exRows?.[0]?.due_date ?? exRows?.[0]?.closed_at ?? ""
-        });
-        return;
-      }
-    } catch {
-    }
-    try {
-      const { data: assMetaRows } = await supabaseQuery(`assessments?id=eq.${encodeURIComponent(assessmentId)}&limit=1`);
-      const assRow = assMetaRows?.[0];
-      const rawDesc = String(assRow?.description || "");
-      const metaMatch = rawDesc.match(/\n?<!--ARD_EXAM_META:([\s\S]*?)-->\s*$/);
-      let metaAllowRetake = false;
-      if (metaMatch?.[1]) {
-        try {
-          metaAllowRetake = Boolean(JSON.parse(metaMatch[1])?.allowRetake);
-        } catch {
-        }
-      }
-      const allowRetake = assRow?.allow_retake !== void 0 ? Boolean(assRow.allow_retake) : metaAllowRetake;
-      if (!allowRetake) {
-        const { data: prevAtt } = await supabaseQuery(
-          `assessment_attempts?assessment_id=eq.${encodeURIComponent(assessmentId)}&user_id=eq.${encodeURIComponent(studentId)}&limit=1`
-        );
-        if (prevAtt?.length) {
-          res.status(403).json({
-            error: "\u062A\u0645 \u0623\u062F\u0627\u0621 \u0647\u0630\u0627 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0645\u0633\u0628\u0642\u0627\u064B \u2014 \u0645\u0645\u0646\u0648\u0639 \u0641\u062A\u062D \u0623\u0648 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0645\u0631\u062A\u064A\u0646 \u0625\u0644\u0627 \u0628\u0625\u0630\u0646 \u0627\u0644\u0623\u0633\u062A\u0627\u0630.",
-            code: "ALREADY_ATTEMPTED"
-          });
-          return;
-        }
-      }
-    } catch {
-    }
-    const questions = await getAssessmentQuestions(assessmentId);
-    if (!questions.length) {
-      res.status(404).json({ error: "\u0644\u0627 \u062A\u0648\u062C\u062F \u0623\u0633\u0626\u0644\u0629 \u0644\u0647\u0630\u0627 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0628\u0639\u062F" });
-      return;
-    }
-    let correct = 0;
-    const review = questions.map((q, idx) => {
-      const studentAnswer = answers?.[q.id] ?? answers?.[idx];
-      const isCorrect = studentAnswer === q.correctAnswer;
-      if (isCorrect) correct++;
-      return {
-        questionId: q.id,
-        question: q.question,
-        selectedOption: studentAnswer,
-        correctOption: q.correctAnswer,
-        isCorrect,
-        explanation: q.explanation
-      };
-    });
-    const scorePercentage = Math.round(correct / questions.length * 100);
-    await supabaseQuery("assessment_attempts", {
-      method: "POST",
-      body: [
-        {
-          assessment_id: assessmentId,
-          user_id: studentId,
-          status: "\u0645\u0643\u062A\u0645\u0644",
-          score: scorePercentage,
-          answers: review,
-          completed_at: (/* @__PURE__ */ new Date()).toISOString()
-        }
-      ]
-    });
-    res.json({
-      success: true,
-      score: scorePercentage,
-      totalQuestions: questions.length,
-      correctAnswers: correct,
-      review,
-      message: scorePercentage >= 70 ? "\u0645\u0628\u0627\u0631\u0643! \u0644\u0642\u062F \u0627\u062C\u062A\u0632\u062A \u0627\u0644\u062A\u0642\u064A\u064A\u0645 \u0628\u0646\u062C\u0627\u062D \u0648\u062A\u0641\u0648\u0642." : "\u0623\u062F\u0627\u0621 \u062C\u064A\u062F\u060C \u0631\u0627\u062C\u0639 \u0627\u0644\u0634\u0631\u0648\u062D\u0627\u062A \u0648\u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0644\u062A\u062D\u0642\u064A\u0642 \u062F\u0631\u062C\u0627\u062A \u0623\u0639\u0644\u0649."
-    });
-  } catch (err) {
-    logger.error({ err }, "Error in POST /assessments/:id/attempt");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u0635\u062D\u064A\u062D \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631" });
-  }
-});
-router4.get("/announcements", async (_req, res) => {
-  try {
-    const { data } = await supabaseQuery("announcements?published=eq.true&order=published_at.desc");
-    const parsed = (data || []).map((a) => ({
-      id: a.id,
-      title: a.title,
-      body: a.body,
-      date: new Date(a.published_at || a.created_at).toLocaleDateString("ar-EG", { month: "short", day: "numeric" }),
-      type: a.announcement_type || "\u0625\u0631\u0634\u0627\u062F",
-      audience: a.audience || "\u0627\u0644\u062C\u0645\u064A\u0639"
-    }));
-    res.json(ListAnnouncementsResponse.parse(parsed));
-  } catch (err) {
-    logger.error({ err }, "Error in GET /announcements");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0627\u0644\u0625\u0639\u0644\u0627\u0646\u0627\u062A" });
-  }
-});
-router4.get("/teacher/settings", requireAdmin, async (_req, res) => {
-  try {
-    const { data } = await supabaseQuery("platform_settings?select=*&limit=1");
-    const s = data?.[0] || {};
-    const settings = {
-      platformName: s.platform_name || "\u0623\u0631\u0636 \u0627\u0644\u0644\u063A\u0629",
-      teacherName: s.teacher_name || "\u0627\u0644\u0645\u0639\u0644\u0645 \u0623\u062D\u0645\u062F \u064A\u062D\u064A\u0649 \u0627\u0644\u0623\u0633\u0637\u0644",
-      teacherBio: s.teacher_bio || "",
-      teacherImageUrl: s.teacher_image_url || "/teacher-ahmed.jpg",
-      signatureUrl: s.signature_url || "",
-      accentColor: s.accent_color || "#d7b65e",
-      semester: s.semester || "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644",
-      genderSplit: s.gender_split === true
-    };
-    res.json(GetTeacherSettingsResponse.parse(settings));
-  } catch (err) {
-    logger.error({ err }, "Error in GET /teacher/settings");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0645\u0646\u0635\u0629" });
-  }
-});
-router4.patch("/teacher/settings", requireAdmin, async (req, res) => {
-  const parsed = UpdateTeacherSettingsBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
-  }
-  try {
-    const updatePayload = { updated_at: (/* @__PURE__ */ new Date()).toISOString() };
-    if (parsed.data.platformName !== void 0) updatePayload.platform_name = parsed.data.platformName;
-    if (parsed.data.teacherName !== void 0) updatePayload.teacher_name = parsed.data.teacherName;
-    if (parsed.data.teacherBio !== void 0) updatePayload.teacher_bio = parsed.data.teacherBio;
-    if (parsed.data.teacherImageUrl !== void 0) updatePayload.teacher_image_url = parsed.data.teacherImageUrl;
-    if (parsed.data.signatureUrl !== void 0) updatePayload.signature_url = parsed.data.signatureUrl;
-    if (parsed.data.accentColor !== void 0) updatePayload.accent_color = parsed.data.accentColor;
-    if (parsed.data.semester !== void 0) updatePayload.semester = parsed.data.semester;
-    if (parsed.data.genderSplit !== void 0) updatePayload.gender_split = !!parsed.data.genderSplit;
-    try {
-      await supabaseQuery("platform_settings?id=eq.true", {
-        method: "PATCH",
-        body: updatePayload
-      });
-    } catch (patchErr) {
-      if (updatePayload.semester !== void 0 || updatePayload.gender_split !== void 0) {
-        logger.warn({ err: patchErr }, "new settings column missing, retrying without it");
-        const { semester, gender_split, ...rest } = updatePayload;
-        await supabaseQuery("platform_settings?id=eq.true", { method: "PATCH", body: rest });
-      } else {
-        throw patchErr;
-      }
-    }
-    const { data: updated } = await supabaseQuery("platform_settings?select=*&limit=1");
-    const s = updated?.[0] || {};
-    const response = {
-      platformName: s.platform_name || parsed.data.platformName || "\u0623\u0631\u0636 \u0627\u0644\u0644\u063A\u0629",
-      teacherName: s.teacher_name || parsed.data.teacherName || "\u0627\u0644\u0645\u0639\u0644\u0645 \u0623\u062D\u0645\u062F \u064A\u062D\u064A\u0649 \u0627\u0644\u0623\u0633\u0637\u0644",
-      teacherBio: s.teacher_bio || parsed.data.teacherBio || "",
-      teacherImageUrl: s.teacher_image_url || parsed.data.teacherImageUrl || "/teacher-ahmed.jpg",
-      signatureUrl: s.signature_url || parsed.data.signatureUrl || "",
-      accentColor: s.accent_color || parsed.data.accentColor || "#d7b65e",
-      semester: s.semester || parsed.data.semester || "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644",
-      genderSplit: s.gender_split === true || parsed.data.genderSplit === true
-    };
-    res.json(UpdateTeacherSettingsResponse.parse(response));
-  } catch (err) {
-    logger.error({ err }, "Error in PATCH /teacher/settings");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0645\u0646\u0635\u0629" });
-  }
-});
-router4.get("/teacher/books", requireAdmin, async (_req, res) => {
-  try {
-    const { data, error } = await supabaseQuery("books?order=sort_order.asc&limit=50");
-    if (error) throw new Error(String(error));
-    res.json(
-      (data || []).map((b) => ({
-        id: b.id,
-        grade: b.grade || "",
-        term: b.term || "",
-        title: b.title || "",
-        coverUrl: b.cover_url || "",
-        pdfUrl: b.pdf_url || "",
-        sortOrder: b.sort_order ?? 1
-      }))
-    );
-  } catch (err) {
-    logger.error({ err }, "Error in GET /teacher/books");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0627\u0644\u0643\u062A\u0628" });
-  }
-});
-router4.post("/teacher/books", requireAdmin, async (req, res) => {
-  try {
-    const b = req.body || {};
-    if (!b.title?.trim()) {
-      res.status(400).json({ error: "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u0643\u062A\u0627\u0628 \u0645\u0637\u0644\u0648\u0628" });
-      return;
-    }
-    const id = String(b.id || `book-${Date.now()}`).slice(0, 60);
-    const full = {
-      id,
-      grade: b.grade || "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0645\u0646",
-      term: b.term || "\u0627\u0644\u0641\u0635\u0644 \u0627\u0644\u0623\u0648\u0644",
-      title: String(b.title).slice(0, 200),
-      cover_url: b.coverUrl || b.cover_url || "",
-      pdf_url: b.pdfUrl || b.pdf_url || "",
-      sort_order: Number(b.sortOrder ?? b.sort_order) || 1
-    };
-    const { error } = await supabaseQuery("books", { method: "POST", body: [full] });
-    if (error) throw new Error(String(error));
-    res.json({ success: true, message: "\u062A\u0645\u062A \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0643\u062A\u0627\u0628!", id });
-  } catch (err) {
-    logger.error({ err }, "Error in POST /teacher/books");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0643\u062A\u0627\u0628" });
-  }
-});
-router4.patch("/teacher/books/:id", requireAdmin, async (req, res) => {
-  try {
-    const b = req.body || {};
-    const full = {};
-    if (b.title !== void 0) full.title = String(b.title).slice(0, 200);
-    if (b.grade !== void 0) full.grade = b.grade;
-    if (b.term !== void 0) full.term = b.term;
-    if (b.coverUrl !== void 0 || b.cover_url !== void 0) full.cover_url = b.coverUrl ?? b.cover_url ?? "";
-    if (b.pdfUrl !== void 0 || b.pdf_url !== void 0) full.pdf_url = b.pdfUrl ?? b.pdf_url ?? "";
-    if (b.sortOrder !== void 0 || b.sort_order !== void 0) full.sort_order = Number(b.sortOrder ?? b.sort_order) || 1;
-    const { error } = await supabaseQuery(`books?id=eq.${encodeURIComponent(String(req.params.id))}`, {
-      method: "PATCH",
-      body: full
-    });
-    if (error) throw new Error(String(error));
-    res.json({ success: true, message: "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0643\u062A\u0627\u0628!" });
-  } catch (err) {
-    logger.error({ err }, "Error in PATCH /teacher/books");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u0643\u062A\u0627\u0628" });
-  }
-});
-router4.delete("/teacher/books/:id", requireAdmin, async (req, res) => {
-  try {
-    const { error } = await supabaseQuery(`books?id=eq.${encodeURIComponent(String(req.params.id))}`, { method: "DELETE" });
-    if (error) throw new Error(String(error));
-    res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0627\u0644\u0643\u062A\u0627\u0628!" });
-  } catch (err) {
-    logger.error({ err }, "Error in DELETE /teacher/books");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0630\u0641 \u0627\u0644\u0643\u062A\u0627\u0628" });
-  }
-});
-router4.get("/teacher/students", requireAdmin, async (_req, res) => {
-  try {
-    const [{ data }, progressAvg] = await Promise.all([
-      supabaseQuery("profiles?order=created_at.desc"),
-      getStudentProgressAvg()
-    ]);
-    const parsed = (data || []).filter((s) => s.role === "student").map((s) => toStudentShape(s, progressAvg[s.id] || 0));
-    res.json(ListStudentsResponse.parse(parsed));
-  } catch (err) {
-    logger.error({ err }, "Error in GET /teacher/students");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0637\u0644\u0627\u0628" });
-  }
-});
-router4.get("/teacher/students/report", requireAdmin, async (req, res) => {
-  try {
-    const q = req.query || {};
-    const grade = (q.grade || "").trim();
-    const school = (q.school || "").trim();
-    const gender = (q.gender || "").trim();
-    const [profilesRes, lessonsRes, cpRes, subRes, attemptRes] = await Promise.all([
-      supabaseQuery("profiles?role=eq.student&order=full_name.asc&limit=2000"),
-      // آخر إكمال درس لكل طالب (لحساب الدروس المكتملة وتاريخ آخر نشاط)
-      supabaseQuery("lesson_progress?select=user_id,completed_at,lesson_id&limit=20000"),
-      supabaseQuery("course_progress?select=user_id,progress&limit=20000"),
-      supabaseQuery("assignment_submissions?select=user_id,score,status&limit=20000"),
-      supabaseQuery(
-        // ملاحظة: لا عمود total في assessment_attempts — طُلب مرة خطأً فكسر
-        // الاستعلام كله (42703) وجعل متوسط الاختبارات فارغاً دائماً.
-        "assessment_attempts?select=user_id,score,completed_at&limit=20000"
-      )
-    ]);
-    const lessonCount = /* @__PURE__ */ new Map();
-    const lastLessonAt = /* @__PURE__ */ new Map();
-    for (const r of lessonsRes.data || []) {
-      if (!r.user_id) continue;
-      if (r.lesson_id) {
-        if (!lessonCount.has(r.user_id)) lessonCount.set(r.user_id, /* @__PURE__ */ new Set());
-        lessonCount.get(r.user_id).add(String(r.lesson_id));
-      }
-      const at = r.completed_at ? String(r.completed_at) : "";
-      if (at && (!lastLessonAt.get(r.user_id) || at > lastLessonAt.get(r.user_id))) {
-        lastLessonAt.set(r.user_id, at);
-      }
-    }
-    const courseAvg = /* @__PURE__ */ new Map();
-    for (const r of cpRes.data || []) {
-      if (!r.user_id) continue;
-      courseAvg.set(r.user_id, Number(r.progress) || 0);
-    }
-    const hw = /* @__PURE__ */ new Map();
-    for (const r of subRes.data || []) {
-      if (!r.user_id) continue;
-      const cur = hw.get(r.user_id) || { count: 0, graded: 0, sum: 0, n: 0 };
-      cur.count++;
-      if (typeof r.score === "number") {
-        cur.graded++;
-        cur.sum += r.score;
-        cur.n++;
-      }
-      hw.set(r.user_id, cur);
-    }
-    const exams = /* @__PURE__ */ new Map();
-    for (const r of attemptRes.data || []) {
-      if (!r.user_id) continue;
-      const cur = exams.get(r.user_id) || { count: 0, sum: 0, n: 0 };
-      cur.count++;
-      if (typeof r.score === "number") {
-        cur.sum += r.score;
-        cur.n++;
-      }
-      exams.set(r.user_id, cur);
-    }
-    let rows = (profilesRes.data || []).map((p) => {
-      const h = hw.get(p.id);
-      const e = exams.get(p.id);
-      const completedLessons = lessonCount.get(p.id)?.size || 0;
-      return {
-        id: p.id,
-        name: p.full_name || "",
-        email: p.email || "",
-        phone: p.phone || "",
-        school: p.school || "",
-        branch: p.branch || "",
-        curriculum: String(p.branch || "").includes("\u062E\u0644\u064A\u062C\u064A") ? "\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u062E\u0644\u064A\u062C\u064A" : "\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u0641\u0644\u0633\u0637\u064A\u0646\u064A",
-        grade: p.grade || "",
-        section: p.section || "",
-        gender: p.gender || "",
-        status: p.status || "\u0646\u0634\u0637",
-        studentNumber: p.student_number || "",
-        createdAt: p.created_at || "",
-        progress: Math.round(courseAvg.get(p.id) || 0),
-        completedLessons,
-        hwSubmitted: h?.count || 0,
-        hwGraded: h?.graded || 0,
-        hwAvg: h && h.n ? Math.round(h.sum / h.n * 10) / 10 : null,
-        examsTaken: e?.count || 0,
-        examAvg: e && e.n ? Math.round(e.sum / e.n * 10) / 10 : null,
-        lastActive: lastLessonAt.get(p.id) || ""
-      };
-    });
-    if (grade) rows = rows.filter((r) => r.grade === grade);
-    if (school) rows = rows.filter((r) => r.school === school);
-    if (gender) rows = rows.filter((r) => r.gender === gender);
-    const [{ data: managedGrades }, { data: managedSchools }] = await Promise.all([
-      supabaseQuery("grade_levels?order=sort_order.asc&limit=500"),
-      supabaseQuery("schools?order=sort_order.asc&limit=500")
-    ]);
-    const allRows = (profilesRes.data || []).map((p) => ({
-      school: p.school || "",
-      grade: p.grade || ""
-    }));
-    const schools = [
-      ...new Set([
-        ...(managedSchools || []).filter((s) => s.is_active !== false).map((s) => s.name),
-        ...allRows.map((r) => r.school)
-      ].filter(Boolean))
-    ].sort((a, b) => a.localeCompare(b, "ar"));
-    const grades = [
-      ...new Set([
-        ...(managedGrades || []).filter((g) => g.is_active !== false).map((g) => g.name),
-        ...allRows.map((r) => r.grade)
-      ].filter(Boolean))
-    ];
-    res.json({
-      success: true,
-      generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      students: rows,
-      schools,
-      grades
-    });
-  } catch (err) {
-    logger.error({ err }, "Error in GET /teacher/students/report");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062C\u0647\u064A\u0632 \u0643\u0634\u0641 \u0627\u0644\u0637\u0644\u0627\u0628" });
-  }
-});
-router4.post("/teacher/schools/merge", requireAdmin, async (req, res) => {
-  try {
-    const { from, to } = req.body || {};
-    if (!from || !to) {
-      res.status(400).json({ error: "\u062D\u062F\u0651\u062F \u0627\u0644\u0645\u062F\u0631\u0633\u0629 \u0627\u0644\u0645\u0635\u062F\u0631 \u0648\u0627\u0644\u0648\u062C\u0647\u0629" });
-      return;
-    }
-    if (from === to) {
-      res.status(400).json({ error: "\u0627\u0644\u0645\u0635\u062F\u0631 \u0648\u0627\u0644\u0648\u062C\u0647\u0629 \u0645\u062A\u0637\u0627\u0628\u0642\u0627\u0646" });
-      return;
-    }
-    const { error } = await supabaseQuery(
-      `profiles?school=eq.${encodeURIComponent(from)}`,
-      { method: "PATCH", body: { school: to, updated_at: (/* @__PURE__ */ new Date()).toISOString() } }
-    );
-    if (error) throw new Error(String(error));
-    res.json({ success: true, message: `\u062A\u0645 \u062A\u0648\u062D\u064A\u062F \xAB${from}\xBB \u0625\u0644\u0649 \xAB${to}\xBB` });
-  } catch (err) {
-    logger.error({ err }, "Error in POST /teacher/schools/merge");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u0648\u062D\u064A\u062F \u0627\u0644\u0645\u062F\u0631\u0633\u0629" });
-  }
-});
-router4.post("/teacher/students", requireAdmin, async (req, res) => {
-  try {
-    const { name, email, school, grade, section, gender, phone } = req.body;
-    if (!name) {
-      res.status(400).json({ error: "\u0627\u0633\u0645 \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
-      return;
-    }
-    const cleanEmail = String(email || "").trim().toLowerCase();
-    const realEmail = isRealEmail(cleanEmail);
-    if (realEmail) {
-      const { data: existingProf } = await supabaseQuery(
-        `profiles?select=id&email=eq.${encodeURIComponent(cleanEmail)}&limit=1`
-      );
-      if (existingProf?.[0]) {
-        res.status(409).json({ error: "\u064A\u0648\u062C\u062F \u0637\u0627\u0644\u0628 \u0645\u0633\u062C\u0651\u0644 \u0628\u0647\u0630\u0627 \u0627\u0644\u0628\u0631\u064A\u062F \u0627\u0644\u0625\u0644\u0643\u062A\u0631\u0648\u0646\u064A \u0645\u0633\u0628\u0642\u0627\u064B" });
-        return;
-      }
-    }
-    const baseStudent = {
-      full_name: String(name).trim(),
-      email: realEmail ? cleanEmail : `${Date.now()}@student.local`,
-      school: school || DEFAULT_SCHOOL,
-      grade: grade || "\u0627\u0644\u0635\u0641 \u0627\u0644\u0639\u0627\u0634\u0631",
-      section: section || "\u0623",
-      gender: gender || "\u0637\u0627\u0644\u0628",
-      phone: phone || "",
-      role: "student",
-      status: "\u0646\u0634\u0637"
-    };
-    if (realEmail) {
-      let authId = (await findAuthUserByEmail(cleanEmail))?.id;
-      if (!authId) {
-        const created = await createAuthUser({
-          email: cleanEmail,
-          metadata: {
-            full_name: baseStudent.full_name,
-            school: baseStudent.school,
-            grade: baseStudent.grade,
-            section: baseStudent.section,
-            gender: baseStudent.gender,
-            phone: baseStudent.phone
-          },
-          pendingActivation: true
-        });
-        if (!created.ok) {
-          authId = (await findAuthUserByEmail(cleanEmail))?.id;
-          if (!authId) {
-            res.status(400).json({ error: created.error || "\u062A\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628 \u0627\u0644\u0637\u0627\u0644\u0628." });
-            return;
-          }
-        } else {
-          authId = created.user?.id;
-        }
-      }
-      if (authId) baseStudent.id = authId;
-    }
-    const { error } = await supabaseQuery("profiles", {
-      method: "POST",
-      body: [baseStudent],
-      headers: { Prefer: "resolution=merge-duplicates" }
-    });
-    if (error) throw new Error(String(error));
-    res.json({ success: true, message: "\u062A\u0645\u062A \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0637\u0627\u0644\u0628 \u0628\u0646\u062C\u0627\u062D!" });
-  } catch (err) {
-    logger.error({ err }, "Error in POST /teacher/students");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0637\u0627\u0644\u0628" });
-  }
-});
-router4.patch("/teacher/students/:id", requireAdmin, async (req, res) => {
-  try {
-    const b = req.body || {};
-    if (b.name !== void 0 && !String(b.name).trim()) {
-      res.status(400).json({ error: "\u0627\u0633\u0645 \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
-      return;
-    }
-    const id = String(req.params.id);
-    const { data: exists } = await supabaseQuery(`profiles?id=eq.${encodeURIComponent(id)}&select=id&limit=1`);
-    if (!exists?.[0]) {
-      res.status(404).json({ error: "\u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0627\u0644\u0642\u0627\u0639\u062F\u0629 \u2014 \u062D\u062F\u0651\u062B \u0627\u0644\u0635\u0641\u062D\u0629 \u0648\u062D\u0627\u0648\u0644 \u0645\u062C\u062F\u062F\u0627\u064B" });
-      return;
-    }
-    const full = { updated_at: (/* @__PURE__ */ new Date()).toISOString() };
-    if (b.name !== void 0) full.full_name = String(b.name).trim();
-    if (b.email !== void 0) full.email = String(b.email || "").trim();
-    if (b.school !== void 0) full.school = String(b.school || "").trim();
-    if (b.branch !== void 0) full.branch = String(b.branch || "").trim();
-    if (b.grade !== void 0) full.grade = b.grade;
-    if (b.section !== void 0) full.section = String(b.section || "").trim();
-    if (b.gender !== void 0) full.gender = b.gender;
-    if (b.phone !== void 0) full.phone = String(b.phone || "").trim();
-    if (b.status !== void 0) full.status = b.status;
-    if (b.avatarUrl !== void 0 || b.avatar_url !== void 0) full.avatar_url = b.avatarUrl ?? b.avatar_url ?? "";
-    const { error } = await supabaseQuery(`profiles?id=eq.${encodeURIComponent(String(req.params.id))}`, {
-      method: "PATCH",
-      body: full
-    });
-    if (error) throw new Error(String(error));
-    res.json({ success: true, message: "\u062A\u0645 \u062D\u0641\u0638 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0627\u0644\u0628 \u0628\u0646\u062C\u0627\u062D!" });
-  } catch (err) {
-    logger.error({ err }, "Error in PATCH /teacher/students/:id");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0637\u0627\u0644\u0628" });
-  }
-});
-router4.delete("/teacher/students/:id", requireAdmin, async (req, res) => {
-  try {
-    const id = String(req.params.id);
-    const { data: exists } = await supabaseQuery(`profiles?id=eq.${encodeURIComponent(id)}&select=id&limit=1`);
-    if (!exists?.[0]) {
-      res.status(404).json({ error: "\u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0627\u0644\u0642\u0627\u0639\u062F\u0629 \u2014 \u062D\u062F\u0651\u062B \u0627\u0644\u0635\u0641\u062D\u0629 \u0648\u062D\u0627\u0648\u0644 \u0645\u062C\u062F\u062F\u0627\u064B" });
-      return;
-    }
-    const { error } = await supabaseQuery(`profiles?id=eq.${encodeURIComponent(id)}`, { method: "DELETE" });
-    if (error) throw new Error(String(error));
-    try {
-      const base = SUPABASE_URL3.replace(/\/+$/, "");
-      const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "";
-      if (key) {
-        await fetch(`${base}/auth/v1/admin/users/${encodeURIComponent(id)}`, {
-          method: "DELETE",
-          headers: { apikey: key, Authorization: `Bearer ${key}` }
-        });
-      }
-    } catch {
-    }
-    res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0627\u0644\u0637\u0627\u0644\u0628 \u0648\u0628\u064A\u0627\u0646\u0627\u062A\u0647!" });
-  } catch (err) {
-    logger.error({ err }, "Error in DELETE /teacher/students/:id");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0630\u0641 \u0627\u0644\u0637\u0627\u0644\u0628" });
-  }
-});
-router4.patch("/teacher/students/:id/password", requireAdmin, async (req, res) => {
-  try {
-    const id = String(req.params.id);
-    const password = String(req.body?.password || "");
-    if (password.length < 6) {
-      res.status(400).json({ error: "\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 6 \u0623\u062D\u0631\u0641 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644" });
-      return;
-    }
-    const { data: exists } = await supabaseQuery(`profiles?id=eq.${encodeURIComponent(id)}&select=id&limit=1`);
-    if (!exists?.[0]) {
-      res.status(404).json({ error: "\u0627\u0644\u0637\u0627\u0644\u0628 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0627\u0644\u0642\u0627\u0639\u062F\u0629" });
-      return;
-    }
-    const base = SUPABASE_URL3.replace(/\/+$/, "");
-    const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || "";
-    if (!key) {
-      res.status(500).json({ error: "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062E\u062F\u0645\u0629 \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0641\u064A \u0627\u0644\u0633\u064A\u0631\u0641\u0631 (SUPABASE_SECRET_KEY) \u2014 \u0623\u0636\u0641\u0647 \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u062A\u0634\u063A\u064A\u0644" });
-      return;
-    }
-    const response = await fetch(`${base}/auth/v1/admin/users/${encodeURIComponent(id)}`, {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        apikey: key,
-        Authorization: `Bearer ${key}`
-      },
-      body: JSON.stringify({ password })
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(String(data?.msg ?? data?.message ?? `Auth error ${response.status}`));
-    }
-    res.json({ success: true, message: "\u062A\u0645 \u062A\u063A\u064A\u064A\u0631 \u0643\u0644\u0645\u0629 \u0633\u0631 \u0627\u0644\u0637\u0627\u0644\u0628 \u0628\u0646\u062C\u0627\u062D!" });
-  } catch (err) {
-    logger.error({ err }, "Error in PATCH /teacher/students/:id/password");
-    res.status(500).json({ error: err?.message || "\u062A\u0639\u0630\u0631 \u062A\u063A\u064A\u064A\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631" });
-  }
-});
-router4.get("/teacher/account", requireAdmin, async (req, res) => {
-  try {
-    const auth = req.auth;
-    let adminEmail = "";
-    try {
-      const { data } = await supabaseQuery("platform_settings?select=admin_email&limit=1");
-      adminEmail = String(data?.[0]?.admin_email || "").trim();
-    } catch {
-    }
-    let googleLinked = null;
-    try {
-      const key = serviceKey();
-      if (key) {
-        const r = await fetch(`${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/admin/users/${encodeURIComponent(auth.userId)}`, {
-          headers: { apikey: key, Authorization: `Bearer ${key}` }
-        });
-        if (r.ok) {
-          const u = await r.json().catch(() => ({}));
-          const ids = Array.isArray(u?.identities) ? u.identities : [];
-          googleLinked = ids.some((i) => String(i?.provider || "").toLowerCase() === "google");
-        }
-      }
-    } catch {
-    }
-    res.json({ email: auth.email || "", adminEmail, googleLinked });
-  } catch (err) {
-    logger.error({ err }, "Error in GET /teacher/account");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062D\u0633\u0627\u0628" });
-  }
-});
-router4.patch("/teacher/account/password", requireAdmin, async (req, res) => {
-  try {
-    const auth = req.auth;
-    const currentPassword = String(req.body?.currentPassword || "");
-    const newPassword = String(req.body?.newPassword || "");
-    if (newPassword.length < 6) {
-      res.status(400).json({ error: "\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 \u0627\u0644\u062C\u062F\u064A\u062F\u0629 6 \u0623\u062D\u0631\u0641 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644" });
-      return;
-    }
-    if (!auth.email) {
-      res.status(400).json({ error: "\u0644\u0627 \u064A\u0648\u062C\u062F \u0628\u0631\u064A\u062F \u0645\u0631\u062A\u0628\u0637 \u0628\u062D\u0633\u0627\u0628\u0643" });
-      return;
-    }
-    const anon = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SECRET_KEY || "";
-    const verify = await fetch(`${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/token?grant_type=password`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", apikey: anon, Authorization: `Bearer ${anon}` },
-      body: JSON.stringify({ email: auth.email, password: currentPassword })
-    });
-    if (!verify.ok) {
-      res.status(401).json({ error: "\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 \u0627\u0644\u062D\u0627\u0644\u064A\u0629 \u063A\u064A\u0631 \u0635\u062D\u064A\u062D\u0629" });
-      return;
-    }
-    const key = serviceKey();
-    if (!key) {
-      res.status(500).json({ error: "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062E\u062F\u0645\u0629 \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0641\u064A \u0627\u0644\u0633\u064A\u0631\u0641\u0631 (SUPABASE_SECRET_KEY)" });
-      return;
-    }
-    const upd = await fetch(`${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/admin/users/${encodeURIComponent(auth.userId)}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json", apikey: key, Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ password: newPassword })
-    });
-    if (!upd.ok) throw new Error(`Auth error ${upd.status}`);
-    res.json({ success: true, message: "\u062A\u0645 \u062A\u063A\u064A\u064A\u0631 \u0643\u0644\u0645\u0629 \u0633\u0631\u0643 \u0628\u0646\u062C\u0627\u062D!" });
-  } catch (err) {
-    logger.error({ err }, "Error in PATCH /teacher/account/password");
-    res.status(500).json({ error: err?.message || "\u062A\u0639\u0630\u0631 \u062A\u063A\u064A\u064A\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631" });
-  }
-});
-router4.patch("/teacher/account/profile", requireAdmin, async (req, res) => {
-  try {
-    const auth = req.auth;
-    const body = req.body ?? {};
-    const payload = { updated_at: (/* @__PURE__ */ new Date()).toISOString() };
-    const fullName = String(body.fullName ?? "").trim();
-    const avatarUrl = String(body.avatarUrl ?? "").trim();
-    if (fullName) payload.full_name = fullName;
-    if (avatarUrl) payload.avatar_url = avatarUrl;
-    if (!fullName && !avatarUrl) {
-      res.status(400).json({ error: "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0627 \u064A\u064F\u062D\u0641\u0638." });
-      return;
-    }
-    const { error } = await supabaseQuery(`profiles?id=eq.${encodeURIComponent(auth.userId)}`, {
-      method: "PATCH",
-      body: payload
-    });
-    if (error) {
-      logger.error({ error }, "Failed to update admin profile identity");
-      res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u0647\u0648\u064A\u0629" });
-      return;
-    }
-    if (fullName) {
-      try {
-        const key = serviceKey();
-        if (key) {
-          await fetch(`${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/admin/users/${encodeURIComponent(auth.userId)}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json", apikey: key, Authorization: `Bearer ${key}` },
-            body: JSON.stringify({ user_metadata: { full_name: fullName } })
-          });
-        }
-      } catch {
-      }
-    }
-    res.json({ success: true, message: "\u062A\u0645 \u062D\u0641\u0638 \u0647\u0648\u064A\u062A\u0643 \u2713" });
-  } catch (err) {
-    logger.error({ err }, "Error in PATCH /teacher/account/profile");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u0647\u0648\u064A\u0629" });
-  }
-});
-router4.patch("/teacher/account/email", requireAdmin, async (req, res) => {
-  try {
-    const adminEmail = String(req.body?.adminEmail || "").trim().toLowerCase();
-    if (!adminEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
-      res.status(400).json({ error: "\u0627\u0643\u062A\u0628 \u0628\u0631\u064A\u062F Gmail \u0635\u062D\u064A\u062D\u0627\u064B" });
-      return;
-    }
-    let cleanedProfiles = 0;
-    let cleanedAuth = 0;
-    try {
-      const { data: dupes } = await supabaseQuery(
-        `profiles?email=eq.${encodeURIComponent(adminEmail)}&select=id,role&limit=50`
-      );
-      for (const d of dupes || []) {
-        if (String(d.role || "").toLowerCase() === "student") {
-          const r = await supabaseQuery(`profiles?id=eq.${encodeURIComponent(d.id)}`, { method: "DELETE" });
-          if (!r.error) cleanedProfiles++;
-        }
-      }
-      const key = serviceKey();
-      if (key) {
-        try {
-          const lr = await fetch(
-            `${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/admin/users?per_page=200`,
-            { headers: { apikey: key, Authorization: `Bearer ${key}` } }
-          );
-          if (lr.ok) {
-            const lu = await lr.json().catch(() => ({}));
-            const users = Array.isArray(lu?.users) ? lu.users : [];
-            for (const u of users) {
-              if (String(u?.email || "").toLowerCase() === adminEmail) {
-                const dr = await fetch(
-                  `${SUPABASE_URL3.replace(/\/+$/, "")}/auth/v1/admin/users/${encodeURIComponent(String(u.id))}`,
-                  { method: "DELETE", headers: { apikey: key, Authorization: `Bearer ${key}` } }
-                );
-                if (dr.ok) cleanedAuth++;
-              }
-            }
-          }
-        } catch {
-        }
-      }
-    } catch (err) {
-      logger.warn({ err }, "Admin email cleanup partial failure");
-    }
-    const { error } = await supabaseQuery("platform_settings?id=eq.true", {
-      method: "PATCH",
-      body: { admin_email: adminEmail, updated_at: (/* @__PURE__ */ new Date()).toISOString() }
-    });
-    if (error) {
-      const msg = String(error);
-      if (/column|schema cache|Could not find/i.test(msg)) {
-        res.status(500).json({
-          error: `\u0646\u064F\u0638\u0641\u062A \u0627\u0644\u062D\u0633\u0627\u0628\u0627\u062A \u0627\u0644\u0645\u0643\u0631\u0631\u0629 (${cleanedProfiles}) \u0644\u0643\u0646 \u062D\u0641\u0638 \u0627\u0644\u0628\u0631\u064A\u062F \u064A\u062D\u062A\u0627\u062C \u062A\u0646\u0641\u064A\u0630 \u0645\u0644\u0641 sql_admin_account.sql \u0623\u0648\u0644\u0627\u064B`
-        });
-        return;
-      }
-      throw new Error(msg);
-    }
-    res.json({
-      success: true,
-      message: `\u062A\u0645 \u0627\u0639\u062A\u0645\u0627\u062F ${adminEmail} \u0628\u0631\u064A\u062F\u0627\u064B \u0644\u0644\u0625\u062F\u0627\u0631\u0629 \u2713 \u0648\u062D\u064F\u0630\u0641 ${cleanedProfiles} \u062D\u0633\u0627\u0628 \u0637\u0627\u0644\u0628 \u0648${cleanedAuth} \u062D\u0633\u0627\u0628 \u062F\u062E\u0648\u0644 \u0628\u0646\u0641\u0633 \u0627\u0644\u0628\u0631\u064A\u062F \u2014 \u0633\u062C\u0651\u0644 \u0628\u0647 \u0639\u0628\u0631 Google \u0644\u062A\u062F\u062E\u0644 \u0643\u0645\u0639\u0644\u0645 \u0645\u0628\u0627\u0634\u0631\u0629.`,
-      cleanedProfiles,
-      cleanedAuth
-    });
-  } catch (err) {
-    logger.error({ err }, "Error in PATCH /teacher/account/email");
-    res.status(500).json({ error: err?.message || "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0628\u0631\u064A\u062F \u0627\u0644\u0625\u062F\u0627\u0631\u0629" });
-  }
-});
-router4.post("/teacher/courses", requireAdmin, async (req, res) => {
-  try {
-    const { title, description, lessons, duration, color } = req.body;
-    await supabaseQuery("courses", {
-      method: "POST",
-      body: [
-        {
-          title: title || "\u0648\u062D\u062F\u0629 \u062A\u0639\u0644\u064A\u0645\u064A\u0629 \u062C\u062F\u064A\u062F\u0629",
-          description: description || "",
-          lessons_count: parseInt(lessons, 10) || 4,
-          duration: duration || "3 \u0633\u0627\u0639\u0627\u062A",
-          color: color || "#a85d3d",
-          published: true
-        }
-      ]
-    });
-    res.json({ success: true, message: "\u062A\u0645\u062A \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0648\u062D\u062F\u0629 \u0627\u0644\u062A\u0639\u0644\u064A\u0645\u064A\u0629 \u0628\u0646\u062C\u0627\u062D!" });
-  } catch (err) {
-    logger.error({ err }, "Error in POST /teacher/courses");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u0648\u062D\u062F\u0629" });
-  }
-});
-router4.post("/teacher/assignments", requireAdmin, async (req, res) => {
-  try {
-    const { title, description, unit, dueDate, points, grade, section } = req.body;
-    const courseId = firstUuid(req.body?.courseId, req.body?.course_id);
-    const lessonId = firstUuid(req.body?.lessonId, req.body?.lesson_id);
-    const images = Array.isArray(req.body?.images) ? req.body.images.filter((u) => String(u || "").trim()) : [];
-    const full = {
-      title: title || "\u0648\u0627\u062C\u0628 \u062C\u062F\u064A\u062F",
-      description: description || "",
-      unit: unit || "\u0627\u0644\u0648\u062D\u062F\u0629 \u0627\u0644\u0623\u0648\u0644\u0649",
-      course_id: courseId,
-      lesson_id: lessonId,
-      images,
-      due_date: dateOrNull(dueDate, new Date(Date.now() + 864e5 * 7).toISOString().split("T")[0]),
-      points: parseInt(points, 10) || 20,
-      published: true,
-      grade: grade || "\u0627\u0644\u062C\u0645\u064A\u0639",
-      section: section || "\u0627\u0644\u062C\u0645\u064A\u0639",
-      school: String(req.body?.school ?? "").trim()
-    };
-    let r = await supabaseQuery("assignments", { method: "POST", body: [full] });
-    if (r.error && /column|schema cache|Could not find/i.test(String(r.error))) {
-      const { lesson_id: _l, course_id: _c, images: _i, ...withoutNew } = full;
-      r = await supabaseQuery("assignments", { method: "POST", body: [withoutNew] });
-    }
-    if (r.error && /column|schema cache|Could not find/i.test(String(r.error))) {
-      const { grade: _g, section: _s, course_id: _cc, lesson_id: _ll, images: _ii, ...base } = full;
-      r = await supabaseQuery("assignments", { method: "POST", body: [base] });
-    }
-    if (r.error) throw new Error(String(r.error));
-    res.json({ success: true, message: "\u062A\u0645\u062A \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0648\u0627\u062C\u0628 \u0628\u0646\u062C\u0627\u062D!" });
-  } catch (err) {
-    logger.error({ err }, "Error in POST /teacher/assignments");
-    res.status(500).json({ error: saveError(err, "\u062A\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u0648\u0627\u062C\u0628") });
-  }
-});
-router4.post("/teacher/assessments", requireAdmin, async (req, res) => {
-  try {
-    const { title, questions, duration, date } = req.body;
-    await supabaseQuery("assessments", {
-      method: "POST",
-      body: [
-        {
-          title: title || "\u062A\u0642\u064A\u064A\u0645 \u062C\u062F\u064A\u062F",
-          questions_count: parseInt(questions, 10) || 5,
-          duration: duration || "20 \u062F\u0642\u064A\u0642\u0629",
-          available_date: date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
-          published: true
-        }
-      ]
-    });
-    res.json({ success: true, message: "\u062A\u0645\u062A \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u062A\u0642\u064A\u064A\u0645 \u0628\u0646\u062C\u0627\u062D!" });
-  } catch (err) {
-    logger.error({ err }, "Error in POST /teacher/assessments");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u062A\u0642\u064A\u064A\u0645" });
-  }
-});
-router4.patch("/student/profile", requireAuth, async (req, res) => {
-  try {
-    const { id, name, school, branch, grade, section, phone } = req.body;
-    const targetId = await resolveStudentId(id, req);
-    if (!targetId) {
-      res.status(404).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0639\u062B\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0646\u0634\u0637" });
-      return;
-    }
-    const updatePayload = { updated_at: (/* @__PURE__ */ new Date()).toISOString() };
-    if (name) updatePayload.full_name = name;
-    if (school) updatePayload.school = school;
-    if (branch) updatePayload.branch = branch;
-    if (grade) updatePayload.grade = grade;
-    if (section) updatePayload.section = section;
-    if (phone !== void 0) updatePayload.phone = phone;
-    await supabaseQuery(`profiles?id=eq.${targetId}`, {
-      method: "PATCH",
-      body: updatePayload
-    });
-    res.json({ success: true, message: "\u062A\u0645 \u062A\u062D\u062F\u064A\u062B \u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0634\u062E\u0635\u064A \u0628\u0646\u062C\u0627\u062D!" });
-  } catch (err) {
-    logger.error({ err }, "Error in PATCH /student/profile");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u062F\u064A\u062B \u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0634\u062E\u0635\u064A" });
-  }
-});
-router4.get("/teacher/students/grade-page", requireAdmin, async (req, res) => {
-  try {
-    const grade = String(req.query?.grade || "").trim();
-    if (!grade) {
-      res.status(400).json({ error: "\u062D\u062F\u0651\u062F \u0627\u0644\u0635\u0641 \u0627\u0644\u0645\u0637\u0644\u0648\u0628" });
-      return;
-    }
-    const { data } = await supabaseQuery(
-      `profiles?role=eq.student&grade=eq.${encodeURIComponent(grade)}&order=school.asc&limit=2000`
-    );
-    const rows = (data || []).map((p) => ({
-      id: p.id,
-      name: p.full_name || "",
-      email: p.email || "",
-      phone: p.phone || "",
-      school: p.school || "",
-      grade: p.grade || grade,
-      section: p.section || "",
-      gender: p.gender || "",
-      status: p.status || "\u0646\u0634\u0637",
-      studentNumber: p.student_number || "",
-      createdAt: p.created_at || "",
-      progress: 0,
-      completedLessons: 0,
-      hwSubmitted: 0,
-      hwGraded: 0,
-      hwAvg: null,
-      examsTaken: 0,
-      examAvg: null,
-      lastActive: ""
-    }));
-    res.json({ success: true, grade, students: rows });
-  } catch (err) {
-    logger.error({ err }, "Error in GET /teacher/students/grade-page");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0637\u0644\u0627\u0628 \u0627\u0644\u0635\u0641" });
-  }
-});
-var platform_default = router4;
-
 // src/routes/index.ts
+init_platform();
 init_curriculum();
 
 // src/routes/storage.ts
-var import_express5 = __toESM(require_express2(), 1);
+var import_express6 = __toESM(require_express2(), 1);
 init_imagekit();
 init_auth();
 init_logger();
-var router5 = (0, import_express5.Router)();
+var router6 = (0, import_express6.Router)();
 var ALLOWED_FOLDERS = [
   "/ard-al-lughah/covers",
   "/ard-al-lughah/avatars",
@@ -43891,7 +46548,7 @@ function sanitizeFolder(folder) {
   if (f.startsWith("/ard-al-lughah/") && !f.includes("..")) return f;
   return "/ard-al-lughah/lessons";
 }
-router5.get("/teacher/storage", requireAdmin, async (_req, res) => {
+router6.get("/teacher/storage", requireAdmin, async (_req, res) => {
   try {
     res.json({ success: true, ...getStorageStatus() });
   } catch (err) {
@@ -43899,7 +46556,7 @@ router5.get("/teacher/storage", requireAdmin, async (_req, res) => {
     res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u062D\u0627\u0644\u0629 \u0627\u0644\u062A\u062E\u0632\u064A\u0646" });
   }
 });
-router5.get("/teacher/upload-auth", requireAdmin, async (req, res) => {
+router6.get("/teacher/upload-auth", requireAdmin, async (req, res) => {
   try {
     const folder = sanitizeFolder(req.query.folder || "/ard-al-lughah/bundles");
     const auth = createUploadAuth(folder, req.query.accountId);
@@ -43909,7 +46566,7 @@ router5.get("/teacher/upload-auth", requireAdmin, async (req, res) => {
     res.status(500).json({ error: err?.message || "\u062A\u0639\u0630\u0631 \u062A\u062C\u0647\u064A\u0632 \u0627\u0644\u0631\u0641\u0639 \u0627\u0644\u0645\u0628\u0627\u0634\u0631" });
   }
 });
-router5.get("/teacher/storage-usage", requireAdmin, async (_req, res) => {
+router6.get("/teacher/storage-usage", requireAdmin, async (_req, res) => {
   try {
     const usage = await getAccountUsage();
     res.json({ success: true, usage });
@@ -43918,7 +46575,7 @@ router5.get("/teacher/storage-usage", requireAdmin, async (_req, res) => {
     res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0627\u0633\u062A\u0647\u0644\u0627\u0643" });
   }
 });
-router5.post("/teacher/upload", requireAdmin, async (req, res) => {
+router6.post("/teacher/upload", requireAdmin, async (req, res) => {
   try {
     const { file, fileName, folder, accountId } = req.body || {};
     if (!file || typeof file !== "string") {
@@ -43932,7 +46589,7 @@ router5.post("/teacher/upload", requireAdmin, async (req, res) => {
     res.status(500).json({ error: err?.message || "\u062A\u0639\u0630\u0631 \u0631\u0641\u0639 \u0627\u0644\u0645\u0644\u0641" });
   }
 });
-router5.delete("/teacher/upload", requireAdmin, async (req, res) => {
+router6.delete("/teacher/upload", requireAdmin, async (req, res) => {
   try {
     const { fileId, accountId, url } = { ...req.query, ...req.body };
     if (url) {
@@ -43949,15 +46606,17 @@ router5.delete("/teacher/upload", requireAdmin, async (req, res) => {
     res.status(500).json({ error: err?.message || "\u062A\u0639\u0630\u0631 \u062D\u0630\u0641 \u0627\u0644\u0645\u0644\u0641" });
   }
 });
-var storage_default = router5;
+var storage_default = router6;
 
 // src/routes/index.ts
 init_study();
 
 // src/routes/auth.ts
-var import_express6 = __toESM(require_express2(), 1);
+var import_express7 = __toESM(require_express2(), 1);
+init_src();
 init_logger();
 init_supabase();
+init_supabase_auth();
 
 // src/lib/email-policy.ts
 var ALLOWED_EMAIL_DOMAINS = [
@@ -44069,7 +46728,12 @@ function checkEmailAllowed(raw) {
 }
 
 // src/routes/auth.ts
-var router6 = (0, import_express6.Router)();
+init_platform();
+init_foundation();
+function isFoundationTrack(branch, grade) {
+  return String(branch || "").includes("\u062A\u0623\u0633\u064A\u0633") || String(grade || "").trim() === "\u0627\u0644\u062A\u0623\u0633\u064A\u0633";
+}
+var router7 = (0, import_express7.Router)();
 var authAttempts = /* @__PURE__ */ new Map();
 function rateLimitAuth(req, res, next) {
   const ip = String(req.ip || req.headers["x-forwarded-for"] || "unknown").split(",")[0].trim();
@@ -44333,7 +46997,7 @@ async function confirmEmailAndOpenSession(email, password, userId) {
     return null;
   }
 }
-router6.post("/auth/register", rateLimitAuth, async (req, res) => {
+router7.post("/auth/register", rateLimitAuth, async (req, res) => {
   const parsed = RegisterAccountBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -44369,17 +47033,22 @@ router6.post("/auth/register", rateLimitAuth, async (req, res) => {
       return;
     }
     const existingAuth = await findAuthUserByEmail(email);
+    const isFoundation = isFoundationTrack(parsed.data.branch, parsed.data.grade);
+    const foundationIntake = isFoundation && parsed.data.foundationIntake ? normalizeFoundationIntake(parsed.data.foundationIntake) : null;
+    const fndSchool = [foundationIntake?.country, foundationIntake?.city].filter(Boolean).join(" - ");
+    const resolvedPhone = parsed.data.phone || foundationIntake?.phone || "";
+    const resolvedSchool = isFoundation ? parsed.data.school || fndSchool || "\u0645\u0633\u0627\u0631 \u0627\u0644\u062A\u0623\u0633\u064A\u0633" : parsed.data.school || "\u0645\u062F\u0631\u0633\u0629 \u0648\u0627\u064A\u0644\u062F";
     const linkPayload = {
       full_name: fullName,
       role: "student",
       student_number: parsed.data.studentNumber || "",
-      school: parsed.data.school || "\u0645\u062F\u0631\u0633\u0629 \u0648\u0627\u064A\u0644\u062F",
-      branch: parsed.data.branch || "\u0627\u0644\u0645\u0633\u0627\u0631 \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A",
-      grade: parsed.data.grade || "\u0627\u0644\u0635\u0641 \u0627\u0644\u0639\u0627\u0634\u0631",
-      section: parsed.data.section || "\u0623",
+      school: resolvedSchool,
+      branch: isFoundation ? "\u0627\u0644\u062A\u0623\u0633\u064A\u0633" : parsed.data.branch || "\u0627\u0644\u0645\u0633\u0627\u0631 \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A",
+      grade: isFoundation ? parsed.data.grade || "\u0627\u0644\u062A\u0623\u0633\u064A\u0633" : parsed.data.grade || "\u0627\u0644\u0635\u0641 \u0627\u0644\u0639\u0627\u0634\u0631",
+      section: parsed.data.section || (isFoundation && foundationIntake?.arabicSelfLevel ? foundationIntake.arabicSelfLevel : "\u0623"),
       gender: parsed.data.gender || "\u0637\u0627\u0644\u0628",
-      phone: parsed.data.phone || "",
-      status: "\u0646\u0634\u0637"
+      phone: resolvedPhone,
+      status: isFoundation && foundationIntake && foundationIntake.status !== "approved" ? "\u0642\u064A\u062F \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629" : "\u0646\u0634\u0637"
     };
     let linkedAuthId = existingProfile.id;
     if (existingAuth) {
@@ -44395,7 +47064,12 @@ router6.post("/auth/register", rateLimitAuth, async (req, res) => {
       const upd = await updateAuthUser(existingAuth.id, {
         password: parsed.data.password,
         email_confirm: true,
-        user_metadata: { ...meta, full_name: fullName, pending_activation: false }
+        user_metadata: {
+          ...meta,
+          full_name: fullName,
+          pending_activation: false,
+          ...foundationIntake ? { foundation_intake: foundationIntake } : {}
+        }
       });
       if (!upd.ok) {
         res.status(400).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u0641\u0639\u064A\u0644 \u0627\u0644\u062D\u0633\u0627\u0628. \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
@@ -44406,7 +47080,10 @@ router6.post("/auth/register", rateLimitAuth, async (req, res) => {
         id: existingProfile.id,
         email,
         password: parsed.data.password,
-        metadata: { full_name: fullName }
+        metadata: {
+          full_name: fullName,
+          ...foundationIntake ? { foundation_intake: foundationIntake } : {}
+        }
       });
       if (!created.ok) {
         const already = /already|exists|registered/i.test(created.error);
@@ -44423,6 +47100,13 @@ router6.post("/auth/register", rateLimitAuth, async (req, res) => {
     );
     if (linkError) {
       logger.error({ linkError }, "Failed to update existing profile after signup");
+    }
+    if (isFoundation) {
+      const shouldAutoEnroll = !foundationIntake || foundationIntake.status === "approved";
+      await Promise.all([
+        ...shouldAutoEnroll ? [enrollUserInVisibleFoundation(existingProfile.id)] : [],
+        ...foundationIntake ? [saveFoundationIntake(existingProfile.id, foundationIntake)] : []
+      ]);
     }
     const { response: tokRes, data: tokData } = await supabaseRequest(
       "token?grant_type=password",
@@ -44449,18 +47133,25 @@ router6.post("/auth/register", rateLimitAuth, async (req, res) => {
     });
     return;
   }
+  const isFoundationSignup = isFoundationTrack(parsed.data.branch, parsed.data.grade);
+  const foundationIntakeNew = isFoundationSignup && parsed.data.foundationIntake ? normalizeFoundationIntake(parsed.data.foundationIntake) : null;
+  const fndSchoolNew = [foundationIntakeNew?.country, foundationIntakeNew?.city].filter(Boolean).join(" - ");
+  const resolvedPhoneNew = parsed.data.phone || foundationIntakeNew?.phone || "";
+  const resolvedSchoolNew = isFoundationSignup ? parsed.data.school || fndSchoolNew || "\u0645\u0633\u0627\u0631 \u0627\u0644\u062A\u0623\u0633\u064A\u0633" : parsed.data.school || "\u0645\u062F\u0631\u0633\u0629 \u0648\u0627\u064A\u0644\u062F";
+  const resolvedSectionNew = parsed.data.section || (isFoundationSignup && foundationIntakeNew?.arabicSelfLevel ? foundationIntakeNew.arabicSelfLevel : "\u0623");
   const { response, data } = await supabaseRequest("signup", {
     email,
     password: parsed.data.password,
     data: {
       full_name: fullName,
       student_number: parsed.data.studentNumber,
-      school: parsed.data.school,
-      branch: parsed.data.branch,
-      grade: parsed.data.grade,
-      section: parsed.data.section,
+      school: resolvedSchoolNew,
+      branch: isFoundationSignup ? "\u0627\u0644\u062A\u0623\u0633\u064A\u0633" : parsed.data.branch,
+      grade: isFoundationSignup ? parsed.data.grade || "\u0627\u0644\u062A\u0623\u0633\u064A\u0633" : parsed.data.grade,
+      section: resolvedSectionNew,
       gender: parsed.data.gender,
-      phone: parsed.data.phone
+      phone: resolvedPhoneNew,
+      ...foundationIntakeNew ? { foundation_intake: foundationIntakeNew } : {}
     }
   });
   if (!response.ok) {
@@ -44473,19 +47164,20 @@ router6.post("/auth/register", rateLimitAuth, async (req, res) => {
     return;
   }
   const newUserId = typeof data.user === "object" && data.user !== null ? String(data.user.id ?? "") : "";
+  const isFoundationNew = isFoundationSignup;
   const profilePayload = {
     id: newUserId,
     email,
     full_name: fullName,
     role: "student",
     student_number: parsed.data.studentNumber || "",
-    school: parsed.data.school || "\u0645\u062F\u0631\u0633\u0629 \u0648\u0627\u064A\u0644\u062F",
-    branch: parsed.data.branch || "\u0627\u0644\u0645\u0633\u0627\u0631 \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A",
-    grade: parsed.data.grade || "\u0627\u0644\u0635\u0641 \u0627\u0644\u0639\u0627\u0634\u0631",
-    section: parsed.data.section || "\u0623",
+    school: resolvedSchoolNew,
+    branch: isFoundationNew ? "\u0627\u0644\u062A\u0623\u0633\u064A\u0633" : parsed.data.branch || "\u0627\u0644\u0645\u0633\u0627\u0631 \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A",
+    grade: isFoundationNew ? parsed.data.grade || "\u0627\u0644\u062A\u0623\u0633\u064A\u0633" : parsed.data.grade || "\u0627\u0644\u0635\u0641 \u0627\u0644\u0639\u0627\u0634\u0631",
+    section: resolvedSectionNew,
     gender: parsed.data.gender || "\u0637\u0627\u0644\u0628",
-    phone: parsed.data.phone || "",
-    status: "\u0646\u0634\u0637"
+    phone: resolvedPhoneNew,
+    status: isFoundationNew && foundationIntakeNew && foundationIntakeNew.status !== "approved" ? "\u0642\u064A\u062F \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629" : "\u0646\u0634\u0637"
   };
   if (newUserId) {
     try {
@@ -44496,6 +47188,13 @@ router6.post("/auth/register", rateLimitAuth, async (req, res) => {
       });
     } catch (err) {
       logger.error({ err }, "Failed to create profile after signup");
+    }
+    if (isFoundationNew) {
+      const shouldAutoEnroll = !foundationIntakeNew || foundationIntakeNew.status === "approved";
+      await Promise.all([
+        ...shouldAutoEnroll ? [enrollUserInVisibleFoundation(newUserId)] : [],
+        ...foundationIntakeNew ? [saveFoundationIntake(newUserId, foundationIntakeNew)] : []
+      ]);
     }
   }
   let session = data;
@@ -44511,7 +47210,7 @@ router6.post("/auth/register", rateLimitAuth, async (req, res) => {
     })
   );
 });
-router6.post("/auth/login", rateLimitAuth, async (req, res) => {
+router7.post("/auth/login", rateLimitAuth, async (req, res) => {
   const parsed = LoginAccountBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -44554,7 +47253,7 @@ router6.post("/auth/login", rateLimitAuth, async (req, res) => {
     })
   );
 });
-router6.post("/auth/forgot-password", rateLimitAuth, async (req, res) => {
+router7.post("/auth/forgot-password", rateLimitAuth, async (req, res) => {
   const parsed = RequestPasswordResetBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -44575,7 +47274,7 @@ router6.post("/auth/forgot-password", rateLimitAuth, async (req, res) => {
     })
   );
 });
-router6.get("/auth/google", (req, res) => {
+router7.get("/auth/google", (req, res) => {
   try {
     const callbackUrl = callbackUrlFromRequest(req);
     const params = new URLSearchParams({
@@ -44590,7 +47289,7 @@ router6.get("/auth/google", (req, res) => {
     res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u0631\u0627\u0628\u0637 \u0627\u0644\u062F\u062E\u0648\u0644 \u0639\u0628\u0631 Google. \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
   }
 });
-router6.post("/auth/session", async (req, res) => {
+router7.post("/auth/session", async (req, res) => {
   const isFormPost = /application\/x-www-form-urlencoded/i.test(
     String(req.headers["content-type"] || "")
   );
@@ -44658,7 +47357,7 @@ router6.post("/auth/session", async (req, res) => {
     fail(500, "\u062A\u0639\u0630\u0631 \u0625\u062A\u0645\u0627\u0645 \u0627\u0644\u062F\u062E\u0648\u0644 \u0639\u0628\u0631 Google. \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.");
   }
 });
-router6.post("/auth/exchange", async (req, res) => {
+router7.post("/auth/exchange", async (req, res) => {
   const isFormPost = /application\/x-www-form-urlencoded/i.test(
     String(req.headers["content-type"] || "")
   );
@@ -44732,7 +47431,7 @@ router6.post("/auth/exchange", async (req, res) => {
     fail(500, "\u062A\u0639\u0630\u0631 \u062A\u0623\u0643\u064A\u062F \u0627\u0644\u062C\u0644\u0633\u0629 \u0639\u0628\u0631 Google. \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.");
   }
 });
-router6.get("/auth/me", async (req, res) => {
+router7.get("/auth/me", async (req, res) => {
   let accessToken = req.cookies?.supabase_access_token;
   if (!accessToken) {
     accessToken = await trySilentRefresh2(req, res);
@@ -44766,21 +47465,28 @@ router6.get("/auth/me", async (req, res) => {
   }
   const role = String(profile?.role || metadata.role || "student");
   const isStaff = role === "admin" || role === "observer";
+  const branchStr = String(profile?.branch || "");
+  const gradeStr = String(profile?.grade || "");
+  const curriculum = isFoundationTrack(branchStr, gradeStr) ? "\u0627\u0644\u062A\u0623\u0633\u064A\u0633" : branchStr.includes("\u062E\u0644\u064A\u062C\u064A") ? "\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u062E\u0644\u064A\u062C\u064A" : "\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u0641\u0644\u0633\u0637\u064A\u0646\u064A";
   res.json({
     authenticated: true,
     needsSetup: isStaff ? false : profileNeedsSetup(profile),
     role,
     isOwner,
+    curriculum,
     user: {
       id: userId,
       email: String(user.email ?? ""),
       fullName: String(metadata.full_name ?? metadata.name ?? profile?.full_name ?? ""),
       avatarUrl: syncedPic || String(profile?.avatar_url ?? ""),
-      role
+      role,
+      branch: branchStr,
+      grade: gradeStr,
+      curriculum
     }
   });
 });
-router6.post("/auth/complete-profile", async (req, res) => {
+router7.post("/auth/complete-profile", async (req, res) => {
   let accessToken = req.cookies?.supabase_access_token || "";
   let user = accessToken ? await getSupabaseUser(accessToken) : null;
   if (!user) {
@@ -44799,18 +47505,21 @@ router6.post("/auth/complete-profile", async (req, res) => {
   const meta = user.user_metadata ?? {};
   const existingProfile = userId ? await fetchProfileById(userId) : null;
   const body = req.body ?? {};
+  const isFoundationComplete = isFoundationTrack(body.branch, body.grade);
+  const foundationIntakeComplete = isFoundationComplete && body.foundationIntake ? normalizeFoundationIntake(body.foundationIntake) : null;
+  const completeLoc = [foundationIntakeComplete?.country, foundationIntakeComplete?.city].filter(Boolean).join(" - ");
   const profile = {
     id: userId,
     email: userEmail,
     full_name: String(body.fullName ?? "").trim(),
     role: String(existingProfile?.role || "student"),
     student_number: String(body.studentNumber ?? existingProfile?.student_number ?? ""),
-    school: String(body.school ?? "").trim(),
-    branch: String(body.branch ?? existingProfile?.branch ?? "\u0627\u0644\u0645\u0633\u0627\u0631 \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A"),
-    grade: String(body.grade ?? "").trim(),
-    section: String(body.section ?? existingProfile?.section ?? "\u0623"),
-    gender: String(body.gender ?? ""),
-    phone: String(body.phone ?? ""),
+    school: isFoundationComplete ? String(body.school ?? "").trim() || completeLoc || "\u0645\u0633\u0627\u0631 \u0627\u0644\u062A\u0623\u0633\u064A\u0633" : String(body.school ?? "").trim(),
+    branch: isFoundationComplete ? "\u0627\u0644\u062A\u0623\u0633\u064A\u0633" : String(body.branch ?? existingProfile?.branch ?? "\u0627\u0644\u0645\u0633\u0627\u0631 \u0627\u0644\u0623\u0643\u0627\u062F\u064A\u0645\u064A"),
+    grade: isFoundationComplete ? String(body.grade ?? "").trim() || "\u0627\u0644\u062A\u0623\u0633\u064A\u0633" : String(body.grade ?? "").trim(),
+    section: String(body.section ?? existingProfile?.section ?? (foundationIntakeComplete?.arabicSelfLevel || "\u0623")),
+    gender: String(body.gender ?? "") || (isFoundationComplete ? "\u0637\u0627\u0644\u0628" : ""),
+    phone: String(body.phone ?? foundationIntakeComplete?.phone ?? ""),
     status: String(existingProfile?.status || "\u0646\u0634\u0637"),
     ...existingProfile ? {} : { avatar_url: String(meta.avatar_url ?? meta.picture ?? "") }
   };
@@ -44847,6 +47556,12 @@ router6.post("/auth/complete-profile", async (req, res) => {
     res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u062D\u0633\u0627\u0628. \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649." });
     return;
   }
+  if (isFoundationComplete) {
+    await Promise.all([
+      enrollUserInVisibleFoundation(userId),
+      ...foundationIntakeComplete ? [saveFoundationIntake(userId, foundationIntakeComplete)] : []
+    ]);
+  }
   try {
     await fetch(`${SUPABASE_URL4.replace(/\/+$/, "")}/auth/v1/user`, {
       method: "PUT",
@@ -44863,7 +47578,8 @@ router6.post("/auth/complete-profile", async (req, res) => {
           school: profile.school,
           section: profile.section,
           branch: profile.branch,
-          phone: profile.phone
+          phone: profile.phone,
+          ...foundationIntakeComplete ? { foundation_intake: foundationIntakeComplete } : {}
         }
       })
     });
@@ -44877,7 +47593,7 @@ router6.post("/auth/complete-profile", async (req, res) => {
     user: { id: profile.id, email: profile.email, fullName: profile.full_name, avatarUrl: "" }
   });
 });
-router6.post("/auth/refresh", async (req, res) => {
+router7.post("/auth/refresh", async (req, res) => {
   const accessToken = await trySilentRefresh2(req, res);
   if (!accessToken) {
     res.status(401).json({ authenticated: false, error: "\u0627\u0646\u062A\u0647\u062A \u0627\u0644\u062C\u0644\u0633\u0629. \u0633\u062C\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u0646 \u062C\u062F\u064A\u062F." });
@@ -44885,7 +47601,7 @@ router6.post("/auth/refresh", async (req, res) => {
   }
   res.json({ authenticated: true });
 });
-router6.post("/auth/change-password", async (req, res) => {
+router7.post("/auth/change-password", async (req, res) => {
   const accessToken = req.cookies?.supabase_access_token || await trySilentRefresh2(req, res);
   if (!accessToken) {
     res.status(401).json({ error: "\u0627\u0646\u062A\u0647\u062A \u0627\u0644\u062C\u0644\u0633\u0629. \u0633\u062C\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0645\u0646 \u062C\u062F\u064A\u062F." });
@@ -44929,1296 +47645,15 @@ router6.post("/auth/change-password", async (req, res) => {
   }
   res.json({ ok: true, message: "\u062A\u0645 \u062A\u062D\u062F\u064A\u062B \u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 \u0628\u0646\u062C\u0627\u062D." });
 });
-router6.post("/auth/logout", (_req, res) => {
+router7.post("/auth/logout", (_req, res) => {
   clearSessionCookies(res);
   res.setHeader("Cache-Control", "no-store");
   res.json(LogoutAccountResponse.parse({ message: "\u062A\u0645 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u062E\u0631\u0648\u062C." }));
 });
-var auth_default = router6;
+var auth_default = router7;
 
-// src/routes/foundation.ts
-var import_express7 = __toESM(require_express2(), 1);
-init_supabase();
-init_auth();
-
-// src/lib/cloudinary.ts
-init_env();
-init_logger();
-import { createHash } from "node:crypto";
-function parseCloudinaryUrl(raw) {
-  const text = String(raw || "").trim();
-  const m = text.match(/^cloudinary:\/\/([^:]+):([^@]+)@([^/]+)\/?$/);
-  if (!m) return null;
-  const [, apiKey, apiSecret, cloud] = m;
-  if (!apiKey || !apiSecret || !cloud) return null;
-  return { cloud: cloud.trim(), apiKey: apiKey.trim(), apiSecret: apiSecret.trim() };
-}
-function getCloudinaryAccounts() {
-  loadLocalEnvOnce();
-  const out = [];
-  for (let i = 1; i <= 4; i++) {
-    const fromUrl = parseCloudinaryUrl(process.env[`CLOUDINARY_${i}_URL`]);
-    const cloud = fromUrl?.cloud || String(process.env[`CLOUDINARY_${i}_CLOUD`] || "").trim();
-    const apiKey = fromUrl?.apiKey || String(process.env[`CLOUDINARY_${i}_KEY`] || "").trim();
-    const apiSecret = fromUrl?.apiSecret || String(process.env[`CLOUDINARY_${i}_SECRET`] || "").trim();
-    if (!cloud || !apiKey || !apiSecret) continue;
-    out.push({ index: i, cloud, apiKey, apiSecret });
-  }
-  return out;
-}
-var downUntil = /* @__PURE__ */ new Map();
-function markCloudinaryDown(index, minutes = 10) {
-  downUntil.set(index, Date.now() + minutes * 60 * 1e3);
-  logger.warn({ index, minutes }, "Cloudinary account marked down, failing over");
-}
-function isDown(index) {
-  const until = downUntil.get(index) || 0;
-  if (until && until < Date.now()) downUntil.delete(index);
-  return (downUntil.get(index) || 0) > Date.now();
-}
-var usageCache = /* @__PURE__ */ new Map();
-var USAGE_TTL = 5 * 60 * 1e3;
-var EXHAUSTED_AT = 0.95;
-async function fetchUsage(acc) {
-  try {
-    const res = await fetch(`https://api.cloudinary.com/v1_1/${acc.cloud}/usage`, {
-      headers: { Authorization: "Basic " + Buffer.from(`${acc.apiKey}:${acc.apiSecret}`).toString("base64") }
-    });
-    if (!res.ok) return null;
-    const data = await res.json().catch(() => ({}));
-    const used = Number(data?.storage?.used ?? data?.storage?.usage ?? NaN);
-    const limit = Number(data?.storage?.limit ?? NaN);
-    return {
-      storageUsed: Number.isFinite(used) ? used : 0,
-      storageLimit: Number.isFinite(limit) ? limit : 0,
-      storagePct: Number.isFinite(used) && Number.isFinite(limit) && limit > 0 ? used / limit : null,
-      plan: String(data?.plan || "")
-    };
-  } catch (err) {
-    logger.warn({ err, cloud: acc.cloud }, "Cloudinary usage check failed");
-    return null;
-  }
-}
-async function accountExhausted(acc) {
-  const now = Date.now();
-  const hit = usageCache.get(acc.index);
-  let usage = hit && now - hit.at < USAGE_TTL ? hit.usage : null;
-  if (!usage) {
-    usage = await fetchUsage(acc);
-    usageCache.set(acc.index, { at: now, usage });
-  }
-  if (!usage || usage.storagePct === null) return false;
-  return usage.storagePct >= EXHAUSTED_AT;
-}
-async function pickCloudinaryAccount() {
-  const accounts = getCloudinaryAccounts();
-  for (const acc of accounts) {
-    if (isDown(acc.index)) continue;
-    if (await accountExhausted(acc)) {
-      logger.warn({ cloud: acc.cloud }, "Cloudinary account exhausted, failing over");
-      continue;
-    }
-    return acc;
-  }
-  return null;
-}
-function signCloudinaryParams(acc, params) {
-  const timestamp = Math.floor(Date.now() / 1e3);
-  const all = { ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) };
-  all.timestamp = String(timestamp);
-  const body = Object.keys(all).sort().map((k) => `${k}=${all[k]}`).join("&");
-  const signature = createHash("sha1").update(body + acc.apiSecret).digest("hex");
-  return { signature, timestamp };
-}
-var CLOUDINARY_VIDEO_FOLDER = "ard-al-lughah/videos";
-async function createVideoUploadAuth(filename) {
-  const acc = await pickCloudinaryAccount();
-  if (!acc) {
-    throw new Error("\u062D\u0633\u0627\u0628\u0627 Cloudinary \u0645\u0645\u062A\u0644\u0626\u0627\u0646 \u0623\u0648 \u063A\u064A\u0631 \u0645\u0647\u064A\u0623\u064A\u0646 \u2014 \u0623\u0636\u0641 \u0645\u0633\u0627\u062D\u0629 \u0623\u0648 \u0631\u0627\u062C\u0639 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D");
-  }
-  const safe = String(filename || `lesson-${Date.now()}.mp4`).replace(/[^\w.\-()[\] ]+/g, "_").slice(0, 120);
-  const { signature, timestamp } = signCloudinaryParams(acc, {
-    folder: CLOUDINARY_VIDEO_FOLDER,
-    filename_override: safe,
-    use_filename: "true",
-    unique_filename: "true",
-    overwrite: "false"
-  });
-  return {
-    cloud: acc.cloud,
-    apiKey: acc.apiKey,
-    timestamp,
-    signature,
-    folder: CLOUDINARY_VIDEO_FOLDER,
-    uploadUrl: `https://api.cloudinary.com/v1_1/${acc.cloud}/video/upload`,
-    accountIndex: acc.index,
-    accountLabel: `\u0627\u0644\u062D\u0633\u0627\u0628 ${acc.index === 1 ? "\u0627\u0644\u0623\u0648\u0644" : "\u0627\u0644\u062B\u0627\u0646\u064A"}`
-  };
-}
-var DELIVERY_TRANSFORM = "f_mp4,vc_h264,q_auto:low,w_960";
-function cloudinaryDeliveryUrl(rawUrl) {
-  const raw = String(rawUrl || "").trim();
-  const m = raw.match(
-    /^https?:\/\/res\.cloudinary\.com\/([^/]+)\/video\/upload\/(?:v\d+\/)?(.+?)(?:\.[a-z0-9]+)?(?:[?#].*)?$/i
-  );
-  if (!m) return raw;
-  const [, cloud, publicId] = m;
-  if (!cloud || !publicId) return raw;
-  return `https://res.cloudinary.com/${cloud}/video/upload/${DELIVERY_TRANSFORM}/${publicId}.mp4`;
-}
-async function getCloudinaryStatus() {
-  const accounts = getCloudinaryAccounts();
-  const active = await pickCloudinaryAccount();
-  const list = [];
-  for (const acc of accounts) {
-    const hit = usageCache.get(acc.index);
-    const usage = hit && Date.now() - hit.at < USAGE_TTL ? hit.usage : await fetchUsage(acc).then((u) => {
-      usageCache.set(acc.index, { at: Date.now(), usage: u });
-      return u;
-    });
-    list.push({
-      index: acc.index,
-      cloud: acc.cloud,
-      label: `\u0627\u0644\u062D\u0633\u0627\u0628 ${acc.index === 1 ? "\u0627\u0644\u0623\u0648\u0644" : "\u0627\u0644\u062B\u0627\u0646\u064A"}`,
-      down: isDown(acc.index),
-      exhausted: !!usage && usage.storagePct !== null && usage.storagePct >= EXHAUSTED_AT,
-      usage
-    });
-  }
-  return { configured: accounts.length, active: active?.index ?? null, accounts: list };
-}
-
-// src/routes/foundation.ts
-init_logger();
-var router7 = (0, import_express7.Router)();
-var enc3 = (v) => encodeURIComponent(Array.isArray(v) ? v[0] ?? "" : v ?? "");
-var V7_HINT = "\u0646\u0641\u0651\u0630 \u0627\u0644\u0645\u0644\u0641 sql_foundation_v7.sql \u0641\u064A Supabase \u2190 SQL Editor \u0623\u0648\u0644\u0627\u064B.";
-var V10_HINT = "\u0646\u0641\u0651\u0630 \u0627\u0644\u0645\u0644\u0641 sql_foundation_units_v10.sql \u0641\u064A Supabase \u2190 SQL Editor \u0644\u062A\u0641\u0639\u064A\u0644 \u0627\u0644\u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u0641\u0631\u0639\u064A\u0629.";
-var KINDS = /* @__PURE__ */ new Set(["text", "image", "video", "html", "mixed", "document"]);
-var kindOf = (v) => {
-  const k = String(v || "text").toLowerCase();
-  return KINDS.has(k) ? k : "text";
-};
-function jsonList(raw) {
-  if (Array.isArray(raw)) return raw;
-  try {
-    const parsed = JSON.parse(raw || "[]");
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-var accessCache = /* @__PURE__ */ new Map();
-var ACCESS_TTL = 15 * 1e3;
-var ACCESS_MAX = 5e3;
-function cacheKey(sectionId, userId) {
-  return `${sectionId}::${userId}`;
-}
-function invalidateFoundationAccess(sectionId, userId) {
-  if (!sectionId) {
-    accessCache.clear();
-    return;
-  }
-  for (const key of accessCache.keys()) {
-    if (key.startsWith(`${sectionId}::`) || userId && key.endsWith(`::${userId}`)) {
-      accessCache.delete(key);
-    }
-  }
-}
-async function hasAccess(sectionId, userId) {
-  if (!sectionId || !userId) return false;
-  const key = cacheKey(sectionId, userId);
-  const now = Date.now();
-  const hit = accessCache.get(key);
-  if (hit && now - hit.at < ACCESS_TTL) return hit.ok;
-  let ok = false;
-  try {
-    const { data, error } = await supabaseQuery(
-      `foundation_members?section_id=eq.${enc3(sectionId)}&user_id=eq.${enc3(userId)}&select=id&limit=1`
-    );
-    if (error) {
-      logger.warn({ error, sectionId }, "foundation access check failed");
-      return false;
-    }
-    ok = Array.isArray(data) && data.length > 0;
-  } catch (err) {
-    logger.warn({ err, sectionId }, "foundation access check threw");
-    return false;
-  }
-  if (accessCache.size >= ACCESS_MAX) accessCache.clear();
-  accessCache.set(key, { ok, at: now });
-  return ok;
-}
-async function requireFoundationAccess(req, res, next) {
-  try {
-    const auth = req.auth;
-    if (!auth?.userId) {
-      res.status(401).json({ error: "\u0633\u062C\u0644 \u0627\u0644\u062F\u062E\u0648\u0644 \u0623\u0648\u0644\u0627\u064B \u0644\u0644\u0645\u062A\u0627\u0628\u0639\u0629." });
-      return;
-    }
-    if (auth.role === "admin") {
-      next();
-      return;
-    }
-    const sectionId = String(req.params?.id || req.params?.sectionId || "");
-    const ok = await hasAccess(sectionId, auth.userId);
-    if (!ok) {
-      res.status(404).json({ error: "\u0647\u0630\u0627 \u0627\u0644\u0642\u0633\u0645 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u062D\u0633\u0627\u0628\u0643." });
-      return;
-    }
-    next();
-  } catch (err) {
-    logger.error({ err }, "requireFoundationAccess failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u0642\u0633\u0645 \u2014 " + V7_HINT });
-  }
-}
-function sectionToJson(s) {
-  return {
-    id: s.id,
-    title: s.title || "\u0642\u0633\u0645 \u0628\u0644\u0627 \u0627\u0633\u0645",
-    subtitle: s.subtitle || "",
-    description: s.description || "",
-    coverUrl: s.cover_url || "",
-    color: s.color || "#17413f",
-    icon: s.icon || "sparkles",
-    sortOrder: s.sort_order ?? 1,
-    isLocked: !!s.is_locked,
-    isVisible: s.is_visible !== false,
-    isPublished: s.is_published !== false,
-    createdAt: s.created_at || null,
-    updatedAt: s.updated_at || null
-  };
-}
-function unitToJson(u) {
-  return {
-    id: u.id,
-    sectionId: u.section_id,
-    title: u.title || "\u0642\u0633\u0645 \u0641\u0631\u0639\u064A \u0628\u0644\u0627 \u0627\u0633\u0645",
-    description: u.description || "",
-    coverUrl: u.cover_url || "",
-    color: u.color || "",
-    icon: u.icon || "book-open",
-    sortOrder: u.sort_order ?? 1,
-    isLocked: !!u.is_locked,
-    isVisible: u.is_visible !== false,
-    isVirtual: false
-  };
-}
-function virtualUnit(sectionId) {
-  return {
-    id: `__flat__${sectionId}`,
-    section_id: sectionId,
-    title: "\u062F\u0631\u0648\u0633 \u0627\u0644\u0645\u0633\u062A\u0648\u0649",
-    description: "",
-    cover_url: "",
-    color: "",
-    icon: "book-open",
-    sort_order: 1,
-    is_locked: false,
-    is_visible: true
-  };
-}
-var unitsTableCheckAt = 0;
-var unitsTableReady = false;
-var UNITS_TABLE_TTL = 60 * 1e3;
-async function hasUnitsTable() {
-  if (Date.now() - unitsTableCheckAt < UNITS_TABLE_TTL) return unitsTableReady;
-  unitsTableCheckAt = Date.now();
-  const { error } = await supabaseQuery("foundation_units?select=id&limit=1");
-  unitsTableReady = !error;
-  if (!unitsTableReady) logger.warn({ hint: V10_HINT }, "foundation_units not ready \u2014 running flat");
-  return unitsTableReady;
-}
-function lessonBlocksOf(l) {
-  try {
-    const raw = l?.body_text;
-    if (!raw || typeof raw !== "string" || raw[0] !== "{") return null;
-    const o = JSON.parse(raw);
-    if (!o || o.v !== 1 || !Array.isArray(o.blocks)) return null;
-    const blocks = o.blocks.filter((b) => b && typeof b.type === "string");
-    return blocks.length ? blocks : null;
-  } catch {
-    return null;
-  }
-}
-function lessonTextPreview(l) {
-  const blocks = lessonBlocksOf(l);
-  if (blocks) {
-    const first = blocks.find((b) => b.type === "text" && String(b.text || "").trim());
-    return String(first?.text || "").slice(0, 140);
-  }
-  return String(l.body_text || "").slice(0, 140);
-}
-function lessonToJson2(l, opts = {}) {
-  const images = jsonList(l.images);
-  const base = {
-    id: l.id,
-    sectionId: l.section_id,
-    unitId: l.unit_id || `__flat__${l.section_id}`,
-    title: l.title || "\u062F\u0631\u0633 \u0628\u0644\u0627 \u0627\u0633\u0645",
-    description: l.description || "",
-    kind: kindOf(l.kind),
-    position: l.position ?? 1,
-    isLocked: !!l.is_locked,
-    isVisible: l.is_visible !== false,
-    done: !!opts.done,
-    // عدد العناصر داخل الدرس (0 = درس قديم أحادي) — لشارة "N عناصر" بلوحة المعلم
-    blockCount: lessonBlocksOf(l)?.length || 0
-  };
-  if (!opts.full) {
-    return {
-      ...base,
-      coverUrl: l.cover_url || "",
-      imageCount: images.length,
-      hasVideo: !!l.video_url,
-      hasHtml: !!l.html_content || !!l.html_file_url,
-      textPreview: lessonTextPreview(l)
-    };
-  }
-  return {
-    ...base,
-    coverUrl: l.cover_url || "",
-    bodyText: l.body_text || "",
-    images,
-    videoUrl: l.video_url || "",
-    videoCaption: l.video_caption || "",
-    htmlContent: l.html_content || "",
-    htmlFileUrl: l.html_file_url || ""
-  };
-}
-function buildSectionTree(sections, lessons, done, opts) {
-  const lessonsByUnit = {};
-  const unitIds = new Set((opts.units || []).map((u) => u.id));
-  for (const l of lessons) {
-    const key = unitIds.has(l.unit_id) ? l.unit_id : `__first__${l.section_id}`;
-    (lessonsByUnit[key] ||= []).push(l);
-  }
-  return sections.map((s) => {
-    const sectionUnits = opts.units ? (opts.units || []).filter((u) => u.section_id === s.id) : [];
-    let units = sectionUnits.map((u) => {
-      const list = [...lessonsByUnit[u.id] || []];
-      const orphans = lessonsByUnit[`__first__${s.id}`] || [];
-      if (u === sectionUnits[0]) list.push(...orphans);
-      const doneCount2 = list.filter((l) => done.has(l.id)).length;
-      return {
-        ...unitToJson(u),
-        lessonsCount: list.length,
-        doneCount: doneCount2,
-        totalCount: list.length,
-        lessons: list.map((l) => lessonToJson2(l, { full: true, done: done.has(l.id) }))
-      };
-    }).sort((a, b) => (a.sortOrder ?? 1) - (b.sortOrder ?? 1));
-    if (!units.length) {
-      const list = lessons.filter((l) => l.section_id === s.id);
-      const doneCount2 = list.filter((l) => done.has(l.id)).length;
-      units = [
-        {
-          ...unitToJson(virtualUnit(s.id)),
-          isVirtual: true,
-          lessonsCount: list.length,
-          doneCount: doneCount2,
-          totalCount: list.length,
-          lessons: list.map((l) => lessonToJson2(l, { full: true, done: done.has(l.id) }))
-        }
-      ];
-    }
-    const totalCount = units.reduce((a, u) => a + u.totalCount, 0);
-    const doneCount = units.reduce((a, u) => a + u.doneCount, 0);
-    return {
-      ...sectionToJson(s),
-      memberCount: opts.memberCount?.[s.id] || 0,
-      lessonsCount: totalCount,
-      doneCount,
-      totalCount,
-      unitsCount: units.length,
-      units
-    };
-  });
-}
-router7.get("/foundation/sections", requireAuth, async (req, res) => {
-  try {
-    const auth = req.auth;
-    if (auth.role === "admin") {
-      const { data } = await supabaseQuery(
-        "foundation_sections?is_visible=eq.true&order=sort_order.asc&limit=200"
-      );
-      res.json((data || []).map((s) => ({ ...sectionToJson(s), memberCount: 0, lessonsCount: 0, doneCount: 0, totalCount: 0 })));
-      return;
-    }
-    const { data: memberships, error: memErr } = await supabaseQuery(
-      `foundation_members?user_id=eq.${enc3(auth.userId)}&select=section_id&limit=200`
-    );
-    if (memErr) throw new Error(String(memErr));
-    const ids = [...new Set((memberships || []).map((m) => m.section_id).filter(Boolean))];
-    if (!ids.length) {
-      res.json([]);
-      return;
-    }
-    const [{ data: sections }, { data: counts }, { data: lessons }, { data: progress }] = await Promise.all([
-      supabaseQuery(
-        `foundation_sections?id=in.(${ids.map(enc3).join(",")})&is_visible=eq.true&order=sort_order.asc&limit=200`
-      ),
-      supabaseQuery(`foundation_members?section_id=in.(${ids.map(enc3).join(",")})&select=section_id&limit=3000`),
-      supabaseQuery(
-        `foundation_lessons?section_id=in.(${ids.map(enc3).join(",")})&is_visible=eq.true&select=id,section_id&limit=3000`
-      ),
-      supabaseQuery(
-        `foundation_progress?user_id=eq.${enc3(auth.userId)}&select=lesson_id&limit=1000`
-      )
-    ]);
-    const memberCount = {};
-    for (const m of counts || []) memberCount[m.section_id] = (memberCount[m.section_id] || 0) + 1;
-    const lessonsBySection = {};
-    for (const l of lessons || []) (lessonsBySection[l.section_id] ||= []).push(l.id);
-    const doneSet = new Set((progress || []).map((p) => p.lesson_id));
-    const doneBySection = {};
-    for (const [sid, lids] of Object.entries(lessonsBySection)) {
-      doneBySection[sid] = lids.filter((id) => doneSet.has(id)).length;
-    }
-    res.json(
-      (sections || []).map((s) => {
-        const total = (lessonsBySection[s.id] || []).length;
-        return {
-          ...sectionToJson(s),
-          memberCount: memberCount[s.id] || 0,
-          lessonsCount: total,
-          doneCount: doneBySection[s.id] || 0,
-          totalCount: total
-        };
-      })
-    );
-  } catch (err) {
-    logger.error({ err }, "GET /foundation/sections failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u062A\u0623\u0633\u064A\u0633 \u2014 " + V7_HINT });
-  }
-});
-router7.get("/foundation/stream", requireAuth, async (req, res) => {
-  try {
-    const auth = req.auth;
-    let ids = null;
-    if (auth.role !== "admin") {
-      const { data: memberships, error } = await supabaseQuery(
-        `foundation_members?user_id=eq.${enc3(auth.userId)}&select=section_id&limit=200`
-      );
-      if (error) throw new Error(String(error));
-      ids = [...new Set((memberships || []).map((m) => m.section_id).filter(Boolean))];
-      if (!ids.length) {
-        res.json({ sections: [], stats: { sections: 0, lessons: 0, done: 0, percent: 0 } });
-        return;
-      }
-    }
-    const sectionFilter = ids ? `&id=in.(${ids.map(enc3).join(",")})` : "";
-    const lessonFilter = ids ? `&section_id=in.(${ids.map(enc3).join(",")})` : "";
-    const unitFilter = ids ? `&section_id=in.(${ids.map(enc3).join(",")})` : "";
-    const unitsReady = await hasUnitsTable();
-    const [{ data: sections }, { data: lessons }, { data: progress }, { data: units }] = await Promise.all([
-      supabaseQuery(`foundation_sections?is_visible=eq.true&order=sort_order.asc${sectionFilter}&limit=200`),
-      supabaseQuery(`foundation_lessons?is_visible=eq.true&order=position.asc${lessonFilter}&limit=1000`),
-      supabaseQuery(`foundation_progress?user_id=eq.${enc3(auth.userId)}&select=lesson_id&limit=2000`),
-      unitsReady ? supabaseQuery(`foundation_units?is_visible=eq.true&order=sort_order.asc${unitFilter}&limit=500`) : Promise.resolve({ data: null, error: null, count: null })
-    ]);
-    const done = new Set((progress || []).map((p) => p.lesson_id));
-    const out = buildSectionTree(sections || [], lessons || [], done, { units: units || null });
-    const totalLessons = out.reduce((a, s) => a + s.totalCount, 0);
-    const totalDone = out.reduce((a, s) => a + s.doneCount, 0);
-    res.json({
-      sections: out,
-      stats: {
-        sections: out.length,
-        units: out.reduce((a, s) => a + s.unitsCount, 0),
-        lessons: totalLessons,
-        done: totalDone,
-        percent: totalLessons > 0 ? Math.round(totalDone / totalLessons * 100) : 0
-      }
-    });
-  } catch (err) {
-    logger.error({ err }, "GET /foundation/stream failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0645\u062D\u062A\u0648\u0649 \u0627\u0644\u062A\u0623\u0633\u064A\u0633 \u2014 " + V7_HINT });
-  }
-});
-router7.get("/foundation/sections/:id/access", requireAuth, async (req, res) => {
-  try {
-    const auth = req.auth;
-    const ok = await hasAccess(String(req.params.id), auth.userId);
-    res.json({ allowed: ok, role: auth.role });
-  } catch (err) {
-    logger.error({ err }, "GET foundation access failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0627\u0644\u062A\u062D\u0642\u0642" });
-  }
-});
-router7.get("/foundation/sections/:id", requireAuth, requireFoundationAccess, async (req, res) => {
-  try {
-    const auth = req.auth;
-    const sectionId = String(req.params.id);
-    const { data: sRows } = await supabaseQuery(
-      `foundation_sections?id=eq.${enc3(sectionId)}&is_visible=eq.true&limit=1`
-    );
-    const section = sRows?.[0];
-    if (!section) {
-      res.status(404).json({ error: "\u0627\u0644\u0642\u0633\u0645 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0623\u0648 \u0645\u062E\u0641\u064A." });
-      return;
-    }
-    const { data: lessons } = await supabaseQuery(
-      `foundation_lessons?section_id=eq.${enc3(sectionId)}&is_visible=eq.true&order=position.asc&limit=300`
-    );
-    const { data: progress } = await supabaseQuery(
-      `foundation_progress?user_id=eq.${enc3(auth.userId)}&select=lesson_id&limit=1000`
-    );
-    const done = new Set((progress || []).map((p) => p.lesson_id));
-    const { count: memberCount } = await supabaseQuery(
-      `foundation_members?section_id=eq.${enc3(sectionId)}&select=id`,
-      { headers: { Prefer: "count=exact" } }
-    );
-    res.json({
-      ...sectionToJson(section),
-      memberCount: memberCount ?? 0,
-      lessonsCount: (lessons || []).length,
-      doneCount: (lessons || []).filter((l) => done.has(l.id)).length,
-      totalCount: (lessons || []).length,
-      lessons: (lessons || []).map((l) => lessonToJson2(l, { done: done.has(l.id) }))
-    });
-  } catch (err) {
-    logger.error({ err }, "GET /foundation/sections/:id failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0642\u0633\u0645 \u2014 " + V7_HINT });
-  }
-});
-async function sectionIsVisible(sectionId) {
-  if (!sectionId) return false;
-  try {
-    const { data } = await supabaseQuery(
-      `foundation_sections?id=eq.${enc3(sectionId)}&select=is_visible&limit=1`
-    );
-    const row = data?.[0];
-    return !!row && row.is_visible !== false;
-  } catch {
-    return false;
-  }
-}
-router7.get("/foundation/lessons/:id", requireAuth, async (req, res) => {
-  try {
-    const auth = req.auth;
-    const lessonId = String(req.params.id);
-    const { data: rows } = await supabaseQuery(
-      `foundation_lessons?id=eq.${enc3(lessonId)}&is_visible=eq.true&limit=1`
-    );
-    const lesson = rows?.[0];
-    if (!lesson) {
-      res.status(404).json({ error: "\u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
-      return;
-    }
-    if (auth.role !== "admin") {
-      if (!await hasAccess(lesson.section_id, auth.userId)) {
-        res.status(404).json({ error: "\u0647\u0630\u0627 \u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u062D\u0633\u0627\u0628\u0643." });
-        return;
-      }
-      if (!await sectionIsVisible(lesson.section_id)) {
-        res.status(404).json({ error: "\u0647\u0630\u0627 \u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u062D\u0633\u0627\u0628\u0643." });
-        return;
-      }
-    }
-    const { data: progress } = await supabaseQuery(
-      `foundation_progress?user_id=eq.${enc3(auth.userId)}&lesson_id=eq.${enc3(lessonId)}&select=id&limit=1`
-    );
-    res.json(lessonToJson2(lesson, { full: true, done: (progress || []).length > 0 }));
-  } catch (err) {
-    logger.error({ err }, "GET /foundation/lessons/:id failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u062F\u0631\u0633 \u2014 " + V7_HINT });
-  }
-});
-router7.post("/foundation/lessons/:id/complete", requireAuth, async (req, res) => {
-  try {
-    const auth = req.auth;
-    const lessonId = String(req.params.id);
-    const { data: rows } = await supabaseQuery(`foundation_lessons?id=eq.${enc3(lessonId)}&select=id,section_id&limit=1`);
-    const lesson = rows?.[0];
-    if (!lesson) {
-      res.status(404).json({ error: "\u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
-      return;
-    }
-    if (auth.role !== "admin") {
-      if (!await hasAccess(lesson.section_id, auth.userId)) {
-        res.status(404).json({ error: "\u0647\u0630\u0627 \u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u062D\u0633\u0627\u0628\u0643." });
-        return;
-      }
-      if (!await sectionIsVisible(lesson.section_id)) {
-        res.status(404).json({ error: "\u0647\u0630\u0627 \u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u062D\u0633\u0627\u0628\u0643." });
-        return;
-      }
-    }
-    const { data: existing } = await supabaseQuery(
-      `foundation_progress?user_id=eq.${enc3(auth.userId)}&lesson_id=eq.${enc3(lessonId)}&select=id&limit=1`
-    );
-    if (existing?.length) {
-      res.json({ success: true, alreadyDone: true });
-      return;
-    }
-    const { error } = await supabaseQuery("foundation_progress", {
-      method: "POST",
-      body: [{ user_id: auth.userId, lesson_id: lessonId }]
-    });
-    if (error) throw new Error(String(error));
-    res.json({ success: true });
-  } catch (err) {
-    logger.error({ err }, "POST foundation complete failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u0625\u0646\u062C\u0627\u0632" });
-  }
-});
-router7.get("/foundation/lessons/:id/open", requireAuth, async (req, res) => {
-  try {
-    const auth = req.auth;
-    const { data: rows } = await supabaseQuery(`foundation_lessons?id=eq.${enc3(req.params.id)}&select=id,section_id&limit=1`);
-    const lesson = rows?.[0];
-    if (!lesson) {
-      res.status(404).json({ error: "\u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
-      return;
-    }
-    if (auth.role !== "admin") {
-      if (!await hasAccess(lesson.section_id, auth.userId)) {
-        res.status(404).json({ error: "\u0647\u0630\u0627 \u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u062D\u0633\u0627\u0628\u0643." });
-        return;
-      }
-      if (!await sectionIsVisible(lesson.section_id)) {
-        res.status(404).json({ error: "\u0647\u0630\u0627 \u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u062D\u0633\u0627\u0628\u0643." });
-        return;
-      }
-    }
-    res.json({ success: true, lessonId: lesson.id });
-  } catch (err) {
-    logger.error({ err }, "GET foundation open failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0641\u062A\u062D \u0627\u0644\u062F\u0631\u0633" });
-  }
-});
-router7.get("/teacher/foundation/sections", requireAdmin, async (_req, res) => {
-  try {
-    const { data: sections, error } = await supabaseQuery(
-      "foundation_sections?order=sort_order.asc&limit=200"
-    );
-    if (error) throw new Error(String(error));
-    const ids = (sections || []).map((s) => s.id);
-    if (!ids.length) {
-      res.json([]);
-      return;
-    }
-    const [{ data: members }, { data: lessons }] = await Promise.all([
-      supabaseQuery(`foundation_members?section_id=in.(${ids.map(enc3).join(",")})&select=section_id&limit=5000`),
-      supabaseQuery(`foundation_lessons?section_id=in.(${ids.map(enc3).join(",")})&select=id,section_id&limit=5000`)
-    ]);
-    const memberCount = {};
-    for (const m of members || []) memberCount[m.section_id] = (memberCount[m.section_id] || 0) + 1;
-    const lessonCount = {};
-    for (const l of lessons || []) lessonCount[l.section_id] = (lessonCount[l.section_id] || 0) + 1;
-    res.json(
-      (sections || []).map((s) => ({
-        ...sectionToJson(s),
-        memberCount: memberCount[s.id] || 0,
-        lessonsCount: lessonCount[s.id] || 0
-      }))
-    );
-  } catch (err) {
-    logger.error({ err }, "GET teacher foundation sections failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u062A\u0623\u0633\u064A\u0633 \u2014 " + V7_HINT });
-  }
-});
-router7.get("/teacher/foundation/stream", requireAdmin, async (_req, res) => {
-  try {
-    const unitsReady = await hasUnitsTable();
-    const [{ data: sections, error }, { data: lessons }, { data: members }, { data: units }] = await Promise.all([
-      supabaseQuery("foundation_sections?order=sort_order.asc&limit=200"),
-      supabaseQuery("foundation_lessons?order=position.asc&limit=2000"),
-      supabaseQuery("foundation_members?select=section_id&limit=5000"),
-      unitsReady ? supabaseQuery("foundation_units?order=sort_order.asc&limit=500") : Promise.resolve({ data: null, error: null, count: null })
-    ]);
-    if (error) throw new Error(String(error));
-    const memberCount = {};
-    for (const m of members || []) memberCount[m.section_id] = (memberCount[m.section_id] || 0) + 1;
-    res.json(buildSectionTree(sections || [], lessons || [], /* @__PURE__ */ new Set(), {
-      units: units || null,
-      memberCount
-    }));
-  } catch (err) {
-    logger.error({ err }, "GET teacher foundation stream failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0645\u062D\u062A\u0648\u0649 \u0627\u0644\u062A\u0623\u0633\u064A\u0633 \u2014 " + V7_HINT });
-  }
-});
-router7.post("/teacher/foundation/sections", requireAdmin, async (req, res) => {
-  try {
-    const b = req.body || {};
-    if (!String(b.title || "").trim()) {
-      res.status(400).json({ error: "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u0642\u0633\u0645 \u0645\u0637\u0644\u0648\u0628" });
-      return;
-    }
-    const { data: existing } = await supabaseQuery("foundation_sections?select=sort_order&limit=1");
-    const nextOrder = (existing || []).reduce((max, s) => Math.max(max, s.sort_order ?? 0), 0) + 1;
-    const { data, error } = await supabaseQuery("foundation_sections", {
-      method: "POST",
-      // بدون هذا-headيرجع PostgREST 201 بجسم فارغ، فلا نعرف id للقسم الجديد
-      // ولا يستطيع الأستاذ إضافة دروس داخله مباشرة.
-      headers: { Prefer: "return=representation" },
-      body: [
-        {
-          title: String(b.title).slice(0, 200),
-          subtitle: String(b.subtitle || "").slice(0, 200),
-          description: String(b.description || "").slice(0, 2e3),
-          cover_url: String(b.coverUrl || ""),
-          color: String(b.color || "#17413f"),
-          icon: String(b.icon || "sparkles"),
-          sort_order: Number(b.sortOrder) || nextOrder,
-          is_locked: !!b.isLocked,
-          // القاعدة الذهبية: القسم الجديد سرّي — مخفي عن الكل حتى يفتحه
-          // الأستاذ صراحة. لا يُرى في أي مسار طالب قبل ذلك، ولو كانوا أعضاء.
-          is_visible: b.isVisible === true,
-          is_published: b.isPublished !== false
-        }
-      ]
-    });
-    if (error) throw new Error(String(error));
-    const created = (data || [])[0];
-    if (!created?.id) throw new Error("\u0644\u0645 \u064A\u064F\u0631\u062C\u0639 \u0627\u0644\u062E\u0627\u062F\u0645 \u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u0642\u0633\u0645 \u2014 \u062A\u062D\u0642\u0651\u0642 \u0645\u0646 \u0635\u0644\u0627\u062D\u064A\u0627\u062A \u0627\u0644\u062C\u062F\u0648\u0644 foundation_sections");
-    res.json({ success: true, section: sectionToJson(created), message: "\u062A\u0645 \u0625\u0646\u0634\u0627\u0621 \u0641\u0627\u0635\u0644 \u0627\u0644\u062A\u0623\u0633\u064A\u0633!" });
-  } catch (err) {
-    logger.error({ err }, "POST teacher foundation section failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u0642\u0633\u0645 \u2014 " + V7_HINT });
-  }
-});
-router7.patch("/teacher/foundation/sections/:id", requireAdmin, async (req, res) => {
-  try {
-    const b = req.body || {};
-    const full = { updated_at: (/* @__PURE__ */ new Date()).toISOString() };
-    if (b.title !== void 0) full.title = String(b.title).slice(0, 200);
-    if (b.subtitle !== void 0) full.subtitle = String(b.subtitle || "").slice(0, 200);
-    if (b.description !== void 0) full.description = String(b.description || "").slice(0, 2e3);
-    if (b.coverUrl !== void 0) full.cover_url = String(b.coverUrl || "");
-    if (b.color !== void 0) full.color = String(b.color || "#17413f");
-    if (b.icon !== void 0) full.icon = String(b.icon || "sparkles");
-    if (b.sortOrder !== void 0) full.sort_order = Number(b.sortOrder) || 1;
-    if (b.isLocked !== void 0) full.is_locked = !!b.isLocked;
-    if (b.isVisible !== void 0) full.is_visible = b.isVisible !== false;
-    if (b.isPublished !== void 0) full.is_published = b.isPublished !== false;
-    const { error } = await supabaseQuery(`foundation_sections?id=eq.${enc3(req.params.id)}`, {
-      method: "PATCH",
-      body: full
-    });
-    if (error) throw new Error(String(error));
-    invalidateFoundationAccess(String(req.params.id));
-    res.json({ success: true, message: "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0642\u0633\u0645!" });
-  } catch (err) {
-    logger.error({ err }, "PATCH teacher foundation section failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u0642\u0633\u0645 \u2014 " + V7_HINT });
-  }
-});
-router7.delete("/teacher/foundation/sections/:id", requireAdmin, async (req, res) => {
-  try {
-    const { error } = await supabaseQuery(`foundation_sections?id=eq.${enc3(req.params.id)}`, {
-      method: "DELETE"
-    });
-    if (error) throw new Error(String(error));
-    invalidateFoundationAccess(String(req.params.id));
-    res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0627\u0644\u0642\u0633\u0645 \u0648\u0643\u0644 \u062F\u0631\u0648\u0633\u0647." });
-  } catch (err) {
-    logger.error({ err }, "DELETE teacher foundation section failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0630\u0641 \u0627\u0644\u0642\u0633\u0645 \u2014 " + V7_HINT });
-  }
-});
-router7.post("/teacher/foundation/sections/reorder", requireAdmin, async (req, res) => {
-  try {
-    const id = String(req.body?.id || "");
-    const dir = req.body?.dir === "up" ? -1 : 1;
-    if (!id) {
-      res.status(400).json({ error: "\u0627\u0644\u0642\u0633\u0645 \u0645\u0637\u0644\u0648\u0628" });
-      return;
-    }
-    const { data: rows } = await supabaseQuery("foundation_sections?select=id,sort_order&order=sort_order.asc&limit=200");
-    const list = rows || [];
-    const index = list.findIndex((s) => s.id === id);
-    const target = index + dir;
-    if (index < 0 || target < 0 || target >= list.length) {
-      res.json({ success: true, swapped: false });
-      return;
-    }
-    const a = list[index];
-    const b = list[target];
-    const pa = a.sort_order ?? index + 1;
-    const pb = b.sort_order ?? target + 1;
-    const nextA = pa === pb ? target + 1 : pa;
-    const nextB = pa === pb ? index + 1 : pb;
-    await Promise.all([
-      supabaseQuery(`foundation_sections?id=eq.${enc3(a.id)}`, { method: "PATCH", body: { sort_order: nextB, updated_at: (/* @__PURE__ */ new Date()).toISOString() } }),
-      supabaseQuery(`foundation_sections?id=eq.${enc3(b.id)}`, { method: "PATCH", body: { sort_order: nextA, updated_at: (/* @__PURE__ */ new Date()).toISOString() } })
-    ]);
-    res.json({ success: true, swapped: true });
-  } catch (err) {
-    logger.error({ err }, "POST foundation section reorder failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0639\u0627\u062F\u0629 \u062A\u0631\u062A\u064A\u0628 \u0627\u0644\u0623\u0642\u0633\u0627\u0645 \u2014 " + V7_HINT });
-  }
-});
-router7.get("/teacher/foundation/sections/:id/units", requireAdmin, async (req, res) => {
-  try {
-    if (!await hasUnitsTable()) {
-      res.json([]);
-      return;
-    }
-    const { data, error } = await supabaseQuery(
-      `foundation_units?section_id=eq.${enc3(req.params.id)}&order=sort_order.asc&limit=300`
-    );
-    if (error) throw new Error(String(error));
-    const ids = (data || []).map((u) => u.id);
-    const { data: lessons } = ids.length ? await supabaseQuery(
-      `foundation_lessons?section_id=eq.${enc3(req.params.id)}&select=id,unit_id&limit=500`
-    ) : { data: [] };
-    const counts = {};
-    for (const l of lessons || []) {
-      const key = l.unit_id || "__first__";
-      counts[key] = (counts[key] || 0) + 1;
-    }
-    res.json(
-      (data || []).map((u) => ({ ...unitToJson(u), lessonsCount: counts[u.id] || 0 }))
-    );
-  } catch (err) {
-    logger.error({ err }, "GET teacher foundation units failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u0641\u0631\u0639\u064A\u0629 \u2014 " + V10_HINT });
-  }
-});
-router7.post("/teacher/foundation/units", requireAdmin, async (req, res) => {
-  try {
-    if (!await hasUnitsTable()) {
-      res.status(503).json({ error: "\u0627\u0644\u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u0641\u0631\u0639\u064A\u0629 \u063A\u064A\u0631 \u0645\u0641\u0639\u0651\u0644\u0629 \u2014 " + V10_HINT });
-      return;
-    }
-    const b = req.body || {};
-    const sectionId = String(b.sectionId || b.section_id || "");
-    const title = String(b.title || "").trim();
-    if (!sectionId) {
-      res.status(400).json({ error: "\u0627\u0644\u0642\u0633\u0645 \u0645\u0637\u0644\u0648\u0628" });
-      return;
-    }
-    if (!title) {
-      res.status(400).json({ error: "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A \u0645\u0637\u0644\u0648\u0628" });
-      return;
-    }
-    const { data: existing } = await supabaseQuery(
-      `foundation_units?section_id=eq.${enc3(sectionId)}&select=sort_order&limit=300`
-    );
-    const nextOrder = (existing || []).reduce((max, u) => Math.max(max, u.sort_order ?? 0), 0) + 1;
-    const { data, error } = await supabaseQuery("foundation_units", {
-      method: "POST",
-      headers: { Prefer: "return=representation" },
-      body: [
-        {
-          section_id: sectionId,
-          title: title.slice(0, 200),
-          description: String(b.description || "").slice(0, 2e3),
-          cover_url: String(b.coverUrl || ""),
-          color: String(b.color || ""),
-          icon: String(b.icon || "book-open"),
-          sort_order: Number(b.sortOrder) || nextOrder,
-          is_locked: !!b.isLocked,
-          is_visible: b.isVisible !== false
-        }
-      ]
-    });
-    if (error) throw new Error(String(error));
-    const created = (data || [])[0];
-    if (!created?.id) throw new Error("\u0644\u0645 \u064A\u064F\u0631\u062C\u0639 \u0627\u0644\u062E\u0627\u062F\u0645 \u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A");
-    res.json({ success: true, unit: unitToJson(created), message: "\u062A\u0645 \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A!" });
-  } catch (err) {
-    logger.error({ err }, "POST foundation unit failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A \u2014 " + V10_HINT });
-  }
-});
-router7.patch("/teacher/foundation/units/:id", requireAdmin, async (req, res) => {
-  try {
-    if (!await hasUnitsTable()) {
-      res.status(503).json({ error: "\u0627\u0644\u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u0641\u0631\u0639\u064A\u0629 \u063A\u064A\u0631 \u0645\u0641\u0639\u0651\u0644\u0629 \u2014 " + V10_HINT });
-      return;
-    }
-    const b = req.body || {};
-    const full = { updated_at: (/* @__PURE__ */ new Date()).toISOString() };
-    if (b.title !== void 0) full.title = String(b.title).slice(0, 200);
-    if (b.description !== void 0) full.description = String(b.description || "").slice(0, 2e3);
-    if (b.coverUrl !== void 0) full.cover_url = String(b.coverUrl || "");
-    if (b.color !== void 0) full.color = String(b.color || "");
-    if (b.icon !== void 0) full.icon = String(b.icon || "book-open");
-    if (b.sortOrder !== void 0) full.sort_order = Number(b.sortOrder) || 1;
-    if (b.isLocked !== void 0) full.is_locked = !!b.isLocked;
-    if (b.isVisible !== void 0) full.is_visible = b.isVisible !== false;
-    const { error } = await supabaseQuery(`foundation_units?id=eq.${enc3(req.params.id)}`, {
-      method: "PATCH",
-      body: full
-    });
-    if (error) throw new Error(String(error));
-    res.json({ success: true, message: "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A!" });
-  } catch (err) {
-    logger.error({ err }, "PATCH foundation unit failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A \u2014 " + V10_HINT });
-  }
-});
-router7.delete("/teacher/foundation/units/:id", requireAdmin, async (req, res) => {
-  try {
-    if (!await hasUnitsTable()) {
-      res.status(503).json({ error: "\u0627\u0644\u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u0641\u0631\u0639\u064A\u0629 \u063A\u064A\u0631 \u0645\u0641\u0639\u0651\u0644\u0629 \u2014 " + V10_HINT });
-      return;
-    }
-    const { data: rows } = await supabaseQuery(`foundation_units?id=eq.${enc3(req.params.id)}&select=id&limit=1`);
-    if (!rows?.[0]) {
-      res.status(404).json({ error: "\u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
-      return;
-    }
-    const { error } = await supabaseQuery(`foundation_units?id=eq.${enc3(req.params.id)}`, {
-      method: "DELETE"
-    });
-    if (error) throw new Error(String(error));
-    res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A \u2014 \u062F\u0631\u0648\u0633\u0647 \u0627\u0646\u062A\u0642\u0644\u062A \u0625\u0644\u0649 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0623\u0648\u0644." });
-  } catch (err) {
-    logger.error({ err }, "DELETE foundation unit failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0630\u0641 \u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A \u2014 " + V10_HINT });
-  }
-});
-router7.post("/teacher/foundation/units/reorder", requireAdmin, async (req, res) => {
-  try {
-    if (!await hasUnitsTable()) {
-      res.status(503).json({ error: "\u0627\u0644\u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u0641\u0631\u0639\u064A\u0629 \u063A\u064A\u0631 \u0645\u0641\u0639\u0651\u0644\u0629 \u2014 " + V10_HINT });
-      return;
-    }
-    const id = String(req.body?.id || "");
-    const dir = req.body?.dir === "up" ? -1 : 1;
-    if (!id) {
-      res.status(400).json({ error: "\u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A \u0645\u0637\u0644\u0648\u0628" });
-      return;
-    }
-    const { data: rows } = await supabaseQuery(`foundation_units?id=eq.${enc3(id)}&select=id,section_id&limit=1`);
-    const unit = rows?.[0];
-    if (!unit) {
-      res.status(404).json({ error: "\u0627\u0644\u0642\u0633\u0645 \u0627\u0644\u0641\u0631\u0639\u064A \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
-      return;
-    }
-    const { data: siblings } = await supabaseQuery(
-      `foundation_units?section_id=eq.${enc3(unit.section_id)}&order=sort_order.asc&limit=300`
-    );
-    const list = siblings || [];
-    const index = list.findIndex((u) => u.id === unit.id);
-    const target = index + dir;
-    if (index < 0 || target < 0 || target >= list.length) {
-      res.json({ success: true, swapped: false });
-      return;
-    }
-    const a = list[index];
-    const b = list[target];
-    const pa = a.sort_order ?? index + 1;
-    const pb = b.sort_order ?? target + 1;
-    const nextA = pa === pb ? target + 1 : pa;
-    const nextB = pa === pb ? index + 1 : pb;
-    await Promise.all([
-      supabaseQuery(`foundation_units?id=eq.${enc3(a.id)}`, { method: "PATCH", body: { sort_order: nextB, updated_at: (/* @__PURE__ */ new Date()).toISOString() } }),
-      supabaseQuery(`foundation_units?id=eq.${enc3(b.id)}`, { method: "PATCH", body: { sort_order: nextA, updated_at: (/* @__PURE__ */ new Date()).toISOString() } })
-    ]);
-    res.json({ success: true, swapped: true });
-  } catch (err) {
-    logger.error({ err }, "POST foundation unit reorder failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0639\u0627\u062F\u0629 \u062A\u0631\u062A\u064A\u0628 \u0627\u0644\u0623\u0642\u0633\u0627\u0645 \u0627\u0644\u0641\u0631\u0639\u064A\u0629 \u2014 " + V10_HINT });
-  }
-});
-router7.get("/teacher/foundation/members", requireAdmin, async (_req, res) => {
-  try {
-    const [{ data: sections }, { data: students }, { data: members }] = await Promise.all([
-      supabaseQuery("foundation_sections?order=sort_order.asc&limit=200"),
-      supabaseQuery("profiles?role=eq.student&order=full_name.asc&limit=5000"),
-      supabaseQuery("foundation_members?select=section_id,user_id&limit=20000")
-    ]);
-    const byUser = {};
-    for (const m of members || []) (byUser[m.user_id] ||= []).push(m.section_id);
-    res.json({
-      sections: (sections || []).map((s) => ({
-        id: s.id,
-        title: s.title || "\u0642\u0633\u0645 \u0628\u0644\u0627 \u0627\u0633\u0645",
-        subtitle: s.subtitle || "",
-        color: s.color || "#17413f",
-        icon: s.icon || "sparkles",
-        sortOrder: s.sort_order ?? 1,
-        isLocked: !!s.is_locked,
-        isVisible: s.is_visible !== false
-      })),
-      students: (students || []).map((s) => ({
-        id: s.id,
-        name: s.full_name || "\u0628\u0644\u0627 \u0627\u0633\u0645",
-        grade: s.grade || "",
-        section: s.section || "",
-        gender: s.gender || "",
-        school: s.school || "",
-        status: s.status || "",
-        avatarUrl: s.avatar_url || "",
-        sectionIds: byUser[s.id] || []
-      }))
-    });
-  } catch (err) {
-    logger.error({ err }, "GET foundation members matrix failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0637\u0644\u0627\u0628 \u2014 " + V7_HINT });
-  }
-});
-router7.put("/teacher/foundation/members", requireAdmin, async (req, res) => {
-  try {
-    const userId = String(req.body?.userId || "").trim();
-    const raw = Array.isArray(req.body?.sectionIds) ? req.body.sectionIds : [];
-    if (!userId) {
-      res.status(400).json({ error: "\u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0637\u0644\u0648\u0628" });
-      return;
-    }
-    const sectionIds = [...new Set(raw.map((x) => String(x || "")).filter(Boolean))].slice(0, 200);
-    const { data: current } = await supabaseQuery(
-      `foundation_members?user_id=eq.${enc3(userId)}&select=id,section_id&limit=500`
-    );
-    const currentIds = new Set((current || []).map((m) => m.section_id));
-    const toRemove = (current || []).filter((m) => !sectionIds.includes(m.section_id)).map((m) => m.id);
-    const toAdd = sectionIds.filter((id) => !currentIds.has(id));
-    if (toRemove.length) {
-      const { error: delErr } = await supabaseQuery(
-        `foundation_members?id=in.(${toRemove.map(enc3).join(",")})`,
-        { method: "DELETE" }
-      );
-      if (delErr) throw new Error(String(delErr));
-    }
-    if (toAdd.length) {
-      const { error: addErr } = await supabaseQuery("foundation_members", {
-        method: "POST",
-        // بنسخة واحدة لكل مستوى: لا تكرار، وإلا رفض Postgres الدفعة كلها
-        headers: { Prefer: "resolution=ignore-duplicates" },
-        body: toAdd.map((section_id) => ({ section_id, user_id: userId }))
-      });
-      if (addErr) throw new Error(String(addErr));
-    }
-    invalidateFoundationAccess(null, userId);
-    res.json({ success: true, userId, sectionIds });
-  } catch (err) {
-    logger.error({ err }, "PUT foundation member levels failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0645\u0633\u062A\u0648\u064A\u0627\u062A \u0627\u0644\u0637\u0627\u0644\u0628 \u2014 " + V7_HINT });
-  }
-});
-router7.get("/teacher/foundation/sections/:id/members", requireAdmin, async (req, res) => {
-  try {
-    const sectionId = String(req.params.id);
-    const [{ data: students }, { data: members }] = await Promise.all([
-      supabaseQuery("profiles?role=eq.student&order=full_name.asc&limit=2000"),
-      supabaseQuery(`foundation_members?section_id=eq.${enc3(sectionId)}&select=user_id&limit=5000`)
-    ]);
-    const memberIds = new Set((members || []).map((m) => m.user_id));
-    res.json({
-      sectionId,
-      memberIds: [...memberIds],
-      students: (students || []).map((s) => ({
-        id: s.id,
-        name: s.full_name || "\u0628\u0644\u0627 \u0627\u0633\u0645",
-        grade: s.grade || "",
-        section: s.section || "",
-        gender: s.gender || "",
-        status: s.status || "",
-        avatarUrl: s.avatar_url || "",
-        isMember: memberIds.has(s.id)
-      }))
-    });
-  } catch (err) {
-    logger.error({ err }, "GET foundation members failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0637\u0644\u0627\u0628 \u2014 " + V7_HINT });
-  }
-});
-router7.put("/teacher/foundation/sections/:id/members", requireAdmin, async (req, res) => {
-  try {
-    const sectionId = String(req.params.id);
-    const raw = Array.isArray(req.body?.memberIds) ? req.body.memberIds : [];
-    const memberIds = [...new Set(raw.map((x) => String(x || "")).filter(Boolean))].slice(0, 2e3);
-    const { data: current } = await supabaseQuery(
-      `foundation_members?section_id=eq.${enc3(sectionId)}&select=id,user_id&limit=5000`
-    );
-    const currentIds = new Set((current || []).map((m) => m.user_id));
-    const toAdd = memberIds.filter((id) => !currentIds.has(id));
-    const toRemove = (current || []).filter((m) => !memberIds.includes(m.user_id)).map((m) => m.id);
-    if (toRemove.length) {
-      const { error: delErr } = await supabaseQuery(
-        `foundation_members?id=in.(${toRemove.map(enc3).join(",")})`,
-        { method: "DELETE" }
-      );
-      if (delErr) throw new Error(String(delErr));
-    }
-    if (toAdd.length) {
-      const { error: addErr } = await supabaseQuery("foundation_members", {
-        method: "POST",
-        body: toAdd.map((user_id) => ({ section_id: sectionId, user_id }))
-      });
-      if (addErr) throw new Error(String(addErr));
-    }
-    invalidateFoundationAccess(sectionId);
-    res.json({
-      success: true,
-      count: memberIds.length,
-      message: `\u062A\u0645 \u062D\u0641\u0638 ${memberIds.length} \u0637\u0627\u0644\u0628 \u0641\u064A \u0627\u0644\u0642\u0633\u0645.`
-    });
-  } catch (err) {
-    logger.error({ err }, "PUT foundation members failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u0623\u0639\u0636\u0627\u0621 \u2014 " + V7_HINT });
-  }
-});
-router7.get("/teacher/foundation/sections/:id/lessons", requireAdmin, async (req, res) => {
-  try {
-    const { data, error } = await supabaseQuery(
-      `foundation_lessons?section_id=eq.${enc3(req.params.id)}&order=position.asc&limit=300`
-    );
-    if (error) throw new Error(String(error));
-    res.json((data || []).map((l) => lessonToJson2(l)));
-  } catch (err) {
-    logger.error({ err }, "GET teacher foundation lessons failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u062F\u0631\u0648\u0633 \u2014 " + V7_HINT });
-  }
-});
-router7.get("/teacher/foundation/lessons/:id", requireAdmin, async (req, res) => {
-  try {
-    const { data: rows } = await supabaseQuery(
-      `foundation_lessons?id=eq.${enc3(req.params.id)}&limit=1`
-    );
-    const lesson = rows?.[0];
-    if (!lesson) {
-      res.status(404).json({ error: "\u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F." });
-      return;
-    }
-    res.json(lessonToJson2(lesson, { full: true }));
-  } catch (err) {
-    logger.error({ err }, "GET teacher foundation lesson failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u062F\u0631\u0633 \u2014 " + V7_HINT });
-  }
-});
-router7.post("/teacher/foundation/lessons", requireAdmin, async (req, res) => {
-  try {
-    const b = req.body || {};
-    const sectionId = String(b.sectionId || b.section_id || "");
-    const unitId = String(b.unitId || b.unit_id || "").trim();
-    if (!sectionId) {
-      res.status(400).json({ error: "\u0627\u0644\u0642\u0633\u0645 \u0645\u0637\u0644\u0648\u0628" });
-      return;
-    }
-    if (!String(b.title || "").trim()) {
-      res.status(400).json({ error: "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u062F\u0631\u0633 \u0645\u0637\u0644\u0648\u0628" });
-      return;
-    }
-    const unitsReady = await hasUnitsTable();
-    const { data: existing } = unitsReady && unitId ? await supabaseQuery(
-      `foundation_lessons?unit_id=eq.${enc3(unitId)}&select=position&limit=500`
-    ) : await supabaseQuery(
-      `foundation_lessons?section_id=eq.${enc3(sectionId)}&select=position&limit=500`
-    );
-    const nextPos = (existing || []).reduce((max, l) => Math.max(max, l.position ?? 0), 0) + 1;
-    const row = {
-      section_id: sectionId,
-      title: String(b.title).slice(0, 200),
-      description: String(b.description || "").slice(0, 1e3),
-      kind: kindOf(b.kind),
-      body_text: String(b.bodyText ?? b.body_text ?? ""),
-      cover_url: String(b.coverUrl || ""),
-      images: Array.isArray(b.images) ? b.images.filter(Boolean).slice(0, 40) : [],
-      video_url: cloudinaryDeliveryUrl(String(b.videoUrl || "")),
-      video_caption: String(b.videoCaption || "").slice(0, 300),
-      html_content: String(b.htmlContent || ""),
-      html_file_url: String(b.htmlFileUrl || ""),
-      position: Number(b.position) || nextPos,
-      is_locked: !!b.isLocked,
-      is_visible: b.isVisible !== false
-    };
-    if (unitsReady && unitId) row.unit_id = unitId;
-    const { data, error } = await supabaseQuery("foundation_lessons", {
-      method: "POST",
-      headers: { Prefer: "return=representation" },
-      body: [row]
-    });
-    if (error) throw new Error(String(error));
-    const created = (data || [])[0];
-    if (!created?.id) throw new Error("\u0644\u0645 \u064A\u064F\u0631\u062C\u0639 \u0627\u0644\u062E\u0627\u062F\u0645 \u0645\u0639\u0631\u0651\u0641 \u0627\u0644\u062F\u0631\u0633 \u2014 \u062A\u062D\u0642\u0651\u0642 \u0645\u0646 \u0635\u0644\u0627\u062D\u064A\u0627\u062A \u0627\u0644\u062C\u062F\u0648\u0644 foundation_lessons");
-    res.json({ success: true, lesson: lessonToJson2(created), message: "\u062A\u0645\u062A \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u062F\u0631\u0633!" });
-  } catch (err) {
-    logger.error({ err }, "POST foundation lesson failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u062F\u0631\u0633 \u2014 " + V7_HINT });
-  }
-});
-router7.patch("/teacher/foundation/lessons/:id", requireAdmin, async (req, res) => {
-  try {
-    const b = req.body || {};
-    const full = { updated_at: (/* @__PURE__ */ new Date()).toISOString() };
-    if (b.title !== void 0) full.title = String(b.title).slice(0, 200);
-    if (b.description !== void 0) full.description = String(b.description || "").slice(0, 1e3);
-    if (b.kind !== void 0) full.kind = kindOf(b.kind);
-    if (b.bodyText !== void 0 || b.body_text !== void 0) full.body_text = String(b.bodyText ?? b.body_text ?? "");
-    if (b.coverUrl !== void 0) full.cover_url = String(b.coverUrl || "");
-    if (b.images !== void 0) full.images = Array.isArray(b.images) ? b.images.filter(Boolean).slice(0, 40) : [];
-    if (b.videoUrl !== void 0) full.video_url = cloudinaryDeliveryUrl(String(b.videoUrl || ""));
-    if (b.videoCaption !== void 0) full.video_caption = String(b.videoCaption || "").slice(0, 300);
-    if (b.htmlContent !== void 0) full.html_content = String(b.htmlContent || "");
-    if (b.htmlFileUrl !== void 0) full.html_file_url = String(b.htmlFileUrl || "");
-    if (b.position !== void 0) full.position = Number(b.position) || 1;
-    if (b.isLocked !== void 0) full.is_locked = !!b.isLocked;
-    if (b.isVisible !== void 0) full.is_visible = b.isVisible !== false;
-    if ((b.unitId !== void 0 || b.unit_id !== void 0) && await hasUnitsTable()) {
-      full.unit_id = String(b.unitId ?? b.unit_id ?? "").trim() || null;
-    }
-    const { error } = await supabaseQuery(`foundation_lessons?id=eq.${enc3(req.params.id)}`, {
-      method: "PATCH",
-      body: full
-    });
-    if (error) throw new Error(String(error));
-    res.json({ success: true, message: "\u062A\u0645 \u062D\u0641\u0638 \u0627\u0644\u062F\u0631\u0633!" });
-  } catch (err) {
-    logger.error({ err }, "PATCH foundation lesson failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u062F\u0631\u0633 \u2014 " + V7_HINT });
-  }
-});
-router7.delete("/teacher/foundation/lessons/:id", requireAdmin, async (req, res) => {
-  try {
-    const { error } = await supabaseQuery(`foundation_lessons?id=eq.${enc3(req.params.id)}`, {
-      method: "DELETE"
-    });
-    if (error) throw new Error(String(error));
-    res.json({ success: true, message: "\u062A\u0645 \u062D\u0630\u0641 \u0627\u0644\u062F\u0631\u0633." });
-  } catch (err) {
-    logger.error({ err }, "DELETE foundation lesson failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u062D\u0630\u0641 \u0627\u0644\u062F\u0631\u0633 \u2014 " + V7_HINT });
-  }
-});
-router7.post("/teacher/foundation/lessons/reorder", requireAdmin, async (req, res) => {
-  try {
-    const id = String(req.body?.id || "");
-    const dir = req.body?.dir === "up" ? -1 : 1;
-    if (!id) {
-      res.status(400).json({ error: "\u0627\u0644\u062F\u0631\u0633 \u0645\u0637\u0644\u0648\u0628" });
-      return;
-    }
-    const { data: rows } = await supabaseQuery(`foundation_lessons?id=eq.${enc3(id)}&select=id,section_id,unit_id,position&limit=1`);
-    const lesson = rows?.[0];
-    if (!lesson) {
-      res.status(404).json({ error: "\u0627\u0644\u062F\u0631\u0633 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F" });
-      return;
-    }
-    const scoped = await hasUnitsTable() && lesson.unit_id ? { key: "unit_id", value: lesson.unit_id } : { key: "section_id", value: lesson.section_id };
-    const { data: siblings } = await supabaseQuery(
-      `foundation_lessons?${scoped.key}=eq.${enc3(scoped.value)}&order=position.asc&limit=500`
-    );
-    const list = siblings || [];
-    const index = list.findIndex((l) => l.id === lesson.id);
-    const target = index + dir;
-    if (index < 0 || target < 0 || target >= list.length) {
-      res.json({ success: true, swapped: false });
-      return;
-    }
-    const a = list[index];
-    const b = list[target];
-    const pa = a.position ?? index + 1;
-    const pb = b.position ?? target + 1;
-    const nextA = pa === pb ? target + 1 : pa;
-    const nextB = pa === pb ? index + 1 : pb;
-    await Promise.all([
-      supabaseQuery(`foundation_lessons?id=eq.${enc3(a.id)}`, { method: "PATCH", body: { position: nextB, updated_at: (/* @__PURE__ */ new Date()).toISOString() } }),
-      supabaseQuery(`foundation_lessons?id=eq.${enc3(b.id)}`, { method: "PATCH", body: { position: nextA, updated_at: (/* @__PURE__ */ new Date()).toISOString() } })
-    ]);
-    res.json({ success: true, swapped: true });
-  } catch (err) {
-    logger.error({ err }, "POST foundation reorder failed");
-    res.status(500).json({ error: "\u062A\u0639\u0630\u0631 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u062A\u0631\u062A\u064A\u0628 \u2014 " + V7_HINT });
-  }
-});
-var foundation_default = router7;
+// src/routes/index.ts
+init_foundation();
 
 // src/routes/organization.ts
 var import_express8 = __toESM(require_express2(), 1);
@@ -47544,7 +48979,7 @@ router10.get("/teacher/report/student/:id", requireAdmin, async (req, res) => {
       supabaseQuery("foundation_lessons?is_visible=eq.true&select=id,section_id,title&limit=3000"),
       supabaseQuery(`foundation_members?user_id=eq.${enc6(studentId)}&select=section_id&limit=200`),
       supabaseQuery(`foundation_progress?user_id=eq.${enc6(studentId)}&select=lesson_id&limit=2000`),
-      supabaseQuery(`student_portal_profiles?student_id=eq.${enc6(studentId)}&select=daily_goal_minutes,today_minutes,xp,streak,longest_streak,last_active_date,earned_badges,claimed_challenges,weekly_minutes&limit=1`).catch(() => ({ data: [] })),
+      supabaseQuery(`student_portal_profiles?student_id=eq.${enc6(studentId)}&select=daily_goal_minutes,today_minutes,xp,streak,longest_streak,last_active_date,earned_badges,claimed_challenges,weekly_minutes,settings,bio&limit=1`).catch(() => ({ data: [] })),
       supabaseQuery(`student_focus_sessions?student_id=eq.${enc6(studentId)}&select=id,status,planned_minutes,duration_minutes,active_seconds,segment_started_at,xp_earned,started_at,ended_at,completed_at&order=started_at.desc&limit=5000`).catch(() => ({ data: [] })),
       supabaseQuery(`student_focus_site_activity_days?student_id=eq.${enc6(studentId)}&select=activity_date,active_seconds&order=activity_date.desc&limit=365`).catch(() => ({ data: [] })),
       getSplitMap()
@@ -47729,11 +49164,12 @@ router10.get("/teacher/report/student/:id", requireAdmin, async (req, res) => {
         grade: profile.grade || "",
         section: profile.section || "",
         gender: profile.gender || "",
-        curriculum: String(profile.branch || "").includes("\u062E\u0644\u064A\u062C\u064A") ? "\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u062E\u0644\u064A\u062C\u064A" : "\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u0641\u0644\u0633\u0637\u064A\u0646\u064A",
+        curriculum: String(profile.branch || "").includes("\u062A\u0623\u0633\u064A\u0633") || String(profile.grade || "").trim() === "\u0627\u0644\u062A\u0623\u0633\u064A\u0633" ? "\u0627\u0644\u062A\u0623\u0633\u064A\u0633" : String(profile.branch || "").includes("\u062E\u0644\u064A\u062C\u064A") ? "\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u062E\u0644\u064A\u062C\u064A" : "\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u0641\u0644\u0633\u0637\u064A\u0646\u064A",
         avatarUrl: profile.avatar_url || "",
         status: profile.status || "\u0646\u0634\u0637",
         studentNumber: profile.student_number || "",
-        createdAt: profile.created_at || null
+        createdAt: profile.created_at || null,
+        foundationIntake: focusProfileRows?.[0]?.settings?.foundationIntake || null
       },
       portal: {
         xp: num(focusProfileRows?.[0]?.xp),
@@ -47778,6 +49214,7 @@ var report_default = router10;
 
 // src/routes/cloudinary.ts
 var import_express11 = __toESM(require_express2(), 1);
+init_cloudinary();
 init_auth();
 init_logger();
 var router11 = (0, import_express11.Router)();

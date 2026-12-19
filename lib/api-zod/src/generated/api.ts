@@ -58,6 +58,27 @@ export const GetPlatformOverviewResponse = zod.object({
 })
 
 
+export const FoundationIntakeSchema = zod.object({
+  "requestRef": zod.string().optional(),
+  "age": zod.union([zod.string(), zod.number()]).optional(),
+  "country": zod.string().optional(),
+  "city": zod.string().optional(),
+  "phone": zod.string().optional(),
+  "educationLevel": zod.string().optional(),
+  "studiedArabicBefore": zod.string().optional(),
+  "arabicSelfLevel": zod.string().optional(),
+  "learningGoal": zod.string().optional(),
+  "improvementAreas": zod.array(zod.string()).optional(),
+  "studyMode": zod.string().optional(),
+  "preferredTimes": zod.array(zod.string()).optional(),
+  "weeklyDays": zod.union([zod.string(), zod.number()]).optional(),
+  "notes": zod.string().optional(),
+  "submittedAt": zod.string().optional(),
+  "status": zod.string().optional(),
+  "reviewedAt": zod.string().optional(),
+  "rejectionReason": zod.string().optional(),
+}).passthrough();
+
 /**
  * @summary Get the current student's dashboard
  */
@@ -74,6 +95,12 @@ export const GetStudentDashboardResponse = zod.object({
   "progress": zod.number().int(),
   "status": zod.string(),
   "avatarUrl": zod.string(),
+  "curriculum": zod.string().optional(),
+  "foundationEnabled": zod.boolean().optional(),
+  "foundationStatus": zod.string().optional(),
+  "foundationRejectionReason": zod.string().optional(),
+  "accountLocked": zod.boolean().optional(),
+  "foundationIntake": FoundationIntakeSchema.nullable().optional(),
   "book": zod.nullable(BookM)
 }),
   "progress": zod.number().int(),
@@ -269,7 +296,9 @@ export const ListStudentsResponseItem = zod.object({
   "phone": zod.string().optional(),
   "progress": zod.number().int(),
   "status": zod.string(),
-  "avatarUrl": zod.string()
+  "avatarUrl": zod.string(),
+  "curriculum": zod.string().optional(),
+  "foundationIntake": FoundationIntakeSchema.nullable().optional(),
 })
 export const ListStudentsResponse = zod.array(ListStudentsResponseItem)
 
@@ -293,7 +322,8 @@ export const RegisterAccountBody = zod.object({
   "grade": zod.string().optional(),
   "section": zod.string().optional(),
   "gender": zod.string().optional(),
-  "phone": zod.string().optional()
+  "phone": zod.string().optional(),
+  "foundationIntake": FoundationIntakeSchema.optional()
 })
 
 export const RegisterAccountResponse = zod.object({

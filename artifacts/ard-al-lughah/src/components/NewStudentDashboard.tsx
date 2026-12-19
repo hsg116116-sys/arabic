@@ -6,6 +6,16 @@ import { getDailyGoalXp } from '../lib/focus-goals';
 export type NewStudentDashboardProps = {
   studentName: string;
   grade: string;
+  curriculum?: string;
+  foundationEnabled?: boolean;
+  accountLocked?: boolean;
+  foundationStatus?: string;
+  foundationRejectionReason?: string;
+  foundationIntake?: any;
+  teacherName?: string;
+  teacherBio?: string;
+  teacherImageUrl?: string;
+  platformName?: string;
   semester: string;
   progress: number;
   completedLessons: number;
@@ -61,9 +71,74 @@ function Ring({ p, size = 130, width = 12 }: { p: number; size?: number; width?:
 
 const DL = 'سحنثرخج';
 
+function FoundationTeacherCard({
+  teacherName,
+  teacherBio,
+  teacherImageUrl,
+  platformName,
+  onSupport,
+  onPlans,
+}: {
+  teacherName?: string;
+  teacherBio?: string;
+  teacherImageUrl?: string;
+  platformName?: string;
+  onSupport: () => void;
+  onPlans: () => void;
+}) {
+  const name = teacherName || 'المعلم أحمد يحيى الأسطل';
+  const bio =
+    teacherBio ||
+    'معلم اللغة العربية ومؤسس برنامج التأسيس الشامل في منصة أرض اللغة. يتابع تقدمك مستوىً بمستوى في القراءة، الكتابة، الإملاء، والنحو من الصفر حتى الإتقان.';
+  const img = teacherImageUrl || '/teacher-ahmed.jpg';
+  return (
+    <div className="sp-fnd-teacher rv on" data-testid="foundation-teacher-card">
+      <img
+        src={img}
+        alt={name}
+        className="sp-fnd-teacher__img"
+        onError={(e) => {
+          (e.currentTarget as HTMLImageElement).src = '/images/logo.webp';
+        }}
+      />
+      <div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginBottom: '6px' }}>
+          <span className="bg y">معلم التأسيس والمشرف المباشر</span>
+          <span className="bg">{platformName || 'منصة أرض اللغة'}</span>
+        </div>
+        <h3 style={{ fontSize: '1.25rem', fontWeight: 900, margin: '4px 0 6px' }}>{name}</h3>
+        <p style={{ color: 'var(--muted)', fontSize: '.92rem', lineHeight: 1.85, margin: 0 }}>{bio}</p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '12px' }}>
+          <span className="bg ok">١٠ مستويات متدرجة</span>
+          <span className="bg">١٢٤ درساً تفاعلياً</span>
+          <span className="bg">متابعة وتقييم مباشر</span>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '14px' }}>
+          <button type="button" className="btn sm" onClick={onSupport}>
+            <SpIcon name="help" /> تواصل مع المعلم والدعم
+          </button>
+          <button type="button" className="btn sm gh" onClick={onPlans}>
+            <SpIcon name="trophy" /> عرض الخطط الشهرية
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function NewStudentDashboard({
   studentName,
   grade,
+  curriculum,
+  foundationEnabled,
+  accountLocked,
+  foundationStatus,
+  foundationRejectionReason,
+  foundationIntake,
+  teacherName,
+  teacherBio,
+  teacherImageUrl,
+  platformName,
   semester,
   progress,
   completedLessons,
@@ -76,10 +151,212 @@ export function NewStudentDashboard({
   const [, setLocation] = useLocation();
   const portalCtx = useStudentPortal();
   const portal = portalCtx?.portal;
+  const trackLabel = curriculum === 'التأسيس' || grade === 'التأسيس' ? 'التأسيس الشامل' : (curriculum || 'المنهج الفلسطيني');
+  const isFoundationPrimary = curriculum === 'التأسيس' || grade === 'التأسيس';
+  const showFoundationCard = !accountLocked && (isFoundationPrimary || Boolean(foundationEnabled));
 
   const firstName = studentName.split(' ')[0] || 'بطلنا';
   const gradeNum = gradeNumberFromLabel(grade);
   const sceneHtml = buildPalSceneSvg(gradeNum);
+
+  if (accountLocked) {
+    const isRejected = foundationStatus === 'rejected';
+    return (
+      <div className="space-y-6">
+        {/* 1) البانر الملكي الرئيسي لحالة الحساب والبداية */}
+        <div
+          className="hero"
+          style={{
+            background: 'radial-gradient(ellipse at 50% 0%, #17398f 0%, #0a1f5c 45%, #050c24 100%)',
+            border: '2px solid #d9a521',
+            boxShadow: '0 24px 60px -24px rgba(5,12,36,.85)',
+          }}
+        >
+          <span className="gn" style={{ color: 'rgba(247,215,116,.14)' }}>ض</span>
+          <div className="pt">
+            {Array.from({ length: 12 }, (_, i) => (
+              <i
+                key={i}
+                style={{
+                  left: `${i * 8 + 4}%`,
+                  '--s': `${6 + (i % 4) * 2}s`,
+                  '--dl': `-${i * 1.1}s`,
+                } as React.CSSProperties}
+              />
+            ))}
+          </div>
+          <span
+            className="tag"
+            style={{
+              background: isRejected ? 'rgba(239,68,68,.2)' : 'rgba(247,215,116,.16)',
+              color: isRejected ? '#fecaca' : '#f7d774',
+              borderColor: 'rgba(247,215,116,.45)',
+            }}
+          >
+            <SpIcon name="lock" />
+            {isRejected ? 'حالة الطلب: لم يتم القبول بعد' : 'حالة الطلب: قيد مراجعة الأستاذ'}
+            {foundationIntake?.requestRef ? ` · ${foundationIntake.requestRef}` : ''}
+          </span>
+          <h1 style={{ color: '#fff' }}>مرحباً بك يا {firstName} في بوابة أرض اللغة</h1>
+          <p style={{ color: '#cfdcff' }}>
+            {isRejected
+              ? (foundationRejectionReason || 'تم مراجعة طلبك من المعلم، ويمكنك التواصل مع الدعم الفني لتوضيح التفاصيل أو تعديل المسار.')
+              : 'تم إرسال استمارة التأسيس الخاصة بك بنجاح إلى الأستاذ. حسابك جاهز الآن للاطّلاع على ملفك الشخصي والخطط الشهرية والتواصل مع الدعم الفني ريثما يتم تفعيل الدروس.'}
+          </p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+            <button
+              type="button"
+              className="btn"
+              style={{ background: 'linear-gradient(180deg,#f7d774,#d9a521)', color: '#2b1f00', fontWeight: 900 }}
+              onClick={() => portalCtx?.openPlansSupport('plans')}
+              data-testid="button-locked-home-plans"
+            >
+              <SpIcon name="trophy" /> الخطط الشهرية والأسعار
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ background: '#fff', color: '#071538', fontWeight: 900 }}
+              onClick={() => portalCtx?.openPlansSupport('support')}
+              data-testid="button-locked-home-support"
+            >
+              <SpIcon name="help" /> التحدّث مع الدعم الفني
+            </button>
+            <button
+              type="button"
+              className="btn gh"
+              style={{ color: '#f7d774', borderColor: 'rgba(247,215,116,.5)' }}
+              onClick={() => setLocation('/student/profile')}
+              data-testid="button-locked-home-profile"
+            >
+              <SpIcon name="user" /> فتح ملفي الشخصي
+            </button>
+          </div>
+        </div>
+
+        {/* 2) شريط المؤشرات السريع */}
+        <div className="stats">
+          <div className="st rv on">
+            <b>{foundationIntake?.requestRef || 'TA-NEW'}</b>
+            <span>رقم الطلب المرجعي</span>
+          </div>
+          <div className="st rv on">
+            <b>{isRejected ? 'موقوف' : 'قيد المراجعة'}</b>
+            <span>حالة القبول</span>
+          </div>
+          <div className="st rv on">
+            <b>{foundationIntake?.arabicSelfLevel || 'التأسيس'}</b>
+            <span>تقييمك الحالي</span>
+          </div>
+          <div className="st rv on">
+            <b>مفتوح 24/7</b>
+            <span>الدعم والملف الشخصي</span>
+          </div>
+        </div>
+
+        {/* بطاقة المعلم الكاملة */}
+        <FoundationTeacherCard
+          teacherName={teacherName}
+          teacherBio={teacherBio}
+          teacherImageUrl={teacherImageUrl}
+          platformName={platformName}
+          onSupport={() => portalCtx?.openPlansSupport('support')}
+          onPlans={() => portalCtx?.openPlansSupport('plans')}
+        />
+
+        {/* 3) فقرات البداية: خريطة رحلتك خطوة بخطوة */}
+        <div className="card rv on" style={{ padding: '24px' }}>
+          <div className="sec" style={{ margin: '0 0 16px' }}>
+            <div>
+              <h2>كيف تبدأ دراستك في برنامج التأسيس؟</h2>
+              <small style={{ color: 'var(--muted)' }}>خطوات منظّمة من لحظة التسجيل حتى فتح المستويات العشرة</small>
+            </div>
+            <span className="bg y">{trackLabel}</span>
+          </div>
+
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
+            {[
+              {
+                n: '١',
+                title: 'إرسال طلب التأسيس ✓',
+                desc: 'وصلت بياناتك التعليمية وهدفك وأوقاتك المفضّلة بنجاح إلى لوحة المعلم.',
+                done: true,
+              },
+              {
+                n: '٢',
+                title: isRejected ? 'مراجعة حالة الطلب' : 'مراجعة وقبول الأستاذ ⏳',
+                desc: isRejected
+                  ? 'يمكنك التواصل مع الدعم الفني لمعرفة سبب الرفض أو تحديث بياناتك.'
+                  : 'يراجع الأستاذ مستواك ويحدّد المستويات المناسبة لبدء انطلاقتك.',
+                done: false,
+              },
+              {
+                n: '٣',
+                title: 'اختيار الخطة عبر الدعم الفني',
+                desc: 'اطّلع على الخطط الشهرية وتحدّث مع الدعم الفني لتفعيل اشتراكك مباشرة.',
+                done: false,
+              },
+              {
+                n: '٤',
+                title: 'فتح مستويات التأسيس الـ ١٠',
+                desc: 'عند القبول والتفعيل تُفتح جميع الدروس والملفات والتدريبات داخل حسابك فوراً.',
+                done: false,
+              },
+            ].map((step) => (
+              <div
+                key={step.n}
+                className="card"
+                style={{
+                  border: step.done ? '2px solid #16a34a' : '1.5px solid var(--line)',
+                  background: step.done ? 'rgba(22,163,74,.06)' : undefined,
+                }}
+              >
+                <span className={`bg ${step.done ? 'ok' : ''}`} style={{ marginBottom: '8px', display: 'inline-block' }}>
+                  المرحلة {step.n}
+                </span>
+                <h3>{step.title}</h3>
+                <p style={{ marginTop: '6px', color: 'var(--muted)', fontSize: '.88rem', lineHeight: 1.7 }}>
+                  {step.desc}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* 4) معاينة أقسام المنصة المغلقة حالياً */}
+        <div className="sec rv on">
+          <h2>أقسام المنصة (تُفتح فور القبول والتفعيل)</h2>
+          <span className="bg">
+            <SpIcon name="lock" /> محتوى مغلق
+          </span>
+        </div>
+        <div className="grid">
+          {[
+            { title: 'مستويات التأسيس الـ ١٠', desc: '١٢٤ درساً متدرجاً في القراءة والكتابة والإملاء والنحو والبلاغة.', tag: '١٠ مستويات' },
+            { title: 'الفيديوهات والملفات التفاعلية', desc: 'شروحات مرئية وأوراق عمل PDF ومواقع وتدريبات تفاعلية.', tag: 'شامل' },
+            { title: 'الواجبات والاختبارات الذكية', desc: 'تقييمات دورية وواجبات بتصحيح فوري ومتابعة مستمرة.', tag: 'متابعة حية' },
+            { title: 'ملفي الشخصي وبطاقة الطالب', desc: 'قسم الملف الشخصي مفتوح لك الآن لمراجعة بياناتك وطلبك وتعديلها.', tag: 'مفتوح الآن', open: true },
+          ].map((box) => (
+            <div
+              key={box.title}
+              className="card rv on qt"
+              style={{ opacity: box.open ? 1 : 0.82, borderColor: box.open ? '#d9a521' : undefined }}
+              onClick={() => (box.open ? setLocation('/student/profile') : portalCtx?.openPlansSupport('plans'))}
+            >
+              <div className="ib">
+                <SpIcon name={box.open ? 'user' : 'lock'} />
+              </div>
+              <span className={`bg ${box.open ? 'y' : ''}`} style={{ float: 'left' }}>
+                {box.tag}
+              </span>
+              <h3>{box.title}</h3>
+              <p>{box.desc}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   const streak = portal?.profile?.streak ?? 1;
   const xp = portal?.profile?.xp ?? 0;
@@ -101,34 +378,86 @@ export function NewStudentDashboard({
   return (
     <>
       {/* HERO */}
-      <div className="hero">
-        <span className="gn">{gradeNum}</span>
-        <div className="pt">
-          {Array.from({ length: 14 }, (_, i) => (
-            <i
-              key={i}
+      {isFoundationPrimary ? (
+        <div className="sp-fnd-hero">
+          <div className="sp-fnd-hero__content">
+            <span
               style={{
-                left: `${i * 7 + 3}%`,
-                '--s': `${6 + (i % 5) * 2}s`,
-                '--dl': `-${i * 1.3}s`,
-              } as React.CSSProperties}
-            />
-          ))}
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                background: 'rgba(251,191,36,.16)',
+                border: '1px solid rgba(251,191,36,.42)',
+                color: '#fde68a',
+                padding: '4px 14px',
+                borderRadius: '99px',
+                fontSize: '.8rem',
+                fontWeight: 800,
+                backdropFilter: 'blur(6px)',
+              }}
+            >
+              <SpIcon name="ly" /> أهلاً بك يا {firstName} · مسار التأسيس الشامل
+            </span>
+            <h1 style={{ fontSize: 'clamp(1.45rem,3vw,2.15rem)', margin: '10px 0 6px', color: '#fff', lineHeight: 1.35, textShadow: '0 4px 18px rgba(0,0,0,.55)' }}>
+              رحلتك في التأسيس الشامل تبدأ من هنا
+            </h1>
+            <p style={{ color: 'rgba(226,232,240,.92)', fontSize: '.94rem', maxWidth: '580px', lineHeight: 1.75, margin: '0 auto', textShadow: '0 2px 10px rgba(0,0,0,.55)' }}>
+              ١٠ مستويات متدرجة و١٢٤ درساً تفاعلياً في القراءة والكتابة والإملاء والنحو بإشراف{' '}
+              {teacherName || 'المعلم أحمد يحيى الأسطل'}.
+            </p>
+            <button
+              type="button"
+              className="btn"
+              style={{ marginTop: '14px', background: 'linear-gradient(180deg,#f7d774,#d9a521)', color: '#1b1400' }}
+              onClick={() => setLocation('/student/foundation')}
+              data-testid="button-open-foundation"
+            >
+              <SpIcon name="ly" /> ابدأ مستويات التأسيس
+            </button>
+          </div>
         </div>
-        <div
-          style={{ position: 'absolute', inset: 'auto 0 0 0', width: '100%', height: '78%', zIndex: -1, pointerEvents: 'none' }}
-          dangerouslySetInnerHTML={{ __html: sceneHtml }}
-        />
-        <span className="tag">
-          <SpIcon name="lg" />
-          أهلاً بك يا {firstName}
-        </span>
-        <h1>واصل رحلتك مع لغة الضاد</h1>
-        <p>خطوة جادة اليوم تصنع تفوقك. وحداتك ودفترك وواجباتك واختباراتك في مكان واحد.</p>
-        <button type="button" className="btn" onClick={() => setLocation('/student/courses')} data-testid="button-learning-plan">
-          <SpIcon name="book" /> تصفح خطتي الدراسية
-        </button>
-      </div>
+      ) : (
+        <div className="hero">
+          <span className="gn">{gradeNum}</span>
+          <div className="pt">
+            {Array.from({ length: 14 }, (_, i) => (
+              <i
+                key={i}
+                style={{
+                  left: `${i * 7 + 3}%`,
+                  '--s': `${6 + (i % 5) * 2}s`,
+                  '--dl': `-${i * 1.3}s`,
+                } as React.CSSProperties}
+              />
+            ))}
+          </div>
+          <div
+            style={{ position: 'absolute', inset: 'auto 0 0 0', width: '100%', height: '78%', zIndex: -1, pointerEvents: 'none' }}
+            dangerouslySetInnerHTML={{ __html: sceneHtml }}
+          />
+          <span className="tag">
+            <SpIcon name="lg" />
+            أهلاً بك يا {firstName}
+          </span>
+          <h1>واصل رحلتك مع لغة الضاد</h1>
+          <p>خطوة جادة اليوم تصنع تفوقك. وحداتك ودفترك وواجباتك واختباراتك في مكان واحد.</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+            {showFoundationCard && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setLocation('/student/foundation')}
+                data-testid="button-open-foundation"
+              >
+                <SpIcon name="ly" /> مسار التأسيس
+              </button>
+            )}
+            <button type="button" className="btn" onClick={() => setLocation('/student/courses')} data-testid="button-learning-plan">
+              <SpIcon name="book" /> تصفح خطتي الدراسية
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* STATS */}
       <div className="stats">
@@ -141,8 +470,8 @@ export function NewStudentDashboard({
           <span>دروس منجزة</span>
         </div>
         <div className="st rv">
-          <b>{courses.length}</b>
-          <span>وحدات متاحة</span>
+          <b>{isFoundationPrimary ? '10' : courses.length}</b>
+          <span>{isFoundationPrimary ? 'مستويات التأسيس' : 'وحدات متاحة'}</span>
         </div>
         <div className="st rv">
           <b>{announcements.length}</b>
@@ -152,40 +481,84 @@ export function NewStudentDashboard({
 
       {/* CHIPS */}
       <div className="chips">
-        <span className="chip">{grade}</span>
-        <span className="chip a">{semester}</span>
+        <span className="chip">{grade === 'التأسيس' ? 'مسار التأسيس' : grade}</span>
+        <span className="chip a">{isFoundationPrimary ? 'معتمد ومفعّل' : semester}</span>
         <span className="chip" style={{ background: 'var(--primary)' }}>
-          المنهج الفلسطيني
+          {trackLabel}
         </span>
       </div>
 
-      {/* 4 QUICK TILES */}
-      <div className="grid">
-        {[
-          { path: '/student/courses', title: 'وحداتي التعليمية', sub: 'الدروس التي وصلتك', icon: 'book', badge: `${courses.length} وحدة` },
-          { path: '/student/notebook', title: 'دفتري', sub: 'صوّر دفترك وسلّمه', icon: 'pen', badge: pendingNotebooksCount ? `${pendingNotebooksCount} بانتظارك` : 'محدّث' },
-          { path: '/student/assessments', title: 'اختباراتي', sub: 'قياس فهمك أولاً بأول', icon: 'tg', badge: `${activeExamsCount} اختبارات` },
-          { path: '/student/assignments', title: 'واجباتي', sub: 'تكليفات الأستاذ', icon: 'ck', badge: 'مطلوبة' },
-        ].map((q, i) => (
-          <div
-            key={q.path}
-            className="card qt rv"
-            style={{ '--d': `${i * 70}ms` } as React.CSSProperties}
-            onClick={() => setLocation(q.path)}
-          >
-            <div className="ib">
-              <SpIcon name={q.icon} />
-            </div>
-            <span className="bg" style={{ float: 'left' }}>
-              {q.badge}
-            </span>
-            <h3>
-              {q.title} <SpIcon name="ch" />
-            </h3>
-            <p>{q.sub}</p>
+      {/* QUICK TILES */}
+      {isFoundationPrimary ? (
+        <div className="space-y-6">
+          <div className="grid">
+            {[
+              { path: '/student/foundation', title: 'مستويات التأسيس', sub: '١٠ مستويات متدرجة بالدروس والتدريبات والملفات', icon: 'ly', badge: 'ابدأ الآن' },
+              { path: '/student/profile', title: 'ملفي الشخصي', sub: 'بياناتي واستمارة التأسيس وبطاقة الطالب', icon: 'user', badge: 'محدّث' },
+              { action: () => portalCtx?.openPlansSupport('plans'), title: 'الخطط الشهرية', sub: 'استعراض الباقات المتاحة ومزايا المتابعة', icon: 'trophy', badge: 'الباقات' },
+              { action: () => portalCtx?.openPlansSupport('support'), title: 'الدعم الفني', sub: 'التواصل المباشر مع المعلم وفريق المنصة', icon: 'help', badge: 'متصل' },
+            ].map((q: any, i) => (
+              <div
+                key={q.title}
+                className="card qt rv on"
+                style={{ '--d': `${i * 70}ms` } as React.CSSProperties}
+                onClick={() => (q.path ? setLocation(q.path) : q.action?.())}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px' }}>
+                  <div className="ib" style={{ marginBottom: 0 }}>
+                    <SpIcon name={q.icon} />
+                  </div>
+                  <span className="bg">{q.badge}</span>
+                </div>
+                <h3 style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <span>{q.title}</span>
+                  <SpIcon name="ch" />
+                </h3>
+                <p>{q.sub}</p>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+
+          <FoundationTeacherCard
+            teacherName={teacherName}
+            teacherBio={teacherBio}
+            teacherImageUrl={teacherImageUrl}
+            platformName={platformName}
+            onSupport={() => portalCtx?.openPlansSupport('support')}
+            onPlans={() => portalCtx?.openPlansSupport('plans')}
+          />
+        </div>
+      ) : (
+        <div className="grid">
+          {[
+            ...(showFoundationCard
+              ? [{ path: '/student/foundation', title: 'مستويات التأسيس', sub: 'المستويات والدروس والتدريبات', icon: 'ly', badge: 'متاح الآن' }]
+              : []),
+            { path: '/student/courses', title: 'وحداتي التعليمية', sub: 'الدروس التي وصلتك', icon: 'book', badge: `${courses.length} وحدة` },
+            { path: '/student/notebook', title: 'دفتري', sub: 'صوّر دفترك وسلّمه', icon: 'pen', badge: pendingNotebooksCount ? `${pendingNotebooksCount} بانتظارك` : 'محدّث' },
+            { path: '/student/assessments', title: 'اختباراتي', sub: 'قياس فهمك أولاً بأول', icon: 'tg', badge: `${activeExamsCount} اختبارات` },
+            { path: '/student/assignments', title: 'واجباتي', sub: 'تكليفات الأستاذ', icon: 'ck', badge: 'مطلوبة' },
+          ].map((q, i) => (
+            <div
+              key={q.path}
+              className="card qt rv"
+              style={{ '--d': `${i * 70}ms` } as React.CSSProperties}
+              onClick={() => setLocation(q.path)}
+            >
+              <div className="ib">
+                <SpIcon name={q.icon} />
+              </div>
+              <span className="bg" style={{ float: 'left' }}>
+                {q.badge}
+              </span>
+              <h3>
+                {q.title} <SpIcon name="ch" />
+              </h3>
+              <p>{q.sub}</p>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* REAL BOOK CARD */}
       {book && (
@@ -210,7 +583,7 @@ export function NewStudentDashboard({
             <h2>{book.title}</h2>
             <div className="mt2">
               <span>
-                <SpIcon name="ly" /> المنهج الفلسطيني · {book.term}
+                <SpIcon name="ly" /> {trackLabel} · {book.term}
               </span>
               <span>
                 <SpIcon name="file" /> نسخة رقمية PDF

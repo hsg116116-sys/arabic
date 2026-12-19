@@ -24,7 +24,31 @@ export type NewStudentProfileProps = {
     gender?: string;
     phone?: string;
     studentNumber?: string;
+    curriculum?: string;
+    branch?: string;
     foundationEnabled?: boolean;
+    accountLocked?: boolean;
+    foundationStatus?: string;
+    foundationRejectionReason?: string;
+    foundationIntake?: {
+      requestRef?: string;
+      age?: string;
+      country?: string;
+      city?: string;
+      phone?: string;
+      educationLevel?: string;
+      studiedArabicBefore?: string;
+      arabicSelfLevel?: string;
+      learningGoal?: string;
+      improvementAreas?: string[];
+      studyMode?: string;
+      preferredTimes?: string[];
+      weeklyDays?: string;
+      notes?: string;
+      submittedAt?: string;
+      status?: string;
+      rejectionReason?: string;
+    } | null;
   };
   progress: number;
   completedLessons: number;
@@ -387,9 +411,11 @@ export function NewStudentProfile({
             <p>{prof?.bio || 'طالب مجتهد في رحلة التفوق نحو لغة الضاد.'}</p>
             <div className="chips" style={{ margin: '10px 0 0' }}>
               <span className="chip" style={{ background: 'rgba(255,255,255,.18)' }}>
-                {student.grade}
+                {student.grade === 'التأسيس' ? 'مسار التأسيس' : student.grade}
               </span>
-              <span className="chip a">المنهج الفلسطيني</span>
+              <span className="chip a">
+                {student.curriculum || (student.branch === 'التأسيس' || student.grade === 'التأسيس' ? 'التأسيس الشامل' : 'المنهج الفلسطيني')}
+              </span>
             </div>
           </div>
         </div>
@@ -468,8 +494,8 @@ export function NewStudentProfile({
                   </span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <h3>{student.name}</h3>
-                    <p>{student.grade}</p>
-                    <p>{student.school || 'المنهج الفلسطيني'}</p>
+                    <p>{student.grade === 'التأسيس' ? 'مسار التأسيس' : student.grade}</p>
+                    <p>{student.school || student.curriculum || 'المنهج الفلسطيني'}</p>
                   </div>
                   <StudentCardQr studentCode={studentCode} />
                 </div>
@@ -554,9 +580,9 @@ export function NewStudentProfile({
               {[
                 ['الاسم الكامل', student.name],
                 ['البريد', student.email || 'غير مسجّل'],
-                ['المدرسة', student.school || '—'],
-                ['الصف', student.grade],
-                ['المسار', 'المنهج الفلسطيني'],
+                ['المدرسة / الموقع', student.school || '—'],
+                ['الصف', student.grade === 'التأسيس' ? 'مسار التأسيس' : student.grade],
+                ['المسار', student.curriculum || (student.branch === 'التأسيس' || student.grade === 'التأسيس' ? 'التأسيس الشامل' : 'المنهج الفلسطيني')],
                 ['الجنس', student.gender || 'طالب'],
               ].map(([k, v]) => (
                 <div key={k} className="card rv">
@@ -580,6 +606,118 @@ export function NewStudentProfile({
                 <h3>{student.phone || 'أضف رقم هاتفك'}</h3>
               </div>
             </div>
+
+            {student.foundationIntake && (
+              <div
+                className="card rv on"
+                style={{
+                  marginTop: '18px',
+                  padding: '24px',
+                  background: 'linear-gradient(155deg, #071538 0%, #0a1f5c 52%, #050c24 100%)',
+                  color: '#fff',
+                  border: '2px solid #d9a521',
+                  borderRadius: '26px',
+                  boxShadow: '0 24px 54px -26px rgba(5,12,36,.85)',
+                }}
+              >
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '18px' }}>
+                  <div>
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        padding: '3px 12px',
+                        borderRadius: '999px',
+                        fontSize: '.75rem',
+                        fontWeight: 900,
+                        background: 'rgba(247,215,116,.16)',
+                        color: '#f7d774',
+                        border: '1px solid rgba(247,215,116,.45)',
+                      }}
+                    >
+                      ملف الالتحاق ببرنامج التأسيس · {student.foundationIntake.requestRef || studentCode}
+                    </span>
+                    <h2 style={{ marginTop: '8px', fontSize: '1.35rem', fontWeight: 900, color: '#fff' }}>
+                      بياناتك الكاملة وحالة طلب التأسيس
+                    </h2>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                    <span
+                      style={{
+                        padding: '6px 14px',
+                        borderRadius: '999px',
+                        fontSize: '.8rem',
+                        fontWeight: 900,
+                        background:
+                          student.foundationStatus === 'approved'
+                            ? '#16a34a'
+                            : student.foundationStatus === 'rejected'
+                              ? '#dc2626'
+                              : '#d9a521',
+                        color: student.foundationStatus === 'pending' ? '#2b1f00' : '#fff',
+                      }}
+                    >
+                      {student.foundationStatus === 'approved'
+                        ? '✓ مقبول ومفعّل'
+                        : student.foundationStatus === 'rejected'
+                          ? '✕ لم يتم القبول'
+                          : '⏳ قيد مراجعة الأستاذ'}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      style={{ background: '#fff', color: '#071538' }}
+                      onClick={() => portalCtx?.openPlansSupport('plans')}
+                    >
+                      الخطط الشهرية
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      style={{ background: 'linear-gradient(180deg,#f7d774,#d9a521)', color: '#2b1f00' }}
+                      onClick={() => portalCtx?.openPlansSupport('support')}
+                    >
+                      الدعم الفني
+                    </button>
+                  </div>
+                </div>
+
+                {student.foundationStatus === 'rejected' && student.foundationRejectionReason && (
+                  <div style={{ marginBottom: '16px', padding: '12px 16px', borderRadius: '14px', background: 'rgba(239,68,68,.18)', border: '1px solid rgba(254,202,202,.4)', fontSize: '.88rem', fontWeight: 700, color: '#fecaca' }}>
+                    ملاحظة الإدارة: {student.foundationRejectionReason}
+                  </div>
+                )}
+
+                <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
+                  {[
+                    ['العمر', student.foundationIntake.age || '—'],
+                    ['الدولة والمدينة', [student.foundationIntake.country, student.foundationIntake.city].filter(Boolean).join(' · ') || '—'],
+                    ['الهاتف (واتساب)', student.foundationIntake.phone || student.phone || '—'],
+                    ['المستوى الدراسي الحالي', student.foundationIntake.educationLevel || '—'],
+                    ['هل سبق دراسة العربية؟', student.foundationIntake.studiedArabicBefore || '—'],
+                    ['تقييم المستوى', student.foundationIntake.arabicSelfLevel || '—'],
+                    ['طريقة الدراسة المفضلة', student.foundationIntake.studyMode || '—'],
+                    ['الأيام أسبوعياً', student.foundationIntake.weeklyDays ? `${student.foundationIntake.weeklyDays} أيام` : '—'],
+                    ['الأوقات المناسبة', Array.isArray(student.foundationIntake.preferredTimes) && student.foundationIntake.preferredTimes.length ? student.foundationIntake.preferredTimes.join('، ') : '—'],
+                    ['ما ترغب في تحسينه', Array.isArray(student.foundationIntake.improvementAreas) && student.foundationIntake.improvementAreas.length ? student.foundationIntake.improvementAreas.join('، ') : '—'],
+                    ['الهدف من التعلّم', student.foundationIntake.learningGoal || '—'],
+                    ['ملاحظات إضافية', student.foundationIntake.notes || 'لا توجد ملاحظات'],
+                  ].map(([lbl, val]) => (
+                    <div
+                      key={lbl}
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: '16px',
+                        background: 'rgba(255,255,255,.07)',
+                        border: '1px solid rgba(247,215,116,.24)',
+                      }}
+                    >
+                      <small style={{ display: 'block', color: '#9db3e8', fontWeight: 700, fontSize: '.74rem' }}>{lbl}</small>
+                      <strong style={{ display: 'block', marginTop: '4px', color: '#fff', fontWeight: 800, fontSize: '.92rem', lineHeight: 1.5 }}>{val}</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </>
         )}
 

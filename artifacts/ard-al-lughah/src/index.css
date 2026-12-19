@@ -338,7 +338,7 @@
   /* أثناء فتح أي نافذة: إخفاء ترويسة التطبيق والقائمة الجانبية وشريط الأقسام نهائياً
      (بدون تحريك التخطيط) — فلا يظهر شيء فوق النافذة أبداً */
   body:has([role="dialog"]) header.sticky,
-  body:has([role="dialog"]) aside,
+  body:has([role="dialog"]) aside:not(.fd-side),
   body:has([role="dialog"]) nav.fixed {
     visibility: hidden !important;
   }

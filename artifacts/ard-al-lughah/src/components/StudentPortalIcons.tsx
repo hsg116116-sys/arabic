@@ -300,3 +300,63 @@ export function buildLessonArtSvg(index: number, lessonType?: string): string {
     `</g><g fill="#fde68a"><path class="tw" transform="translate(40 40) scale(.9)" d="M0-10C1-3 3-1 10 0 3 1 1 3 0 10-1 3-3 1-10 0-3-1-1-3 0-10z"/><path class="tw" style="animation-delay:-1s" transform="translate(284 150) scale(.7)" d="M0-10C1-3 3-1 10 0 3 1 1 3 0 10-1 3-3 1-10 0-3-1-1-3 0-10z"/></g></svg>`
   );
 }
+
+export function buildFoundationSceneSvg(): string {
+  return `<svg class="scn" viewBox="0 0 900 360" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <radialGradient id="fndGlow" cx="25%" cy="48%" r="48%">
+        <stop offset="0%" stop-color="#fde68a" stop-opacity=".38"/>
+        <stop offset="55%" stop-color="#1d4ed8" stop-opacity=".18"/>
+        <stop offset="100%" stop-color="#050c24" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="fndGold" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#fef3c7"/>
+        <stop offset="50%" stop-color="#f59e0b"/>
+        <stop offset="100%" stop-color="#b45309"/>
+      </linearGradient>
+      <linearGradient id="fndPage" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#fffdf5"/>
+        <stop offset="100%" stop-color="#eadcb6"/>
+      </linearGradient>
+      <pattern id="fndGeo" width="56" height="56" patternUnits="userSpaceOnUse">
+        <path d="M28 6L50 28 28 50 6 28z" fill="none" stroke="#fde68a" stroke-width=".9" opacity=".12"/>
+        <circle cx="28" cy="28" r="5" fill="none" stroke="#fde68a" stroke-width=".8" opacity=".12"/>
+      </pattern>
+    </defs>
+    <rect width="900" height="360" fill="url(#fndGeo)"/>
+    <rect width="900" height="360" fill="url(#fndGlow)"/>
+
+    <!-- نجوم متلألئة وهلال -->
+    <g fill="#fde68a" opacity=".85">
+      <circle cx="95" cy="54" r="2.2" class="tw"/>
+      <circle cx="170" cy="36" r="1.6" class="tw"/>
+      <circle cx="330" cy="48" r="2" class="tw"/>
+      <circle cx="420" cy="72" r="1.5" class="tw"/>
+      <path d="M126 68a26 26 0 1 0 32 32 21 21 0 1 1-32-32z" opacity=".9"/>
+    </g>
+
+    <!-- قوس إسلامي ذهبي مع كتاب مفتوح على الجانب الأيسر -->
+    <g transform="translate(215 205)">
+      <path d="M-128 155V-12Q-128-110 0-142Q128-110 128-12V155Z" fill="#071538" fill-opacity=".55" stroke="url(#fndGold)" stroke-width="2.5"/>
+      <path d="M-108 155V-6Q-108-92 0-120Q108-92 108-6V155Z" fill="none" stroke="#fde68a" stroke-opacity=".28" stroke-width="1.2" stroke-dasharray="6 6"/>
+
+      <!-- هالة الحرف -->
+      <circle cx="0" cy="-34" r="46" fill="#fde68a" fill-opacity=".12" stroke="url(#fndGold)" stroke-width="1.8"/>
+      <text y="-14" text-anchor="middle" font-family="Amiri,serif" font-weight="700" font-size="60" fill="url(#fndGold)">ض</text>
+
+      <!-- كتاب التأسيس المفتوح -->
+      <g transform="translate(0 70)">
+        <path d="M0 36Q-52 22-94 30V-30Q-52-38 0-20Z" fill="url(#fndPage)" stroke="#d9a521" stroke-width="1.8"/>
+        <path d="M0 36Q52 22 94 30V-30Q52-38 0-20Z" fill="url(#fndPage)" stroke="#d9a521" stroke-width="1.8"/>
+        <path d="M0-20V36" stroke="#b45309" stroke-width="2.2"/>
+        <path d="M-78 -14Q-44 -20 -14 -10M-78 -2Q-44 -8 -14 2M-78 10Q-44 4 -14 14" stroke="#94a3b8" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+        <path d="M14 -10Q44 -20 78 -14M14 2Q44 -8 78 -2M14 14Q44 4 78 10" stroke="#94a3b8" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+        <path d="M18-24v32l6-4 6 4v-34z" fill="#dc2626"/>
+      </g>
+    </g>
+
+    <!-- تلال وأمواج سفلية ناعمة -->
+    <path d="M0 312Q220 268 460 306T900 284V360H0Z" fill="#0a1f5c" opacity=".68"/>
+    <path d="M0 332Q260 298 540 328T900 314V360H0Z" fill="#050c24" opacity=".9"/>
+  </svg>`;
+}

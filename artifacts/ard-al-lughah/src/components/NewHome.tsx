@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -6,10 +6,37 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Eye,
+  EyeOff,
   Layers,
 } from 'lucide-react';
 import '../site-new.css';
 import { friendlyAuthError } from '@/lib/auth-errors';
+import { PlansAndSupportModal } from './PlansAndSupportModal';
+import { CityPicker, CountryPicker, PhonePrefixBadge } from './FoundationLocationPickers';
+import { findCountryEntry, getCitiesForCountry } from '@/data/countries-cities';
+
+function triggerBurst(host: HTMLElement | null, n: number, reach: number, ring = false) {
+  if (!host || typeof window === 'undefined') return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (ring) {
+    const r = document.createElement('i');
+    r.className = 'wz-rg';
+    host.appendChild(r);
+    window.setTimeout(() => r.remove(), 1000);
+  }
+  for (let i = 0; i < n; i++) {
+    const s = document.createElement('i');
+    const a = (Math.PI * 2 * i) / n + Math.random() * 0.6;
+    const d = reach * (0.6 + Math.random() * 0.6);
+    s.className = 'wz-pb';
+    s.style.setProperty('--dx', `${Math.cos(a) * d}px`);
+    s.style.setProperty('--dy', `${Math.sin(a) * d}px`);
+    s.style.setProperty('--r', `${Math.random() * 540 - 270}deg`);
+    host.appendChild(s);
+    window.setTimeout(() => s.remove(), 1000);
+  }
+}
 
 export type ShelfBookItem = {
   id: string;
@@ -18,6 +45,25 @@ export type ShelfBookItem = {
   title: string;
   coverUrl: string;
   pdfUrl: string;
+};
+
+export type FoundationIntakePayload = {
+  requestRef: string;
+  age: string;
+  country: string;
+  city: string;
+  phone: string;
+  educationLevel: string;
+  studiedArabicBefore: string;
+  arabicSelfLevel: string;
+  learningGoal: string;
+  improvementAreas: string[];
+  studyMode: string;
+  preferredTimes: string[];
+  weeklyDays: string;
+  notes: string;
+  submittedAt: string;
+  status?: 'pending' | 'approved' | 'rejected';
 };
 
 export type NewHomeProps = {
@@ -46,10 +92,195 @@ export type NewHomeProps = {
     school: string;
     grade: string;
     gender: string;
-    curriculum?: 'المنهج الفلسطيني' | 'المنهج الخليجي';
+    phone?: string;
+    curriculum?: 'المنهج الفلسطيني' | 'المنهج الخليجي' | 'التأسيس';
+    foundationIntake?: FoundationIntakePayload;
   }) => Promise<void>;
-  onAuthSuccess: () => void;
+  onAuthSuccess: (targetPath?: string) => void;
 };
+
+const FD_COUNTRIES = [
+  'فلسطين', 'السعودية', 'الإمارات', 'الكويت', 'قطر', 'البحرين', 'عُمان',
+  'الأردن', 'مصر', 'العراق', 'سوريا', 'لبنان', 'اليمن', 'ليبيا', 'تونس',
+  'الجزائر', 'المغرب', 'السودان', 'تركيا',
+];
+const FD_DIAL: Record<string, number> = {
+  'فلسطين': 970, 'السعودية': 966, 'الإمارات': 971, 'الكويت': 965, 'قطر': 974,
+  'البحرين': 973, 'عُمان': 968, 'الأردن': 962, 'مصر': 20, 'العراق': 964,
+  'سوريا': 963, 'لبنان': 961, 'اليمن': 967, 'ليبيا': 218, 'تونس': 216,
+  'الجزائر': 213, 'المغرب': 212, 'السودان': 249, 'تركيا': 90,
+};
+const FD_LEVELS = ['ابتدائي', 'إعدادي / متوسط', 'ثانوي', 'جامعي', 'خرّيج', 'أخرى'];
+const FD_WHY_SUGGESTIONS = [
+  'تقوية مستواي الدراسي',
+  'التحضير لاختبار',
+  'التواصل بطلاقة',
+  'الدراسة الجامعية',
+  'العمل والوظيفة',
+  'اهتمام شخصي',
+];
+const FD_IMPROVE_CHIPS = ['القراءة', 'الكتابة', 'الإملاء', 'النحو', 'جميع الأساسيات'];
+const FD_TIME_CHIPS = ['الصباح', 'الظهيرة', 'العصر', 'المساء', 'الليل'];
+const FD_STEP_META = [
+  { t: 'المعلومات الشخصية', s: 'نبدأ بالتعرّف عليك لنتواصل معك بسهولة ولتفعيل حسابك مباشرة' },
+  { t: 'المعلومات التعليمية', s: 'لنعرف مستواك الحالي ونحدد نقطة البداية' },
+  { t: 'الهدف من التعلّم', s: 'هدفك يساعدنا على بناء خطة تناسبك' },
+  { t: 'معلومات الدراسة', s: 'نرتّب لك الجدول الأنسب' },
+  { t: 'ملاحظات إضافية', s: 'أي شيء تودّ أن نعرفه (اختياري)' },
+  { t: 'مراجعة الطلب', s: 'تأكّد من بياناتك قبل الإرسال' },
+];
+
+function makeFdLetters(n = 24) {
+  const rand = rng(33);
+  const letters = 'أبتثجحخدذرزسشصضطظعغفقكلمنهوي';
+  return Array.from({ length: n }, (_, i) => ({
+    key: i,
+    ch: letters.charAt(Math.floor(rand() * letters.length)),
+    x: `${(rand() * 100).toFixed(1)}%`,
+    s: `${(28 + rand() * 54).toFixed(0)}px`,
+    d: `${(14 + rand() * 14).toFixed(1)}s`,
+    l: `-${(rand() * 20).toFixed(1)}s`,
+  }));
+}
+
+/** شعار ملكي مخصص لبرنامج التأسيس من الصفر (أزرق كحلي + ذهب مصقول) */
+function FoundationEmblem({ className = '' }: { className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const bgId = `fe-bg-${uid}`;
+  const goldId = `fe-gold-${uid}`;
+  const goldSoftId = `fe-gsoft-${uid}`;
+  const pageLId = `fe-pl-${uid}`;
+  const pageRId = `fe-pr-${uid}`;
+  const glowId = `fe-glow-${uid}`;
+
+  return (
+    <svg className={className} viewBox="0 0 160 160" fill="none" aria-hidden="true">
+      <defs>
+        <radialGradient id={bgId} cx="50%" cy="32%" r="68%">
+          <stop offset="0%" stopColor="#1b43a8" />
+          <stop offset="52%" stopColor="#0a1f5c" />
+          <stop offset="100%" stopColor="#040a1f" />
+        </radialGradient>
+        <radialGradient id={glowId} cx="50%" cy="46%" r="44%">
+          <stop offset="0%" stopColor="#fff3b0" stopOpacity="0.45" />
+          <stop offset="55%" stopColor="#f7d774" stopOpacity="0.14" />
+          <stop offset="100%" stopColor="#0a1f5c" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={goldId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#fff8cc" />
+          <stop offset="45%" stopColor="#f7d774" />
+          <stop offset="100%" stopColor="#c89116" />
+        </linearGradient>
+        <linearGradient id={goldSoftId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#fde68a" stopOpacity="0.88" />
+          <stop offset="100%" stopColor="#d9a521" stopOpacity="0.32" />
+        </linearGradient>
+        <linearGradient id={pageLId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#fffdf6" />
+          <stop offset="100%" stopColor="#efe2ba" />
+        </linearGradient>
+        <linearGradient id={pageRId} x1="1" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#fffdf6" />
+          <stop offset="100%" stopColor="#e8d6a3" />
+        </linearGradient>
+      </defs>
+
+      {/* Deep Royal Navy Base */}
+      <circle cx="80" cy="80" r="80" fill={`url(#${bgId})`} />
+      <circle cx="80" cy="80" r="76" fill={`url(#${glowId})`} />
+
+      {/* Outer Ornamental Fillet & Dashed Orbit */}
+      <circle cx="80" cy="80" r="73" stroke={`url(#${goldId})`} strokeWidth="1.6" strokeOpacity="0.85" />
+      <circle cx="80" cy="80" r="67" stroke={`url(#${goldSoftId})`} strokeWidth="1.1" strokeDasharray="2.5 4.2" />
+
+      {/* Octagonal Rub-el-Hizb Royal Seal */}
+      <rect
+        x="36"
+        y="36"
+        width="88"
+        height="88"
+        rx="10"
+        stroke={`url(#${goldSoftId})`}
+        strokeWidth="1.35"
+        opacity="0.72"
+      />
+      <rect
+        x="36"
+        y="36"
+        width="88"
+        height="88"
+        rx="10"
+        transform="rotate(45 80 80)"
+        stroke={`url(#${goldSoftId})`}
+        strokeWidth="1.35"
+        opacity="0.72"
+      />
+
+      {/* Crown North Star & Side Rosette Accents */}
+      <path
+        d="M80 14l2.7 6.3 6.3 2.7-6.3 2.7L80 32l-2.7-6.3-6.3-2.7 6.3-2.7Z"
+        fill={`url(#${goldId})`}
+      />
+      <circle cx="24" cy="80" r="2.2" fill={`url(#${goldId})`} />
+      <circle cx="136" cy="80" r="2.2" fill={`url(#${goldId})`} />
+
+      {/* Delicate Moorish Arch Framing the Crest */}
+      <path
+        d="M44 102V66C44 48 61 38 80 33C99 38 116 48 116 66V102"
+        stroke={`url(#${goldId})`}
+        strokeWidth="1.75"
+        strokeOpacity="0.78"
+        strokeLinecap="round"
+      />
+
+      {/* Radiant Arabic Dad ("ض") Emblem Medallion */}
+      <circle cx="80" cy="60" r="17.5" fill="#071538" stroke={`url(#${goldId})`} strokeWidth="2.1" />
+      <text
+        x="80"
+        y="67.5"
+        textAnchor="middle"
+        fontFamily="Cairo,serif"
+        fontWeight="900"
+        fontSize="24"
+        fill={`url(#${goldId})`}
+      >
+        ض
+      </text>
+
+      {/* Sculpted Open Golden-Trimmed Book */}
+      <path
+        d="M32 95c15-7 33-6 48 4 15-10 33-11 48-4v24c-15-6.5-33-5.5-48 4.5-15-10-33-11-48-4.5Z"
+        fill="#b88412"
+        opacity="0.65"
+        transform="translate(0 3)"
+      />
+      <path
+        d="M32 93c15-7 33-6 48 4v24c-15-10-33-11-48-4Z"
+        fill={`url(#${pageLId})`}
+        stroke={`url(#${goldId})`}
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M128 93c-15-7-33-6-48 4v24c15-10 33-11 48-4Z"
+        fill={`url(#${pageRId})`}
+        stroke={`url(#${goldId})`}
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      {/* Book Pages Ink Lines & Spine Clasp */}
+      <path
+        d="M44 102c9-2.5 18-1.5 26 2.5M44 109c9-2.5 18-1.5 26 2.5M116 102c-9-2.5-18-1.5-26 2.5M116 109c-9-2.5-18-1.5-26 2.5"
+        stroke="#0a1f5c"
+        strokeOpacity="0.48"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <path d="M80 96v25" stroke={`url(#${goldId})`} strokeWidth="2.8" strokeLinecap="round" />
+      <circle cx="80" cy="123" r="3.4" fill={`url(#${goldId})`} stroke="#071538" strokeWidth="1.2" />
+    </svg>
+  );
+}
 
 const arNum = (n: number | string) =>
   String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
@@ -612,16 +843,49 @@ export function NewHome({
   const palSparks = useMemo(() => makeSparks(30, 9), []);
   const gulfStars = useMemo(() => makeStars(70, 21), []);
   const skyline = useMemo(() => makeSkyline(), []);
+  const fdLetters = useMemo(() => makeFdLetters(22), []);
 
   const [showGate, setShowGate] = useState(initialView === 'gate');
   const [gateLeaving, setGateLeaving] = useState(false);
-  const [gatePressed, setGatePressed] = useState<'pal' | 'gulf' | null>(null);
+  const [gatePressed, setGatePressed] = useState<'pal' | 'foundation' | 'gulf' | null>(null);
 
-  const [cur, setCur] = useState<'pal' | 'gulf'>('pal');
-  const [activeStage, setActiveStage] = useState<'pal' | 'gulf' | null>(initialView === 'register' ? 'pal' : null);
+  const [cur, setCur] = useState<'pal' | 'foundation' | 'gulf'>('pal');
+  const [activeStage, setActiveStage] = useState<'pal' | 'gulf' | 'found' | null>(initialView === 'register' ? 'pal' : null);
   const [stageOut, setStageOut] = useState(false);
   const [palReady, setPalReady] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  // Dedicated Foundation multi-step registration (#st-found from index3234.html)
+  const [fdStepIndex, setFdStepIndex] = useState(-1); // -1 = intro, 0..5 = form steps
+  const [fdDir, setFdDir] = useState<1 | -1>(1);
+  const [fdDone, setFdDone] = useState(false);
+  const [fdBusy, setFdBusy] = useState(false);
+  const [fdShowPass, setFdShowPass] = useState(false);
+  const [fdAgree, setFdAgree] = useState(false);
+  const [fdAgreeBad, setFdAgreeBad] = useState(false);
+  const [fdRefId, setFdRefId] = useState('');
+  const [fdErr, setFdErr] = useState<Record<string, string>>({});
+  const [fdSubmitErr, setFdSubmitErr] = useState('');
+  const [fdData, setFdData] = useState({
+    name: '',
+    age: '',
+    country: '',
+    city: '',
+    phone: '',
+    mail: '',
+    password: '',
+    lvl: '',
+    prev: '',
+    self: '',
+    why: '',
+    imp: [] as string[],
+    mode: '',
+    times: [] as string[],
+    days: '',
+    note: '',
+  });
+  const fdBodyRef = useRef<HTMLDivElement | null>(null);
+  const fdScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (initialView !== 'register') return;
@@ -630,8 +894,8 @@ export function NewHome({
     return () => window.clearTimeout(t);
   }, [initialView]);
 
-  // Palestinian / Gulf stage wizard state
-  const [wizCurriculum, setWizCurriculum] = useState<'المنهج الفلسطيني' | 'المنهج الخليجي'>('المنهج الفلسطيني');
+  // Palestinian / Gulf / Foundation stage wizard state
+  const [wizCurriculum, setWizCurriculum] = useState<'المنهج الفلسطيني' | 'المنهج الخليجي' | 'التأسيس'>('المنهج الفلسطيني');
   const [pickedGrade, setPickedGrade] = useState<string | null>(null);
   const [pickedGender, setPickedGender] = useState<'طالب' | 'طالبة' | null>(null);
   const [wizStep, setWizStep] = useState<'grade' | 'gender' | 'info' | 'done'>('grade');
@@ -661,6 +925,8 @@ export function NewHome({
   const [forgotMsg, setForgotMsg] = useState('');
   const [googleBusy, setGoogleBusy] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
+  const [plansModalMode, setPlansModalMode] = useState<'plans' | 'support' | null>(null);
+  const fdSealRef = useRef<HTMLDivElement | null>(null);
 
   const palCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const gulfCanvasRefs = useRef<Record<string, HTMLCanvasElement | null>>({});
@@ -674,16 +940,18 @@ export function NewHome({
 
   // Lock body scroll while gate/stage/modal is open
   useEffect(() => {
-    const locked = showGate || activeStage !== null || loginOpen;
+    const lockTimer = undefined;
+    void lockTimer;
+    const locked = showGate || activeStage !== null || loginOpen || plansModalMode !== null;
     document.documentElement.classList.toggle('sn-locked', locked);
     return () => {
       document.documentElement.classList.remove('sn-locked');
     };
-  }, [showGate, activeStage, loginOpen]);
+  }, [showGate, activeStage, loginOpen, plansModalMode]);
 
   // Flag wave animations
   useEffect(() => {
-    if (!activeStage) return;
+    if (!activeStage || activeStage === 'found') return;
     const cleanups: Array<() => void> = [];
     const raf = requestAnimationFrame(() => {
       const coarse = window.matchMedia('(pointer:coarse)').matches;
@@ -748,20 +1016,36 @@ export function NewHome({
   }, [activeStage, stageOut, goBooks]);
 
   const runStage = useCallback(
-    (r: 'pal' | 'gulf') => {
+    (r: 'pal' | 'foundation' | 'gulf') => {
       setBusy(true);
       setCur(r);
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
       setStageOut(false);
-      setActiveStage(r);
-      if (r === 'pal') {
+      if (r === 'foundation') {
+        setActiveStage('found');
+        setWizCurriculum('التأسيس');
+        setFdSubmitErr('');
+        setFdErr({});
+        setFdAgreeBad(false);
+        if (fdDone) {
+          setFdDone(false);
+          setFdStepIndex(-1);
+          setFdAgree(false);
+          setFdRefId('');
+        }
+        if (fdScrollRef.current) fdScrollRef.current.scrollTop = 0;
+      } else if (r === 'pal') {
+        setActiveStage('pal');
         setPickedGrade(null);
         setPickedGender(null);
+        setWizCurriculum('المنهج الفلسطيني');
+        setWizSchool(schoolNames[0] ?? 'مدرسة وايلد');
         setWizStep('grade');
         setPalReady(false);
         const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         window.setTimeout(() => setPalReady(true), reduce ? 0 : 2800);
       } else {
+        setActiveStage('gulf');
         window.setTimeout(() => {
           endStage();
         }, 6500);
@@ -772,7 +1056,7 @@ export function NewHome({
       }
       setBusy(false);
     },
-    [showGate, endStage]
+    [showGate, endStage, schoolNames]
   );
 
   const handleSkipGate = () => {
@@ -785,11 +1069,11 @@ export function NewHome({
     }, 700);
   };
 
-  const handleGatePick = (r: 'pal' | 'gulf') => {
+  const handleGatePick = (r: 'pal' | 'foundation' | 'gulf') => {
     if (busy) return;
     setBusy(true);
     setGatePressed(r);
-    setWizCurriculum(r === 'gulf' ? 'المنهج الخليجي' : 'المنهج الفلسطيني');
+    setWizCurriculum(r === 'gulf' ? 'المنهج الخليجي' : r === 'foundation' ? 'التأسيس' : 'المنهج الفلسطيني');
     window.setTimeout(() => runStage(r), 850);
   };
 
@@ -831,7 +1115,17 @@ export function NewHome({
   const pickStageBook = (grade: string) => {
     if (!palReady || pickedGrade) return;
     setPickedGrade(grade);
-    setWizStep(genderSplitGrades.includes(grade) ? 'gender' : 'info');
+    if (grade === 'التأسيس') {
+      setWizCurriculum('التأسيس');
+      setWizSchool('مسار التأسيس');
+      setWizStep('info');
+    } else {
+      if (wizCurriculum === 'التأسيس') {
+        setWizCurriculum('المنهج الفلسطيني');
+        setWizSchool(schoolNames[0] ?? 'مدرسة وايلد');
+      }
+      setWizStep(genderSplitGrades.includes(grade) ? 'gender' : 'info');
+    }
   };
 
   const unpickStageBook = () => {
@@ -878,7 +1172,7 @@ export function NewHome({
     else if (isReservedEmail(em)) errs.mail = 'هذا البريد محجوز لإدارة المنصة ولا يُسمح بالتسجيل به. استخدم بريدك الشخصي.';
     else if (!MAIL_OK.includes(m[1])) errs.mail = 'يُقبل بريد Gmail أو Hotmail أو Outlook فقط';
     if (!wizPass || wizPass.length < 6) errs.pass = 'كلمة المرور يجب ألا تقل عن 6 أحرف';
-    if (!wizSchool.trim()) errs.school = 'اختر مدرستك';
+    if (wizCurriculum !== 'التأسيس' && !wizSchool.trim()) errs.school = 'اختر مدرستك';
     setWizErr(errs);
     return Object.keys(errs).length === 0;
   };
@@ -887,16 +1181,17 @@ export function NewHome({
     if (e) e.preventDefault();
     if (wizBusy || !pickedGrade) return;
     if (!validateWizard()) return;
+    const isFoundation = wizCurriculum === 'التأسيس' || pickedGrade === 'التأسيس';
     setWizBusy(true);
     try {
       await onRegister({
         fullName: wizName.trim().replace(/\s+/g, ' '),
         email: wizEmail.trim().toLowerCase(),
         password: wizPass,
-        school: wizSchool.trim(),
-        grade: pickedGrade,
+        school: isFoundation ? 'مسار التأسيس' : wizSchool.trim(),
+        grade: isFoundation ? 'التأسيس' : pickedGrade,
         gender: pickedGender ?? 'طالب',
-        curriculum: wizCurriculum,
+        curriculum: isFoundation ? 'التأسيس' : wizCurriculum,
       });
       setWizStep('done');
     } catch (err: unknown) {
@@ -942,6 +1237,219 @@ export function NewHome({
     }
   };
 
+  const fdValidateField = useCallback((k: string, d = fdData): string => {
+    switch (k) {
+      case 'name': {
+        const v = d.name.trim().replace(/\s+/g, ' ');
+        if (!v) return 'اكتب اسمك الكامل';
+        if (v.split(/\s+/).length < 2) return 'اكتب الاسم الأول واسم العائلة على الأقل';
+        if (isReservedName(v)) return 'لا يُسمح باستخدام ألقاب الإدارة أو المعلم في اسم الطالب.';
+        return '';
+      }
+      case 'age': {
+        if (!d.age.trim()) return 'اكتب عمرك';
+        const n = Number(d.age);
+        if (!Number.isFinite(n) || n < 4 || n > 90) return 'اكتب عمراً صحيحاً (من 4 إلى 90)';
+        return '';
+      }
+      case 'country':
+        return d.country.trim() ? '' : 'اكتب دولتك';
+      case 'city':
+        return d.city.trim() ? '' : 'اكتب مدينتك';
+      case 'phone': {
+        if (!d.phone.trim()) return 'اكتب رقم هاتفك';
+        return /^\+?[0-9\u0660-\u0669\s\-]{6,18}$/.test(d.phone.trim()) ? '' : 'رقم الهاتف غير صحيح';
+      }
+      case 'mail': {
+        const em = d.mail.trim().toLowerCase();
+        if (!em) return 'اكتب بريدك الإلكتروني';
+        const m = /^[^\s@]{1,64}@([^\s@.]+(?:\.[^\s@.]+)+)$/.exec(em);
+        if (!m) return 'صيغة البريد الإلكتروني غير صحيحة';
+        if (isReservedEmail(em)) return 'هذا البريد محجوز لإدارة المنصة ولا يُسمح بالتسجيل به.';
+        if (!MAIL_OK.includes(m[1])) return 'يُقبل بريد Gmail أو Hotmail أو Outlook فقط';
+        return '';
+      }
+      case 'password': {
+        if (!d.password) return 'اكتب كلمة مرور لحسابك';
+        if (d.password.length < 6) return 'كلمة المرور يجب ألا تقل عن 6 أحرف';
+        return '';
+      }
+      case 'lvl':
+        return d.lvl ? '' : 'اختر مستواك الدراسي';
+      case 'prev':
+        return d.prev ? '' : 'اختر إجابتك';
+      case 'self':
+        return d.self ? '' : 'اختر تقييم مستواك';
+      case 'why': {
+        if (!d.why.trim()) return 'اكتب سبب رغبتك';
+        return d.why.trim().length < 6 ? 'اكتب جملة قصيرة على الأقل' : '';
+      }
+      case 'imp':
+        return d.imp.length ? '' : 'اختر خياراً واحداً على الأقل';
+      case 'mode':
+        return d.mode ? '' : 'اختر طريقة الدراسة';
+      case 'times':
+        return d.times.length ? '' : 'اختر وقتاً مناسباً';
+      case 'days':
+        return d.days ? '' : 'اختر عدد الأيام';
+      case 'note':
+      default:
+        return '';
+    }
+  }, [fdData]);
+
+  const FD_STEP_KEYS: string[][] = useMemo(() => [
+    ['name', 'age', 'country', 'city', 'phone', 'mail', 'password'],
+    ['lvl', 'prev', 'self'],
+    ['why', 'imp'],
+    ['mode', 'times', 'days'],
+    ['note'],
+  ], []);
+
+  const fdGoStep = useCallback((nextIdx: number, dir: 1 | -1) => {
+    setFdStepIndex(nextIdx);
+    setFdDir(dir);
+    setFdSubmitErr('');
+    if (fdBodyRef.current) fdBodyRef.current.scrollTop = 0;
+    if (fdScrollRef.current && nextIdx >= 0) fdScrollRef.current.scrollTop = 0;
+  }, []);
+
+  const FD_LIMITS = {
+    name: 60,
+    age: 2,
+    city: 40,
+    phone: 15,
+    mail: 80,
+    password: 50,
+  } as const;
+
+  const limClass = (len: number, max: number, isValid = false) => {
+    if (len >= max) return 'fd-lim max';
+    if (len >= Math.ceil(max * 0.85)) return 'fd-lim warn';
+    if (isValid && len > 0) return 'fd-lim ok';
+    return 'fd-lim';
+  };
+
+  const fdUpdateField = (key: keyof typeof fdData, val: any) => {
+    let nextVal = val;
+    if (typeof nextVal === 'string') {
+      if (key === 'name') nextVal = nextVal.slice(0, FD_LIMITS.name);
+      else if (key === 'age') nextVal = nextVal.replace(/[^\d]/g, '').slice(0, FD_LIMITS.age);
+      else if (key === 'city') nextVal = nextVal.slice(0, FD_LIMITS.city);
+      else if (key === 'phone') nextVal = nextVal.replace(/[^\d\s\-+]/g, '').slice(0, FD_LIMITS.phone);
+      else if (key === 'mail') nextVal = nextVal.slice(0, FD_LIMITS.mail);
+      else if (key === 'password') nextVal = nextVal.slice(0, FD_LIMITS.password);
+    }
+    const nextData = { ...fdData, [key]: nextVal };
+    if (key === 'country' && typeof val === 'string') {
+      const nextCities = getCitiesForCountry(val);
+      if (nextCities.length > 0 && nextData.city && !nextCities.includes(nextData.city)) {
+        nextData.city = '';
+      }
+    }
+    setFdData(nextData);
+    setFdSubmitErr('');
+    if (fdErr[key]) {
+      setFdErr((prev) => ({ ...prev, [key]: fdValidateField(key, nextData) }));
+    }
+  };
+
+  const fdSubmit = async () => {
+    if (fdBusy) return;
+    if (!fdAgree) {
+      setFdAgreeBad(true);
+      showToast('يرجى الموافقة على الإقرار أولاً');
+      return;
+    }
+    const reqRef = `TA-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const submittedAt = new Date().toISOString();
+    const cleanName = fdData.name.trim().replace(/\s+/g, ' ');
+    const cleanEmail = fdData.mail.trim().toLowerCase();
+    const countryEntry = findCountryEntry(fdData.country);
+    const rawPhone = fdData.phone.trim();
+    const fullPhone =
+      rawPhone.startsWith('+') || !countryEntry
+        ? rawPhone
+        : `+${countryEntry.dial} ${rawPhone.replace(/^0+/, '')}`;
+    const locSchool = [fdData.country.trim(), fdData.city.trim()].filter(Boolean).join(' - ') || 'مسار التأسيس';
+    setFdBusy(true);
+    setFdSubmitErr('');
+    try {
+      await onRegister({
+        fullName: cleanName,
+        email: cleanEmail,
+        password: fdData.password,
+        school: locSchool,
+        grade: 'التأسيس',
+        gender: 'طالب',
+        phone: fullPhone,
+        curriculum: 'التأسيس',
+        foundationIntake: {
+          requestRef: reqRef,
+          age: fdData.age.trim(),
+          country: fdData.country.trim(),
+          city: fdData.city.trim(),
+          phone: fullPhone,
+          educationLevel: fdData.lvl,
+          studiedArabicBefore: fdData.prev,
+          arabicSelfLevel: fdData.self,
+          learningGoal: fdData.why.trim(),
+          improvementAreas: fdData.imp,
+          studyMode: fdData.mode,
+          preferredTimes: fdData.times,
+          weeklyDays: fdData.days,
+          notes: fdData.note.trim(),
+          submittedAt,
+          status: 'pending',
+        },
+      });
+      setFdRefId(reqRef);
+      setFdDone(true);
+      if (fdBodyRef.current) fdBodyRef.current.scrollTop = 0;
+      window.setTimeout(() => triggerBurst(fdSealRef.current, 22, 150, true), 120);
+    } catch (err: unknown) {
+      const msg = friendlyAuthError(err, 'تعذّر إرسال الطلب الآن، حاول مرة أخرى.');
+      setFdSubmitErr(msg);
+      showToast(msg);
+    } finally {
+      setFdBusy(false);
+    }
+  };
+
+  const fdNextClick = () => {
+    if (fdBusy || fdDone) return;
+    if (fdStepIndex === 5) {
+      void fdSubmit();
+      return;
+    }
+    const keys = FD_STEP_KEYS[fdStepIndex] || [];
+    const nextErrs: Record<string, string> = {};
+    let firstBad = '';
+    for (const k of keys) {
+      const e = fdValidateField(k);
+      if (e) {
+        nextErrs[k] = e;
+        if (!firstBad) firstBad = k;
+      }
+    }
+    if (firstBad) {
+      setFdErr((prev) => ({ ...prev, ...nextErrs }));
+      const el = fdBodyRef.current?.querySelector(`[data-k="${firstBad}"]`) as HTMLElement | null;
+      if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
+    fdGoStep(fdStepIndex + 1, 1);
+  };
+
+  const fdBackClick = () => {
+    if (fdBusy) return;
+    if (fdStepIndex <= 0) {
+      setFdStepIndex(-1);
+    } else {
+      fdGoStep(fdStepIndex - 1, -1);
+    }
+  };
+
   const mailDomain = (wizEmail.split('@')[1] || '').toLowerCase();
 
   return (
@@ -966,8 +1474,8 @@ export function NewHome({
               <span>أرض</span>
               <span>اللغة</span>
             </h2>
-            <p className="g-sub">اضغط على أيقونة منهجك</p>
-            <div className={`g-pill ${gatePressed ? 'chosen' : ''}`}>
+            <p className="g-sub">اختر المنهج أو كتاب التأسيس لتبدأ</p>
+            <div className={`g-pill g-pill--3 ${gatePressed ? 'chosen' : ''}`}>
               <button
                 type="button"
                 className={`g-half ${gatePressed === 'pal' ? 'pressed' : ''}`}
@@ -978,6 +1486,20 @@ export function NewHome({
                   <img src="/images/ico-palestine.webp" alt="" />
                 </span>
                 <span className="g-name">المنهج الفلسطيني</span>
+              </button>
+              <i className="g-mid" />
+              <button
+                type="button"
+                className={`g-half ${gatePressed === 'foundation' ? 'pressed' : ''}`}
+                onClick={() => handleGatePick('foundation')}
+                aria-label="التأسيس من الصفر"
+              >
+                <span className="g-ring">
+                  <span className="g-fico" aria-hidden="true">
+                    <FoundationEmblem />
+                  </span>
+                </span>
+                <span className="g-name">التأسيس من الصفر</span>
               </button>
               <i className="g-mid" />
               <button
@@ -1316,49 +1838,63 @@ export function NewHome({
                       </div>
 
                       <div className="wz-f ok" style={{ '--i': 3 } as React.CSSProperties}>
-                        <label>المنهج الدراسي</label>
+                        <label>المسار التعليمي</label>
                         <div className="wz-dom" style={{ marginTop: 4 }}>
-                          {(['المنهج الفلسطيني', 'المنهج الخليجي'] as const).map((c) => (
+                          {(['المنهج الفلسطيني', 'المنهج الخليجي', 'التأسيس'] as const).map((c) => (
                             <button
                               key={c}
                               type="button"
                               className={wizCurriculum === c ? 'on' : ''}
-                              onClick={() => setWizCurriculum(c)}
+                              onClick={() => {
+                                if (c === 'التأسيس') {
+                                  runStage('foundation');
+                                  return;
+                                }
+                                setWizCurriculum(c);
+                                if (pickedGrade === 'التأسيس') {
+                                  setPickedGrade(shelfBooks[0]?.grade ?? 'الصف الخامس');
+                                }
+                                if (wizSchool === 'مسار التأسيس') {
+                                  setWizSchool(schoolNames[0] ?? 'مدرسة وايلد');
+                                }
+                              }}
                             >
-                              {c === 'المنهج الخليجي' ? '🌴 المنهج الخليجي' : '🇵🇸 المنهج الفلسطيني'}
+                              {c === 'المنهج الخليجي' ? '🌴 المنهج الخليجي' : c === 'التأسيس' ? '📖 التأسيس الشامل' : '🇵🇸 المنهج الفلسطيني'}
                             </button>
                           ))}
                         </div>
                       </div>
 
-                      <div className={`wz-f ${wizErr.school ? 'bad' : wizSchool ? 'ok' : ''}`} style={{ '--i': 4 } as React.CSSProperties}>
-                        <label htmlFor="f-school">المدرسة</label>
-                        <div className="wz-w">
-                          <span className="ic">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M3 10l9-6 9 6" />
-                              <path d="M5 10v9M19 10v9M9 19v-5h6v5M3 19h18" />
-                            </svg>
+                      {wizCurriculum !== 'التأسيس' && (
+                        <div className={`wz-f ${wizErr.school ? 'bad' : wizSchool ? 'ok' : ''}`} style={{ '--i': 4 } as React.CSSProperties}>
+                          <label htmlFor="f-school">المدرسة</label>
+                          <div className="wz-w">
+                            <span className="ic">
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M3 10l9-6 9 6" />
+                                <path d="M5 10v9M19 10v9M9 19v-5h6v5M3 19h18" />
+                              </svg>
+                            </span>
+                            <select
+                              id="f-school"
+                              value={wizSchool}
+                              onChange={(e) => {
+                                setWizSchool(e.target.value);
+                                setWizErr((p) => ({ ...p, school: '' }));
+                              }}
+                            >
+                              {schoolNames.map((s) => (
+                                <option key={s} value={s}>
+                                  {s}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <span className="wz-e" role="alert">
+                            {wizErr.school}
                           </span>
-                          <select
-                            id="f-school"
-                            value={wizSchool}
-                            onChange={(e) => {
-                              setWizSchool(e.target.value);
-                              setWizErr((p) => ({ ...p, school: '' }));
-                            }}
-                          >
-                            {schoolNames.map((s) => (
-                              <option key={s} value={s}>
-                                {s}
-                              </option>
-                            ))}
-                          </select>
                         </div>
-                        <span className="wz-e" role="alert">
-                          {wizErr.school}
-                        </span>
-                      </div>
+                      )}
                       <button type="submit" hidden />
                     </form>
                   </div>
@@ -1376,12 +1912,16 @@ export function NewHome({
                         <p>تم إنشاء حسابك بنجاح، رحلتك مع العربية تبدأ الآن</p>
                       </div>
                       <div className="wz-sum">
-                        {pickedGrade && <i>{pickedGrade}</i>}
+                        {pickedGrade && <i>{pickedGrade === 'التأسيس' ? '📖 كتاب التأسيس الشامل' : pickedGrade}</i>}
                         {pickedGender && <i>{pickedGender}</i>}
-                        {wizSchool && <i>{wizSchool}</i>}
+                        {wizCurriculum !== 'التأسيس' && wizSchool && <i>{wizSchool}</i>}
                       </div>
-                      <button type="button" className="wz-b nx wz-go" onClick={onAuthSuccess}>
-                        <span>ابدأ التعلّم</span>
+                      <button
+                        type="button"
+                        className="wz-b nx wz-go"
+                        onClick={() => onAuthSuccess(wizCurriculum === 'التأسيس' || pickedGrade === 'التأسيس' ? '/student/foundation' : undefined)}
+                      >
+                        <span>{wizCurriculum === 'التأسيس' || pickedGrade === 'التأسيس' ? 'ادخل إلى التأسيس الآن' : 'ابدأ التعلّم'}</span>
                         <b className="ar">←</b>
                       </button>
                     </div>
@@ -1515,6 +2055,663 @@ export function NewHome({
         </button>
       </div>
 
+      {/* ============ STAGE: Foundation (#st-found — التأسيس من الصفر) ============ */}
+      <div
+        className={`stage ${activeStage === 'found' ? 'on' : ''} ${stageOut ? 'out' : ''} ${fdStepIndex >= 0 ? 'fd-on' : ''}`}
+        id="st-found"
+        aria-hidden={activeStage !== 'found'}
+      >
+        <div className="fd-bg" />
+        <div className="fd-star" />
+        <div className="fd-lt" aria-hidden="true">
+          {fdLetters.map((item) => (
+            <i
+              key={item.key}
+              style={{ '--x': item.x, '--s': item.s, '--d': item.d, '--l': item.l } as React.CSSProperties}
+            >
+              {item.ch}
+            </i>
+          ))}
+        </div>
+        <button className="skip" type="button" onClick={endStage}>
+          تخطّي
+        </button>
+        <div className="fd-scroll" ref={fdScrollRef}>
+          <div className="fd-intro" hidden={fdStepIndex >= 0}>
+            <div className="fd-em">
+              <FoundationEmblem />
+            </div>
+            <div className="fd-eye">برنامج أرض اللغة</div>
+            <h2 className="fd-title">التأسيس من الصفر</h2>
+            <p className="fd-lead">
+              ابنِ أساسك في اللغة العربية بخطوات منظّمة وواضحة، من القراءة والكتابة إلى الإملاء والنحو، مع المعلم {teacherName}.
+            </p>
+            <div className="fd-bd">
+              <span>القراءة</span>
+              <span>الكتابة</span>
+              <span>الإملاء</span>
+              <span>النحو</span>
+            </div>
+            <div className="fd-cta">
+              <button
+                type="button"
+                className="fd-b gold xl"
+                onClick={() => fdGoStep(0, 1)}
+                data-testid="button-fd-start"
+              >
+                <span>ابدأ التسجيل</span>
+                <b>←</b>
+              </button>
+              <small>خمس خطوات قصيرة، أقل من ثلاث دقائق</small>
+            </div>
+          </div>
+
+          <div
+            className={`fd-card ${fdDone ? 'fin' : ''}`}
+            hidden={fdStepIndex < 0}
+            aria-label="استمارة التسجيل في برنامج التأسيس"
+          >
+            <aside className="fd-side">
+              <FoundationEmblem className="fd-mini" />
+              <h3>استمارة الالتحاق ببرنامج التأسيس</h3>
+              <div className="fd-teacher-badge">
+                <div style={{ fontWeight: 800 }}>بإشراف {teacherName}</div>
+                <div style={{ opacity: 0.85, fontSize: '.72rem', color: '#e2e8f0' }}>
+                  ١٠ مستويات · ١٢٤ درساً · متابعة مباشرة
+                </div>
+              </div>
+              <ol>
+                {FD_STEP_META.map((st, idx) => {
+                  const isDoneStep = fdDone || idx < fdStepIndex;
+                  const isActStep = !fdDone && idx === fdStepIndex;
+                  return (
+                    <li
+                      key={st.t}
+                      className={`${isActStep ? 'act' : ''} ${isDoneStep ? 'done' : ''}`}
+                      onClick={() => {
+                        if (!fdDone && !fdBusy && idx < fdStepIndex) fdGoStep(idx, -1);
+                      }}
+                    >
+                      <i>{idx + 1}</i>
+                      <span>{st.t}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+              <p className="fd-sec">بياناتك تُستخدم للتواصل معك وتحديد المستوى فقط.</p>
+            </aside>
+
+            <div className="fd-main">
+              <header className="fd-h">
+                <small>{fdDone ? 'تم الإرسال' : `الخطوة ${Math.max(1, fdStepIndex + 1)} من ${FD_STEP_META.length}`}</small>
+                <h3>{fdDone ? 'تم استلام طلبك' : (FD_STEP_META[fdStepIndex]?.t || '')}</h3>
+                <p>{fdDone ? 'شكراً لثقتك بأرض اللغة' : (FD_STEP_META[fdStepIndex]?.s || '')}</p>
+                <div className="fd-pg">
+                  <i style={{ width: `${fdDone ? 100 : ((Math.max(0, fdStepIndex) + 1) / FD_STEP_META.length) * 100}%` }} />
+                </div>
+              </header>
+
+              <div
+                key={fdDone ? 'fd-done' : `fd-step-${fdStepIndex}`}
+                ref={fdBodyRef}
+                className={`fd-body ${fdDir > 0 ? 'inf' : 'inb'}`}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
+                    e.preventDefault();
+                    fdNextClick();
+                  }
+                }}
+              >
+                {fdDone ? (
+                  <div className="fd-ok">
+                    <div className="fd-seal" ref={fdSealRef}>
+                      <svg viewBox="0 0 120 120" aria-hidden="true">
+                        <path d="M36 62l16 16 32-34" />
+                      </svg>
+                    </div>
+                    <h3>أهلاً بك يا {fdData.name.trim().split(/\s+/)[0]}</h3>
+                    <p>
+                      تم إرسال طلبك في برنامج التأسيس من الصفر إلى الأستاذ بنجاح للمراجعة والقبول. سيتواصل معك فريق أرض اللغة قريباً عبر الهاتف أو البريد الإلكتروني لتحديد موعد البداية.
+                    </p>
+                    <div className="fd-ref">
+                      <small>رقم الطلب · قيد مراجعة الأستاذ</small>
+                      <b>{fdRefId}</b>
+                    </div>
+                    <div className="fd-sm">
+                      {fdData.mode && <i>{fdData.mode}</i>}
+                      {fdData.days && <i>{fdData.days} أيام أسبوعياً</i>}
+                      {fdData.self && <i>{fdData.self}</i>}
+                    </div>
+                    <div className="fd-ok-actions">
+                      <button
+                        type="button"
+                        className="fd-b nv"
+                        onClick={() => setPlansModalMode('support')}
+                        data-testid="button-fd-support"
+                      >
+                        <span>الدعم الفني</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="fd-b pln"
+                        onClick={() => setPlansModalMode('plans')}
+                        data-testid="button-fd-plans"
+                      >
+                        <span>الخطط الشهرية</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="fd-b gold"
+                        onClick={() => onAuthSuccess('/student')}
+                        data-testid="button-fd-enter-account"
+                      >
+                        <span>الدخول إلى الحساب</span>
+                        <b>←</b>
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="fd-b gh"
+                      style={{ minHeight: 42, fontSize: '.9rem' }}
+                      onClick={endStage}
+                    >
+                      <span>العودة إلى الرئيسية</span>
+                    </button>
+                  </div>
+                ) : fdStepIndex === 0 ? (
+                  <>
+                    <div className={`fd-f ${fdErr.name ? 'bad' : fdData.name.trim().split(/\s+/).length >= 2 ? 'ok' : ''}`} data-k="name">
+                      <label htmlFor="fd-name">
+                        <span>الاسم الكامل</span>
+                        <span className={limClass(fdData.name.length, FD_LIMITS.name, fdData.name.trim().split(/\s+/).length >= 2)}>
+                          {fdData.name.length} / {FD_LIMITS.name}
+                        </span>
+                      </label>
+                      <input
+                        id="fd-name"
+                        type="text"
+                        maxLength={FD_LIMITS.name}
+                        autoComplete="name"
+                        placeholder="مثال: أحمد محمد الأسطل"
+                        value={fdData.name}
+                        onChange={(e) => fdUpdateField('name', e.target.value)}
+                        onBlur={() => setFdErr((p) => ({ ...p, name: fdData.name ? fdValidateField('name') : '' }))}
+                      />
+                      <em className="fd-e" role="alert">{fdErr.name || ''}</em>
+                    </div>
+
+                    <div className={`fd-f w ${fdErr.age ? 'bad' : fdData.age && !fdValidateField('age') ? 'ok' : ''}`} data-k="age">
+                      <label htmlFor="fd-age">
+                        <span>العمر</span>
+                        <span className={limClass(fdData.age.length, 3, Boolean(fdData.age && !fdValidateField('age')))} dir="rtl">
+                          4 – 90 سنة
+                        </span>
+                      </label>
+                      <input
+                        id="fd-age"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={FD_LIMITS.age}
+                        placeholder="مثال: 15"
+                        value={fdData.age}
+                        onChange={(e) => fdUpdateField('age', e.target.value)}
+                        onBlur={() => setFdErr((p) => ({ ...p, age: fdData.age ? fdValidateField('age') : '' }))}
+                      />
+                      <em className="fd-e" role="alert">{fdErr.age || ''}</em>
+                    </div>
+
+                    <div className={`fd-f w ${fdErr.country ? 'bad' : fdData.country.trim() ? 'ok' : ''}`} data-k="country">
+                      <label htmlFor="fd-country">
+                        <span>الدولة</span>
+                        <span className={`fd-lim ${fdData.country.trim() ? 'ok' : ''}`} dir="rtl">
+                          {fdData.country.trim() ? 'تم التحديد ✓' : 'دول العالم'}
+                        </span>
+                      </label>
+                      <CountryPicker
+                        id="fd-country"
+                        value={fdData.country}
+                        onChange={(val) => fdUpdateField('country', val)}
+                        onBlur={() => setFdErr((p) => ({ ...p, country: fdData.country ? fdValidateField('country') : '' }))}
+                      />
+                      <em className="fd-e" role="alert">{fdErr.country || ''}</em>
+                    </div>
+
+                    <div className={`fd-f w ${fdErr.city ? 'bad' : fdData.city.trim() ? 'ok' : ''}`} data-k="city">
+                      <label htmlFor="fd-city">
+                        <span>المدينة</span>
+                        <span className={limClass(fdData.city.length, FD_LIMITS.city, Boolean(fdData.city.trim()))}>
+                          {fdData.city.length} / {FD_LIMITS.city}
+                        </span>
+                      </label>
+                      <CityPicker
+                        id="fd-city"
+                        country={fdData.country}
+                        value={fdData.city}
+                        onChange={(val) => fdUpdateField('city', val)}
+                        onBlur={() => setFdErr((p) => ({ ...p, city: fdData.city ? fdValidateField('city') : '' }))}
+                      />
+                      <em className="fd-e" role="alert">{fdErr.city || ''}</em>
+                    </div>
+
+                    <div className={`fd-f w ${fdErr.phone ? 'bad' : fdData.phone && !fdValidateField('phone') ? 'ok' : ''}`} data-k="phone">
+                      <label htmlFor="fd-phone">
+                        <span>رقم الهاتف (واتساب)</span>
+                        <span className={limClass(fdData.phone.length, FD_LIMITS.phone, Boolean(fdData.phone && !fdValidateField('phone')))}>
+                          {fdData.phone.length} / {FD_LIMITS.phone}
+                        </span>
+                      </label>
+                      <div className="fd-phone-wrap">
+                        <PhonePrefixBadge country={fdData.country} />
+                        <input
+                          id="fd-phone"
+                          type="tel"
+                          dir="ltr"
+                          inputMode="tel"
+                          maxLength={FD_LIMITS.phone}
+                          autoComplete="tel"
+                          placeholder={findCountryEntry(fdData.country) ? '59 000 0000' : '59 000 0000'}
+                          value={fdData.phone}
+                          onChange={(e) => fdUpdateField('phone', e.target.value)}
+                          onBlur={() => setFdErr((p) => ({ ...p, phone: fdData.phone ? fdValidateField('phone') : '' }))}
+                        />
+                      </div>
+                      <em className="fd-e" role="alert">{fdErr.phone || ''}</em>
+                    </div>
+
+                    <div className={`fd-f w ${fdErr.mail ? 'bad' : fdData.mail && !fdValidateField('mail') ? 'ok' : ''}`} data-k="mail">
+                      <label htmlFor="fd-mail">
+                        <span>البريد الإلكتروني</span>
+                        <span className={limClass(fdData.mail.length, FD_LIMITS.mail, Boolean(fdData.mail && !fdValidateField('mail')))}>
+                          {fdData.mail.length} / {FD_LIMITS.mail}
+                        </span>
+                      </label>
+                      <input
+                        id="fd-mail"
+                        type="email"
+                        dir="ltr"
+                        maxLength={FD_LIMITS.mail}
+                        autoComplete="email"
+                        placeholder="name@example.com"
+                        value={fdData.mail}
+                        onChange={(e) => fdUpdateField('mail', e.target.value)}
+                        onBlur={() => setFdErr((p) => ({ ...p, mail: fdData.mail ? fdValidateField('mail') : '' }))}
+                      />
+                      <em className="fd-e" role="alert">{fdErr.mail || ''}</em>
+                    </div>
+
+                    <div className={`fd-f w ${fdErr.password ? 'bad' : fdData.password.length >= 6 ? 'ok' : ''}`} data-k="password">
+                      <label htmlFor="fd-password">
+                        <span>كلمة المرور للدخول لحسابك</span>
+                        <span className={limClass(fdData.password.length, FD_LIMITS.password, fdData.password.length >= 6)}>
+                          {fdData.password.length} / {FD_LIMITS.password}
+                        </span>
+                      </label>
+                      <div className="fd-pw-wrap">
+                        <input
+                          id="fd-password"
+                          type={fdShowPass ? 'text' : 'password'}
+                          dir="ltr"
+                          maxLength={FD_LIMITS.password}
+                          autoComplete="new-password"
+                          placeholder="6 أحرف على الأقل"
+                          value={fdData.password}
+                          onChange={(e) => fdUpdateField('password', e.target.value)}
+                          onBlur={() => setFdErr((p) => ({ ...p, password: fdData.password ? fdValidateField('password') : '' }))}
+                        />
+                        <button
+                          type="button"
+                          className="fd-eye-btn"
+                          onClick={() => setFdShowPass((s) => !s)}
+                          aria-label={fdShowPass ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                        >
+                          {fdShowPass ? <EyeOff size={18} /> : <Eye size={18} />}
+                        </button>
+                      </div>
+                      <em className="fd-e" role="alert">{fdErr.password || ''}</em>
+                    </div>
+                  </>
+                ) : fdStepIndex === 1 ? (
+                  <>
+                    <div className={`fd-f ${fdErr.lvl ? 'bad' : fdData.lvl ? 'ok' : ''}`} data-k="lvl">
+                      <label htmlFor="fd-lvl">المستوى الدراسي الحالي</label>
+                      <select
+                        id="fd-lvl"
+                        value={fdData.lvl}
+                        onChange={(e) => fdUpdateField('lvl', e.target.value)}
+                      >
+                        <option value="" disabled>اختر...</option>
+                        {FD_LEVELS.map((o) => (
+                          <option key={o} value={o}>{o}</option>
+                        ))}
+                      </select>
+                      <em className="fd-e" role="alert">{fdErr.lvl || ''}</em>
+                    </div>
+
+                    <div className={`fd-f ${fdErr.prev ? 'bad' : fdData.prev ? 'ok' : ''}`} data-k="prev">
+                      <label>هل سبق لك دراسة اللغة العربية؟</label>
+                      <div className="fd-cs" role="radiogroup">
+                        {[
+                          ['نعم', 'نعم، سبق لي دراستها', 'أعرف بعض الأساسيات'],
+                          ['لا', 'لا، لم أدرسها', 'أبدأ من الصفر'],
+                        ].map(([v, t, s]) => (
+                          <button
+                            key={v}
+                            type="button"
+                            className={`fd-o ${fdData.prev === v ? 'sel' : ''}`}
+                            role="radio"
+                            aria-checked={fdData.prev === v}
+                            onClick={(e) => {
+                              fdUpdateField('prev', v);
+                              triggerBurst(e.currentTarget, 10, 50);
+                            }}
+                          >
+                            <i className="ck" />
+                            <b>{t}</b>
+                            <small>{s}</small>
+                          </button>
+                        ))}
+                      </div>
+                      <em className="fd-e" role="alert">{fdErr.prev || ''}</em>
+                    </div>
+
+                    <div className={`fd-f ${fdErr.self ? 'bad' : fdData.self ? 'ok' : ''}`} data-k="self">
+                      <label>كيف تقيّم مستواك في اللغة العربية؟</label>
+                      <div className="fd-cs c3" role="radiogroup">
+                        {[
+                          ['مبتدئ', 'مبتدئ', 'أحتاج إلى بداية كاملة'],
+                          ['متوسط', 'متوسط', 'أعرف الأساسيات وأحتاج تقوية'],
+                          ['جيد', 'جيد', 'أريد الإتقان والتعمّق'],
+                        ].map(([v, t, s]) => (
+                          <button
+                            key={v}
+                            type="button"
+                            className={`fd-o ${fdData.self === v ? 'sel' : ''}`}
+                            role="radio"
+                            aria-checked={fdData.self === v}
+                            onClick={(e) => {
+                              fdUpdateField('self', v);
+                              triggerBurst(e.currentTarget, 10, 50);
+                            }}
+                          >
+                            <i className="ck" />
+                            <b>{t}</b>
+                            <small>{s}</small>
+                          </button>
+                        ))}
+                      </div>
+                      <em className="fd-e" role="alert">{fdErr.self || ''}</em>
+                    </div>
+                  </>
+                ) : fdStepIndex === 2 ? (
+                  <>
+                    <div className={`fd-f ${fdErr.why ? 'bad' : fdData.why.trim().length >= 6 ? 'ok' : ''}`} data-k="why">
+                      <label htmlFor="fd-why">ما سبب رغبتك في تأسيس اللغة العربية؟</label>
+                      <div className="fd-chs">
+                        {FD_WHY_SUGGESTIONS.map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            className="fd-sg"
+                            onClick={() => {
+                              if (fdData.why.indexOf(s) >= 0) return;
+                              const nextWhy = fdData.why.trim() ? `${fdData.why.trim()}، ${s}` : s;
+                              fdUpdateField('why', nextWhy);
+                            }}
+                          >
+                            + {s}
+                          </button>
+                        ))}
+                      </div>
+                      <textarea
+                        id="fd-why"
+                        maxLength={400}
+                        placeholder="اكتب سبب رغبتك بإيجاز..."
+                        value={fdData.why}
+                        onChange={(e) => fdUpdateField('why', e.target.value)}
+                      />
+                      <em className="fd-e" role="alert">{fdErr.why || ''}</em>
+                    </div>
+
+                    <div className={`fd-f ${fdErr.imp ? 'bad' : fdData.imp.length ? 'ok' : ''}`} data-k="imp">
+                      <label>ما أكثر شيء ترغب في تحسينه؟</label>
+                      <div className="fd-chs">
+                        {FD_IMPROVE_CHIPS.map((o) => {
+                          const on = fdData.imp.includes(o);
+                          return (
+                            <button
+                              key={o}
+                              type="button"
+                              className="fd-c"
+                              aria-pressed={on}
+                              onClick={() => {
+                                let next: string[];
+                                if (on) {
+                                  next = fdData.imp.filter((x) => x !== o);
+                                } else if (o === 'جميع الأساسيات') {
+                                  next = [o];
+                                } else {
+                                  next = [...fdData.imp.filter((x) => x !== 'جميع الأساسيات'), o];
+                                }
+                                fdUpdateField('imp', next);
+                              }}
+                            >
+                              {o}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <span className="fd-h2">يمكنك اختيار أكثر من خيار</span>
+                      <em className="fd-e" role="alert">{fdErr.imp || ''}</em>
+                    </div>
+                  </>
+                ) : fdStepIndex === 3 ? (
+                  <>
+                    <div className={`fd-f ${fdErr.mode ? 'bad' : fdData.mode ? 'ok' : ''}`} data-k="mode">
+                      <label>هل تفضّل الدراسة عن بُعد أم حضورياً؟</label>
+                      <div className="fd-cs" role="radiogroup">
+                        {[
+                          ['عن بُعد', 'عن بُعد', 'دروس مباشرة عبر الإنترنت'],
+                          ['حضوري', 'حضورياً', 'في قاعة الدراسة'],
+                        ].map(([v, t, s]) => (
+                          <button
+                            key={v}
+                            type="button"
+                            className={`fd-o ${fdData.mode === v ? 'sel' : ''}`}
+                            role="radio"
+                            aria-checked={fdData.mode === v}
+                            onClick={(e) => {
+                              fdUpdateField('mode', v);
+                              triggerBurst(e.currentTarget, 10, 50);
+                            }}
+                          >
+                            <i className="ck" />
+                            <b>{t}</b>
+                            <small>{s}</small>
+                          </button>
+                        ))}
+                      </div>
+                      <em className="fd-e" role="alert">{fdErr.mode || ''}</em>
+                    </div>
+
+                    <div className={`fd-f ${fdErr.times ? 'bad' : fdData.times.length ? 'ok' : ''}`} data-k="times">
+                      <label>ما الأوقات المناسبة لك؟</label>
+                      <div className="fd-chs">
+                        {FD_TIME_CHIPS.map((o) => {
+                          const on = fdData.times.includes(o);
+                          return (
+                            <button
+                              key={o}
+                              type="button"
+                              className="fd-c"
+                              aria-pressed={on}
+                              onClick={() => {
+                                const next = on ? fdData.times.filter((x) => x !== o) : [...fdData.times, o];
+                                fdUpdateField('times', next);
+                              }}
+                            >
+                              {o}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <span className="fd-h2">اختر وقتاً واحداً أو أكثر</span>
+                      <em className="fd-e" role="alert">{fdErr.times || ''}</em>
+                    </div>
+
+                    <div className={`fd-f ${fdErr.days ? 'bad' : fdData.days ? 'ok' : ''}`} data-k="days">
+                      <label>كم يوماً ترغب بالدراسة أسبوعياً؟</label>
+                      <div className="fd-dys">
+                        {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            className="fd-dy"
+                            aria-pressed={fdData.days === String(n)}
+                            onClick={() => fdUpdateField('days', String(n))}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="fd-h2">عدد الأيام في الأسبوع</span>
+                      <em className="fd-e" role="alert">{fdErr.days || ''}</em>
+                    </div>
+                  </>
+                ) : fdStepIndex === 4 ? (
+                  <div className={`fd-f ${fdData.note.trim() ? 'ok' : ''}`} data-k="note">
+                    <label htmlFor="fd-note">
+                      هل لديك أي ملاحظات أو طلبات ترغب بإضافتها؟
+                      <em>اختياري</em>
+                    </label>
+                    <textarea
+                      id="fd-note"
+                      maxLength={500}
+                      placeholder="اكتب ملاحظاتك هنا، أو اتركها فارغة..."
+                      value={fdData.note}
+                      onChange={(e) => fdUpdateField('note', e.target.value)}
+                    />
+                    <em className="fd-e" role="alert" />
+                  </div>
+                ) : (
+                  <>
+                    {[
+                      {
+                        idx: 0,
+                        title: 'المعلومات الشخصية',
+                        rows: [
+                          { l: 'الاسم الكامل', v: fdData.name },
+                          { l: 'العمر', v: fdData.age },
+                          { l: 'الدولة', v: fdData.country },
+                          { l: 'المدينة', v: fdData.city },
+                          { l: 'رقم الهاتف (واتساب)', v: fdData.phone },
+                          { l: 'البريد الإلكتروني', v: fdData.mail },
+                        ],
+                      },
+                      {
+                        idx: 1,
+                        title: 'المعلومات التعليمية',
+                        rows: [
+                          { l: 'المستوى الدراسي الحالي', v: fdData.lvl },
+                          { l: 'هل سبق لك دراسة اللغة العربية؟', v: fdData.prev },
+                          { l: 'كيف تقيّم مستواك في اللغة العربية؟', v: fdData.self },
+                        ],
+                      },
+                      {
+                        idx: 2,
+                        title: 'الهدف من التعلّم',
+                        rows: [
+                          { l: 'ما سبب رغبتك في تأسيس اللغة العربية؟', v: fdData.why, full: true },
+                          { l: 'ما أكثر شيء ترغب في تحسينه؟', v: fdData.imp.join('، ') },
+                        ],
+                      },
+                      {
+                        idx: 3,
+                        title: 'معلومات الدراسة',
+                        rows: [
+                          { l: 'هل تفضّل الدراسة عن بُعد أم حضورياً؟', v: fdData.mode },
+                          { l: 'ما الأوقات المناسبة لك؟', v: fdData.times.join('، ') },
+                          { l: 'كم يوماً ترغب بالدراسة أسبوعياً؟', v: fdData.days ? `${fdData.days} أيام` : '' },
+                        ],
+                      },
+                      {
+                        idx: 4,
+                        title: 'ملاحظات إضافية',
+                        rows: [
+                          { l: 'هل لديك أي ملاحظات أو طلبات؟', v: fdData.note, full: true },
+                        ],
+                      },
+                    ].map((sec) => (
+                      <div key={sec.idx} className="fd-rs">
+                        <div className="fd-rh">
+                          <span>{sec.title}</span>
+                          <button type="button" onClick={() => fdGoStep(sec.idx, -1)}>تعديل</button>
+                        </div>
+                        <dl>
+                          {sec.rows.map((r) => (
+                            <div key={r.l} className={r.full ? 'full' : undefined}>
+                              <dt>{r.l}</dt>
+                              <dd>{r.v || '—'}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </div>
+                    ))}
+
+                    <button
+                      type="button"
+                      className={`fd-ck ${fdAgreeBad ? 'bad' : ''}`}
+                      role="checkbox"
+                      aria-checked={fdAgree}
+                      onClick={() => {
+                        setFdAgree((a) => !a);
+                        setFdAgreeBad(false);
+                      }}
+                    >
+                      <i>✓</i>
+                      <span>أُقرّ بصحة البيانات المُدخلة، وأوافق على تواصل فريق أرض اللغة معي بخصوص برنامج التأسيس.</span>
+                    </button>
+
+                    {fdSubmitErr && (
+                      <div className="fd-err-banner" role="alert">
+                        <span>{fdSubmitErr}</span>
+                        {fdSubmitErr.includes('مسجّل') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLoginEmail(fdData.mail);
+                              setLoginOpen(true);
+                            }}
+                            style={{ marginInlineStart: 10, textDecoration: 'underline', background: 'none', border: 0, fontWeight: 900, cursor: 'pointer', color: '#0a1f5c' }}
+                          >
+                            تسجيل الدخول بهذا البريد ←
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
+              <footer className="fd-ft">
+                <button type="button" className="fd-b gh" onClick={fdBackClick}>
+                  <b>→</b>
+                  <span>{fdStepIndex <= 0 ? 'رجوع' : 'السابق'}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`fd-b gold fd-next ${fdBusy ? 'load' : ''}`}
+                  onClick={fdNextClick}
+                  data-testid="button-fd-next"
+                >
+                  <span>{fdStepIndex === 5 ? 'إرسال الطلب' : 'التالي'}</span>
+                  <b>←</b>
+                </button>
+              </footer>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* ============ HEADER ============ */}
       <header className="top">
         <div className="wrap bar">
@@ -1560,12 +2757,19 @@ export function NewHome({
             <i className="fl" style={{ left: '91%', top: '52%', '--d': '8s', '--l': '-6s' } as React.CSSProperties} />
           </div>
           <div className="arch">
-            <span className="tag">منصة عربية للتعلّم من قلب فلسطين</span>
+            <div className="hi">مرحباً بكم في</div>
             <h1>
               {platformName}
               <span>تقرّبك من العربية</span>
             </h1>
-            <p>{tagline || `تأسيس اللغة العربية من الصفر: من الحروف والحركات إلى النحو والبلاغة والقراءة مع المعلم ${teacherName}، بدروس واضحة وواجبات واختبارات تفاعلية.`}</p>
+            <span className="tag">منصة عربية للتعلّم من قلب فلسطين</span>
+            <p>
+              {tagline || (
+                <>
+                  تعلّم النحو والبلاغة والقراءة بقيادة المعلم <b>{teacherName}</b>، بدروس واضحة وواجبات واختبارات تفاعلية.
+                </>
+              )}
+            </p>
             <div className="hpick" role="group" aria-label="اختر منهجك">
               <button
                 type="button"
@@ -1577,7 +2781,10 @@ export function NewHome({
                 }}
               >
                 <img src="/images/ico-palestine.webp" alt="" />
-                <span>المنهج الفلسطيني</span>
+                <span className="hp-t">
+                  <small>المنهج</small>
+                  <strong>الفلسطيني</strong>
+                </span>
               </button>
               <button
                 type="button"
@@ -1589,12 +2796,31 @@ export function NewHome({
                 }}
               >
                 <img src="/images/ico-gulf.webp" alt="" />
-                <span>المنهج الخليجي</span>
+                <span className="hp-t">
+                  <small>المنهج</small>
+                  <strong>الخليجي</strong>
+                </span>
               </button>
             </div>
+            <button
+              type="button"
+              className={`hp-fnd ${cur === 'foundation' ? 'on' : ''}`}
+              aria-pressed={cur === 'foundation'}
+              onClick={() => runStage('foundation')}
+              data-testid="button-hero-foundation"
+            >
+              <span className="hp-fnd-ico" aria-hidden="true">
+                <FoundationEmblem />
+              </span>
+              <span className="hp-fnd-t">
+                <small>من الصفر إلى الإتقان · 10 مستويات</small>
+                <strong>التأسيس الشامل في اللغة العربية</strong>
+              </span>
+              <span className="hp-fnd-go">ابدأ التأسيس ←</span>
+            </button>
             <div className="cta">
               <button type="button" className="btn gold" onClick={() => runStage('pal')} data-testid="button-hero-register">
-                ابدأ رحلتك
+                ابدأ رحلتك الآن
               </button>
               <a className="btn out" href="#books" data-testid="link-hero-books">
                 تصفّح الكتب
@@ -1606,7 +2832,7 @@ export function NewHome({
         {/* BOOKS ("كتب ترافقك في كل خطوة") */}
         <section id="books" className="lat">
           <div className="wrap">
-            {cur === 'pal' ? (
+            {cur !== 'gulf' ? (
               <div className="sn-books-split">
                 <div className="sn-books-info">
                   <div className="sn-eyebrow">كتب ترافقك في كل خطوة</div>
@@ -1716,17 +2942,23 @@ export function NewHome({
               ))}
             </div>
             <div className="sn-foundation-actions">
-              <a className="btn pri" href="/arabic-foundation.html">
-                خريطة التأسيس الكاملة ←
+              <button type="button" className="btn gold" onClick={() => runStage('foundation')} data-testid="button-foundation-register">
+                📖 ابدأ التسجيل في التأسيس الآن ←
+              </button>
+              <button type="button" className="btn pri" onClick={() => setPlansModalMode('plans')} data-testid="button-home-plans">
+                💎 الخطط الشهرية
+              </button>
+              <button type="button" className="btn out" onClick={() => setPlansModalMode('support')} data-testid="button-home-support">
+                🎧 الدعم الفني
+              </button>
+              <a className="sn-inline-link" href="/arabic-foundation.html">
+                خريطة التأسيس الكاملة
               </a>
               <a className="sn-inline-link" href="/arabic-reading-writing.html">
                 القراءة والكتابة من الصفر
               </a>
               <a className="sn-inline-link" href="/arabic-nahw.html">
                 النحو والإعراب من الصفر
-              </a>
-              <a className="sn-inline-link" href="/arabic-kids.html">
-                العربية للأطفال
               </a>
             </div>
           </div>
@@ -2137,6 +3369,12 @@ export function NewHome({
       </div>
 
       {toastMsg && <div className="toast">{toastMsg}</div>}
+      <PlansAndSupportModal
+        open={plansModalMode !== null}
+        initialMode={plansModalMode || 'plans'}
+        prefill={{ name: fdData.name, email: fdData.mail, phone: fdData.phone }}
+        onClose={() => setPlansModalMode(null)}
+      />
     </div>
   );
 }

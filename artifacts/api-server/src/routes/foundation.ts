@@ -2,6 +2,16 @@ import { Router, type IRouter } from "express";
 import { supabaseQuery } from "../lib/supabase";
 import { requireAuth, requireAdmin, type AuthedRequest } from "../middlewares/auth";
 import { cloudinaryDeliveryUrl } from "../lib/cloudinary";
+import {
+  SHARD_QUOTA_BYTES,
+  createFoundationSignedUpload,
+  deleteFoundationStoredFile,
+  getFoundationShardsStatus,
+  getRecentFoundationFiles,
+  recordFoundationFileUpload,
+  uploadFoundationBufferToShard,
+  type FoundationMediaType,
+} from "../lib/foundation-storage";
 import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
@@ -61,6 +71,155 @@ export function invalidateFoundationAccess(sectionId?: string | null, userId?: s
     if (key.startsWith(`${sectionId}::`) || (userId && key.endsWith(`::${userId}`))) {
       accessCache.delete(key);
     }
+  }
+}
+
+export type FoundationIntakeData = {
+  requestRef: string;
+  age: string;
+  country: string;
+  city: string;
+  phone: string;
+  educationLevel: string;
+  studiedArabicBefore: string;
+  arabicSelfLevel: string;
+  learningGoal: string;
+  improvementAreas: string[];
+  studyMode: string;
+  preferredTimes: string[];
+  weeklyDays: string;
+  notes: string;
+  submittedAt: string;
+  status: "pending" | "approved" | "rejected";
+  reviewedAt: string;
+  rejectionReason: string;
+};
+
+export function normalizeFoundationIntake(raw: any): FoundationIntakeData | null {
+  if (!raw || typeof raw !== "object") return null;
+  const str = (v: unknown, max = 300) => String(v ?? "").trim().slice(0, max);
+  const strList = (v: unknown) =>
+    Array.isArray(v) ? v.map((x) => String(x ?? "").trim()).filter(Boolean).slice(0, 12) : [];
+  const refRaw = str(raw.requestRef || raw.id, 40);
+  const fallbackRef = `TA-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const rawStatus = str(raw.status, 20);
+  const status: "pending" | "approved" | "rejected" =
+    rawStatus === "approved" || rawStatus === "rejected" ? rawStatus : "pending";
+  const intake: FoundationIntakeData = {
+    requestRef: refRaw || fallbackRef,
+    age: str(raw.age, 12),
+    country: str(raw.country, 80),
+    city: str(raw.city, 80),
+    phone: str(raw.phone, 40),
+    educationLevel: str(raw.educationLevel ?? raw.lvl, 80),
+    studiedArabicBefore: str(raw.studiedArabicBefore ?? raw.prev, 40),
+    arabicSelfLevel: str(raw.arabicSelfLevel ?? raw.self, 60),
+    learningGoal: str(raw.learningGoal ?? raw.why, 500),
+    improvementAreas: strList(raw.improvementAreas ?? raw.imp),
+    studyMode: str(raw.studyMode ?? raw.mode, 60),
+    preferredTimes: strList(raw.preferredTimes ?? raw.times),
+    weeklyDays: str(raw.weeklyDays ?? raw.days, 12),
+    notes: str(raw.notes ?? raw.note, 600),
+    submittedAt: str(raw.submittedAt ?? raw.at, 60) || new Date().toISOString(),
+    status,
+    reviewedAt: str(raw.reviewedAt, 60),
+    rejectionReason: str(raw.rejectionReason, 400),
+  };
+  const hasAny = Boolean(
+    intake.age || intake.country || intake.city || intake.educationLevel || intake.learningGoal || intake.studyMode || intake.status,
+  );
+  return hasAny ? intake : null;
+}
+
+export async function saveFoundationIntake(
+  userId: string,
+  rawIntake: unknown,
+): Promise<FoundationIntakeData | null> {
+  const intake = normalizeFoundationIntake(rawIntake);
+  if (!userId || !intake) return null;
+  try {
+    const { data: existingRows } = await supabaseQuery<any[]>(
+      `student_portal_profiles?student_id=eq.${enc(userId)}&select=student_id,settings,bio&limit=1`,
+    );
+    const existing = existingRows?.[0] || null;
+    const prevSettings =
+      existing?.settings && typeof existing.settings === "object" && !Array.isArray(existing.settings)
+        ? existing.settings
+        : { anim: 1, fs: 16, nt: 1, na: 1, nc: 1, dark: 0 };
+    const nextSettings = { ...prevSettings, foundationIntake: intake };
+    const nextBio = String(existing?.bio || "").trim() || intake.learningGoal || "";
+    const nowIso = new Date().toISOString();
+
+    if (existing) {
+      await supabaseQuery(`student_portal_profiles?student_id=eq.${enc(userId)}`, {
+        method: "PATCH",
+        body: {
+          settings: nextSettings,
+          bio: nextBio,
+          updated_at: nowIso,
+        },
+      });
+    } else {
+      await supabaseQuery("student_portal_profiles?on_conflict=student_id", {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates" },
+        body: [{
+          student_id: userId,
+          settings: nextSettings,
+          bio: nextBio,
+          updated_at: nowIso,
+        }],
+      });
+    }
+  } catch (err) {
+    logger.warn({ err, userId }, "saveFoundationIntake to student_portal_profiles failed");
+  }
+
+  // حفظ إضافي صامت في foundation_applications إن وُجد الجدول في Supabase
+  try {
+    await supabaseQuery("foundation_applications", {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates" },
+      body: [{
+        user_id: userId,
+        request_ref: intake.requestRef,
+        age: Number(intake.age) || null,
+        country: intake.country,
+        city: intake.city,
+        phone: intake.phone,
+        education_level: intake.educationLevel,
+        studied_arabic_before: intake.studiedArabicBefore,
+        arabic_self_level: intake.arabicSelfLevel,
+        learning_goal: intake.learningGoal,
+        improvement_areas: intake.improvementAreas,
+        study_mode: intake.studyMode,
+        preferred_times: intake.preferredTimes,
+        weekly_days: Number(intake.weeklyDays) || null,
+        notes: intake.notes,
+        submitted_at: intake.submittedAt,
+      }],
+    });
+  } catch { /* اختياري إذا لم يُنشأ جدول مستقل */ }
+
+  return intake;
+}
+
+export async function enrollUserInVisibleFoundation(userId: string): Promise<void> {
+  if (!userId) return;
+  try {
+    const { data: sections } = await supabaseQuery<any[]>(
+      "foundation_sections?is_visible=eq.true&select=id&limit=200",
+    );
+    const ids = (sections || []).map((s: any) => s.id).filter(Boolean);
+    if (!ids.length) return;
+    await supabaseQuery("foundation_members", {
+      method: "POST",
+      headers: { Prefer: "resolution=ignore-duplicates" },
+      body: ids.map((section_id: string) => ({ section_id, user_id: userId })),
+    });
+    invalidateFoundationAccess(null, userId);
+  } catch (err) {
+    logger.warn({ err, userId }, "enrollUserInVisibleFoundation failed");
   }
 }
 
@@ -202,8 +361,7 @@ function lessonBlocksOf(l: any): Array<{ id?: string; type: string; [k: string]:
     if (!raw || typeof raw !== "string" || raw[0] !== "{") return null;
     const o = JSON.parse(raw);
     if (!o || o.v !== 1 || !Array.isArray(o.blocks)) return null;
-    const blocks = o.blocks.filter((b: any) => b && typeof b.type === "string");
-    return blocks.length ? blocks : null;
+    return o.blocks.filter((b: any) => b && typeof b.type === "string");
   } catch {
     return null;
   }
@@ -211,16 +369,34 @@ function lessonBlocksOf(l: any): Array<{ id?: string; type: string; [k: string]:
 
 /** معاينة نصية للقوائم: أول كتلة نصية، وإلا النص القديم كما كان */
 function lessonTextPreview(l: any): string {
-  const blocks = lessonBlocksOf(l);
-  if (blocks) {
+  const raw = String(l?.body_text || "");
+  if (raw.startsWith("{")) {
+    const blocks = lessonBlocksOf(l) || [];
     const first = blocks.find((b) => b.type === "text" && String(b.text || "").trim());
-    return String(first?.text || "").slice(0, 140);
+    return String(first?.text || l?.description || "").slice(0, 140);
   }
-  return String(l.body_text || "").slice(0, 140);
+  return raw.slice(0, 140);
 }
 
 function lessonToJson(l: any, opts: { full?: boolean; done?: boolean } = {}) {
   const images = jsonList(l.images);
+  const blocks = lessonBlocksOf(l) || [];
+  const blockImagesCount = blocks.reduce(
+    (sum, b) => sum + (b.type === "images" && Array.isArray(b.images) ? b.images.filter(Boolean).length : 0),
+    0,
+  );
+  const blockVideosCount = blocks.filter((b) => b.type === "video" && String(b.url || "").trim()).length;
+  const blockDocsCount = blocks.filter((b) => b.type === "document" && String(b.docUrl || "").trim()).length;
+  const blockHtmlCount = blocks.filter(
+    (b) => b.type === "html" && (String(b.html || "").trim() || String(b.fileUrl || "").trim()),
+  ).length;
+  const exercisesCount = blocks.reduce(
+    (sum, b) => sum + (b.type === "exercises" && Array.isArray(b.items) ? b.items.length : 0),
+    0,
+  );
+  const totalImages = images.length > 0 ? Math.max(images.length, blockImagesCount) : blockImagesCount;
+  const hasVideo = !!l.video_url || blockVideosCount > 0;
+  const hasHtml = !!l.html_content || !!l.html_file_url || blockHtmlCount > 0;
   const base = {
     id: l.id,
     sectionId: l.section_id,
@@ -233,16 +409,19 @@ function lessonToJson(l: any, opts: { full?: boolean; done?: boolean } = {}) {
     isVisible: l.is_visible !== false,
     done: !!opts.done,
     // عدد العناصر داخل الدرس (0 = درس قديم أحادي) — لشارة "N عناصر" بلوحة المعلم
-    blockCount: lessonBlocksOf(l)?.length || 0,
+    blockCount: blocks.length,
+    imageCount: totalImages,
+    videoCount: Math.max(l.video_url ? 1 : 0, blockVideosCount),
+    docCount: blockDocsCount,
+    exercisesCount,
+    hasVideo,
+    hasHtml,
   };
   if (!opts.full) {
     // بطاقة مختصرة للقائمة — بدون المحتوى الثقيل
     return {
       ...base,
       coverUrl: l.cover_url || "",
-      imageCount: images.length,
-      hasVideo: !!l.video_url,
-      hasHtml: !!l.html_content || !!l.html_file_url,
       textPreview: lessonTextPreview(l),
     };
   }
@@ -1003,16 +1182,57 @@ router.post("/teacher/foundation/units/reorder", requireAdmin, async (req, res) 
 /** كل الطلاب × كل المستويات في طلب واحد.
  *  لوحة الأستاذ تحتاج أن ترى مصفوفة (طالب × مستوى) كاملة، لا مستوىً واحداً في
  *  كل مرة — وإلا احتاجت خمسة عشر طلباً لتعديل عشرة طلاب. */
+// حفظ/تحديث استمارة التحاق طالب مسجّل مسبقاً في مسار التأسيس
+router.post("/foundation/intake", requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const auth = req.auth;
+    if (!auth) {
+      res.status(401).json({ error: "يجب تسجيل الدخول أولاً" });
+      return;
+    }
+    const intake = await saveFoundationIntake(auth.userId, req.body?.foundationIntake || req.body);
+    if (!intake) {
+      res.status(400).json({ error: "بيانات طلب التأسيس غير مكتملة" });
+      return;
+    }
+    const schoolLoc = [intake.country, intake.city].filter(Boolean).join(" - ") || "مسار التأسيس";
+    await supabaseQuery(`profiles?id=eq.${enc(auth.userId)}`, {
+      method: "PATCH",
+      body: {
+        branch: "التأسيس",
+        grade: "التأسيس",
+        school: schoolLoc,
+        status: intake.status === "approved" ? "نشط" : intake.status === "rejected" ? "مرفوض" : "قيد المراجعة",
+        ...(intake.phone ? { phone: intake.phone } : {}),
+        ...(intake.arabicSelfLevel ? { section: intake.arabicSelfLevel } : {}),
+      },
+    }).catch(() => {});
+    if (intake.status === "approved") {
+      await enrollUserInVisibleFoundation(auth.userId);
+    }
+    res.json({ ok: true, intake });
+  } catch (err: any) {
+    logger.error({ err }, "POST /foundation/intake failed");
+    res.status(500).json({ error: "تعذر حفظ طلب التأسيس" });
+  }
+});
+
 router.get("/teacher/foundation/members", requireAdmin, async (_req, res) => {
   try {
-    const [{ data: sections }, { data: students }, { data: members }] = await Promise.all([
+    const [{ data: sections }, { data: students }, { data: members }, { data: portalRows }] = await Promise.all([
       supabaseQuery<any[]>("foundation_sections?order=sort_order.asc&limit=200"),
       supabaseQuery<any[]>("profiles?role=eq.student&order=full_name.asc&limit=5000"),
       supabaseQuery<any[]>("foundation_members?select=section_id,user_id&limit=20000"),
+      supabaseQuery<any[]>("student_portal_profiles?select=student_id,settings&limit=5000").catch(() => ({ data: [] })),
     ]);
 
     const byUser: Record<string, string[]> = {};
     for (const m of members || []) (byUser[m.user_id] ||= []).push(m.section_id);
+    const intakeByUser: Record<string, any> = {};
+    for (const p of portalRows || []) {
+      const fi = p?.settings?.foundationIntake;
+      if (fi && p?.student_id) intakeByUser[p.student_id] = fi;
+    }
 
     res.json({
       sections: (sections || []).map((s: any) => ({
@@ -1028,6 +1248,14 @@ router.get("/teacher/foundation/members", requireAdmin, async (_req, res) => {
       students: (students || []).map((s: any) => ({
         id: s.id,
         name: s.full_name || "بلا اسم",
+        email: s.email || "",
+        phone: s.phone || "",
+        branch: s.branch || "",
+        curriculum: String(s.branch || "").includes("تأسيس") || String(s.grade || "").trim() === "التأسيس"
+          ? "التأسيس"
+          : String(s.branch || "").includes("خليجي")
+            ? "المنهج الخليجي"
+            : "المنهج الفلسطيني",
         grade: s.grade || "",
         section: s.section || "",
         gender: s.gender || "",
@@ -1035,6 +1263,7 @@ router.get("/teacher/foundation/members", requireAdmin, async (_req, res) => {
         status: s.status || "",
         avatarUrl: s.avatar_url || "",
         sectionIds: byUser[s.id] || [],
+        foundationIntake: intakeByUser[s.id] || null,
       })),
     });
   } catch (err: any) {
@@ -1341,6 +1570,443 @@ router.post("/teacher/foundation/lessons/reorder", requireAdmin, async (req, res
   } catch (err: any) {
     logger.error({ err }, "POST foundation reorder failed");
     res.status(500).json({ error: "تعذر إعادة الترتيب — " + V7_HINT });
+  }
+});
+
+// ============================================================================
+// قبول / رفض طلبات الالتحاق بالتأسيس + الخطط الشهرية وإعدادات الدعم الفني
+// ============================================================================
+
+const PLANS_STORE_ID = "__platform_plans_v1__";
+
+export type MonthlyPlanItem = {
+  id: string;
+  name: string;
+  badge: string;
+  subtitle: string;
+  priceMonthly: number;
+  oldPriceMonthly?: number | null;
+  currency: string;
+  durationLabel: string;
+  featured: boolean;
+  isActive: boolean;
+  features: string[];
+  ctaLabel: string;
+};
+
+export type PlansAndSupportConfig = {
+  directSubscriptionEnabled: boolean;
+  unavailableNotice: string;
+  supportTitle: string;
+  supportIntro: string;
+  supportWhatsapp: string;
+  supportEmail: string;
+  supportHours: string;
+  supportButtonLabel: string;
+  plans: MonthlyPlanItem[];
+  updatedAt?: string;
+};
+
+export const DEFAULT_PLANS_CONFIG: PlansAndSupportConfig = {
+  directSubscriptionEnabled: false,
+  unavailableNotice:
+    "الاشتراك الإلكتروني المباشر غير متاح حالياً؛ لتفعيل باقتك المناسبة أو الاستفسار عن المواعيد يرجى التحدّث مع الدعم الفني مباشرة.",
+  supportTitle: "فريق الدعم الفني والاستشارات",
+  supportIntro:
+    "يسعدنا مساعدتك في اختيار الخطة الشهرية الأنسب لمستواك وتفعيل اشتراكك في برنامج التأسيس بأسرع وقت.",
+  supportWhatsapp: "",
+  supportEmail: "",
+  supportHours: "يومياً من ٩:٠٠ صباحاً حتى ٩:٠٠ مساءً",
+  supportButtonLabel: "تحدّث مع الدعم الفني",
+  plans: [
+    {
+      id: "plan-starter",
+      name: "خطة التأسيس الأساسية",
+      badge: "بداية متينة",
+      subtitle: "مناسبة للمبتدئين لبناء القراءة والكتابة والإملاء خطوة بخطوة",
+      priceMonthly: 29,
+      oldPriceMonthly: 39,
+      currency: "دولار",
+      durationLabel: "شهرياً",
+      featured: false,
+      isActive: true,
+      features: [
+        "فتح المستويات التأسيسية الأولى بالتدريج",
+        "شروحات مبسّطة وأوراق عمل وتدريبات تفاعلية",
+        "متابعة تقدّم الطالب وتقييم المستوى الأولي",
+        "دعم فني وملاحظات أسبوعية من الفريق",
+      ],
+      ctaLabel: "اطلب تفعيل الباقة عبر الدعم",
+    },
+    {
+      id: "plan-complete",
+      name: "خطة التأسيس الشاملة",
+      badge: "الأكثر طلباً",
+      subtitle: "المسار الكامل في ١٠ مستويات من الصفر حتى الإتقان والبلاغة",
+      priceMonthly: 49,
+      oldPriceMonthly: 65,
+      currency: "دولار",
+      durationLabel: "شهرياً",
+      featured: true,
+      isActive: true,
+      features: [
+        "الوصول الكامل لجميع مستويات التأسيس الـ ١٠ (١٢٤ درساً)",
+        "فيديوهات شرح + ملفات PDF + تدريبات تفاعلية غير محدودة",
+        "اختبارات تقييم مستوى وشهادة إنجاز عند إنهاء المسار",
+        "متابعة مباشرة مع المعلم وتعديل الخطة حسب التقدّم",
+      ],
+      ctaLabel: "تفعيل عبر الدعم الفني",
+    },
+    {
+      id: "plan-vip",
+      name: "خطة المتابعة الخاصة VIP",
+      badge: "إشراف فردي",
+      subtitle: "برنامج مكثّف بمتابعة فردية خاصة وجدول مرن مع المعلم",
+      priceMonthly: 85,
+      oldPriceMonthly: 110,
+      currency: "دولار",
+      durationLabel: "شهرياً",
+      featured: false,
+      isActive: true,
+      features: [
+        "جميع مزايا الخطة الشاملة بلا قيود",
+        "خطة دراسة شخصية وفق عمر الطالب ومستواه",
+        "تصحيح فردي وأولوية قصوى في الرد والاستشارات",
+        "تقرير تقدّم دوري مفصّل للطالب وولي الأمر",
+      ],
+      ctaLabel: "تحدّث مع الدعم للباقة الخاصة",
+    },
+  ],
+};
+
+function sanitizePlansConfig(raw: any): PlansAndSupportConfig {
+  if (!raw || typeof raw !== "object") return DEFAULT_PLANS_CONFIG;
+  const s = (v: unknown, fb: string, max = 500) => {
+    const t = String(v ?? "").trim();
+    return t ? t.slice(0, max) : fb;
+  };
+  const rawPlans = Array.isArray(raw.plans) ? raw.plans : DEFAULT_PLANS_CONFIG.plans;
+  const plans: MonthlyPlanItem[] = rawPlans.slice(0, 12).map((p: any, i: number) => ({
+    id: String(p?.id || `plan-${i + 1}`).trim().slice(0, 50),
+    name: s(p?.name, `خطة ${i + 1}`, 80),
+    badge: String(p?.badge ?? "").trim().slice(0, 40),
+    subtitle: String(p?.subtitle ?? "").trim().slice(0, 220),
+    priceMonthly: Math.max(0, Number(p?.priceMonthly ?? 0) || 0),
+    oldPriceMonthly: p?.oldPriceMonthly ? Math.max(0, Number(p.oldPriceMonthly) || 0) : null,
+    currency: s(p?.currency, "دولار", 24),
+    durationLabel: s(p?.durationLabel, "شهرياً", 30),
+    featured: Boolean(p?.featured),
+    isActive: p?.isActive !== false,
+    features: Array.isArray(p?.features)
+      ? p.features.map((f: any) => String(f ?? "").trim()).filter(Boolean).slice(0, 15)
+      : [],
+    ctaLabel: s(p?.ctaLabel, "التحدث مع الدعم للاشتراك", 60),
+  }));
+  return {
+    directSubscriptionEnabled: Boolean(raw.directSubscriptionEnabled),
+    unavailableNotice: s(raw.unavailableNotice, DEFAULT_PLANS_CONFIG.unavailableNotice, 400),
+    supportTitle: s(raw.supportTitle, DEFAULT_PLANS_CONFIG.supportTitle, 100),
+    supportIntro: s(raw.supportIntro, DEFAULT_PLANS_CONFIG.supportIntro, 400),
+    supportWhatsapp: String(raw.supportWhatsapp ?? "").trim().slice(0, 40),
+    supportEmail: String(raw.supportEmail ?? "").trim().slice(0, 100),
+    supportHours: s(raw.supportHours, DEFAULT_PLANS_CONFIG.supportHours, 120),
+    supportButtonLabel: s(raw.supportButtonLabel, DEFAULT_PLANS_CONFIG.supportButtonLabel, 60),
+    plans: plans.length ? plans : DEFAULT_PLANS_CONFIG.plans,
+    updatedAt: String(raw.updatedAt ?? ""),
+  };
+}
+
+export async function getPlansAndSupportConfig(): Promise<PlansAndSupportConfig> {
+  try {
+    const { data } = await supabaseQuery<any[]>(
+      `student_portal_profiles?student_id=eq.${enc(PLANS_STORE_ID)}&select=settings&limit=1`,
+    );
+    const saved = data?.[0]?.settings?.plansConfig;
+    if (saved && typeof saved === "object") return sanitizePlansConfig(saved);
+  } catch (err) {
+    logger.warn({ err }, "getPlansAndSupportConfig fallback to default");
+  }
+  return DEFAULT_PLANS_CONFIG;
+}
+
+export async function savePlansAndSupportConfig(raw: any): Promise<PlansAndSupportConfig> {
+  const clean = { ...sanitizePlansConfig(raw), updatedAt: new Date().toISOString() };
+  const { data: existingRows } = await supabaseQuery<any[]>(
+    `student_portal_profiles?student_id=eq.${enc(PLANS_STORE_ID)}&select=student_id,settings&limit=1`,
+  );
+  const existing = existingRows?.[0] || null;
+  const prevSettings =
+    existing?.settings && typeof existing.settings === "object" && !Array.isArray(existing.settings)
+      ? existing.settings
+      : {};
+  const nextSettings = { ...prevSettings, plansConfig: clean };
+  const nowIso = new Date().toISOString();
+  if (existing) {
+    await supabaseQuery(`student_portal_profiles?student_id=eq.${enc(PLANS_STORE_ID)}`, {
+      method: "PATCH",
+      body: { settings: nextSettings, updated_at: nowIso },
+    });
+  } else {
+    await supabaseQuery("student_portal_profiles?on_conflict=student_id", {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates" },
+      body: [{ student_id: PLANS_STORE_ID, settings: nextSettings, bio: "إعدادات الخطط والدعم الفني", updated_at: nowIso }],
+    });
+  }
+  return clean;
+}
+
+router.get("/plans", async (_req, res) => {
+  const cfg = await getPlansAndSupportConfig();
+  res.json({
+    ...cfg,
+    plans: cfg.plans.filter((p) => p.isActive),
+  });
+});
+
+router.get("/teacher/plans", requireAdmin, async (_req, res) => {
+  const cfg = await getPlansAndSupportConfig();
+  res.json(cfg);
+});
+
+router.put("/teacher/plans", requireAdmin, async (req, res) => {
+  try {
+    const saved = await savePlansAndSupportConfig(req.body);
+    res.json({ ok: true, config: saved });
+  } catch (err: any) {
+    logger.error({ err }, "PUT /teacher/plans failed");
+    res.status(500).json({ error: "تعذر حفظ الخطط الشهرية وإعدادات الدعم" });
+  }
+});
+
+/** إرسال تذكرة دعم فني — تعمل من شاشة ما بعد التسجيل أو من داخل حساب الطالب */
+router.post("/support/ticket", async (req, res) => {
+  try {
+    const { resolveProfileFromSession } = await import("./platform");
+    const sessionProfile = await resolveProfileFromSession(req.cookies?.supabase_access_token);
+    const bodyObj = (req.body || {}) as Record<string, any>;
+    const subject = String(bodyObj.subject || "استفسار الدعم الفني").trim().slice(0, 80);
+    const body = String(bodyObj.body || "").trim().slice(0, 1200);
+    if (!body) {
+      res.status(400).json({ error: "اكتب رسالتك أو استفسارك أولاً." });
+      return;
+    }
+    const senderName = String(sessionProfile?.full_name || bodyObj.name || "طالب جديد").trim().slice(0, 80);
+    const senderEmail = String(sessionProfile?.email || bodyObj.email || "").trim().slice(0, 100);
+    const senderPhone = String(sessionProfile?.phone || bodyObj.phone || "").trim().slice(0, 40);
+    const planName = String(bodyObj.planName || "").trim().slice(0, 80);
+    const extraPrefix = [
+      planName ? `[الخطة: ${planName}]` : "",
+      senderEmail ? `[البريد: ${senderEmail}]` : "",
+      senderPhone ? `[الهاتف: ${senderPhone}]` : "",
+    ].filter(Boolean).join(" ");
+    const fullBody = extraPrefix ? `${extraPrefix}\n${body}` : body;
+    const studentId = String(sessionProfile?.id || senderEmail || `guest-${Date.now()}`);
+
+    const { data, error } = await supabaseQuery<any[]>("student_messages", {
+      method: "POST",
+      body: {
+        student_id: studentId,
+        student_name: senderName,
+        student_grade: sessionProfile?.grade || "التأسيس",
+        subject,
+        body: fullBody,
+        status: "open",
+      },
+    });
+    if (error) {
+      res.status(500).json({ error: "تعذر إرسال التذكرة الآن. حاول مرة أخرى." });
+      return;
+    }
+    res.json({ ok: true, ticket: data?.[0] || null, message: "تم إرسال رسالتك إلى فريق الدعم الفني والأستاذ بنجاح." });
+  } catch (err: any) {
+    logger.error({ err }, "POST /support/ticket failed");
+    res.status(500).json({ error: "تعذر إرسال طلب الدعم الفني" });
+  }
+});
+
+/** قرار الأستاذ بخصوص طلب التأسيس: قبول (يفتح التأسيس) أو رفض أو إعادة للمراجعة */
+router.post("/teacher/foundation/applications/:userId/decision", requireAdmin, async (req, res) => {
+  try {
+    const userId = String(req.params.userId || "").trim();
+    const rawDecision = String(req.body?.decision || "").trim();
+    const reason = String(req.body?.reason || "").trim().slice(0, 400);
+    if (!userId || !["approved", "rejected", "pending"].includes(rawDecision)) {
+      res.status(400).json({ error: "معرّف الطالب أو القرار غير صحيح" });
+      return;
+    }
+    const decision = rawDecision as "approved" | "rejected" | "pending";
+    const { data: portalRows } = await supabaseQuery<any[]>(
+      `student_portal_profiles?student_id=eq.${enc(userId)}&select=settings&limit=1`,
+    );
+    const existingIntake = portalRows?.[0]?.settings?.foundationIntake || {};
+    const updatedIntake = await saveFoundationIntake(userId, {
+      ...existingIntake,
+      status: decision,
+      reviewedAt: new Date().toISOString(),
+      rejectionReason: decision === "rejected" ? (reason || "لم يتم قبول الطلب حالياً، تواصل مع الدعم الفني لمزيد من التفاصيل.") : "",
+    });
+
+    await supabaseQuery(`profiles?id=eq.${enc(userId)}`, {
+      method: "PATCH",
+      body: {
+        status: decision === "approved" ? "نشط" : decision === "rejected" ? "مرفوض" : "قيد المراجعة",
+      },
+    }).catch(() => {});
+
+    if (decision === "approved") {
+      await enrollUserInVisibleFoundation(userId);
+    } else {
+      await supabaseQuery(`foundation_members?user_id=eq.${enc(userId)}`, {
+        method: "DELETE",
+      }).catch(() => {});
+      invalidateFoundationAccess(null, userId);
+    }
+
+    res.json({
+      ok: true,
+      decision,
+      intake: updatedIntake,
+      message:
+        decision === "approved"
+          ? "تم قبول الطلب وتفعيل التأسيس للطالب بنجاح"
+          : decision === "rejected"
+            ? "تم رفض الطلب وإبقاء المحتوى مغلقاً"
+            : "تمت إعادة الطلب للمراجعة",
+    });
+  } catch (err: any) {
+    logger.error({ err }, "POST foundation application decision failed");
+    res.status(500).json({ error: "تعذر تنفيذ قرار الطلب" });
+  }
+});
+
+// ============================================================================
+// نظام التخزين السحابي الموزع للتأسيس (5 وحدات Supabase × 1 جيجابايت)
+// ============================================================================
+
+router.get("/teacher/foundation/storage/status", requireAdmin, async (req, res) => {
+  try {
+    const live = String(req.query.live || "") === "1";
+    const [shards, files] = await Promise.all([
+      getFoundationShardsStatus(live),
+      getRecentFoundationFiles(60),
+    ]);
+    const totalQuotaBytes = shards.reduce((s, x) => s + x.quotaBytes, 0);
+    const totalUsedBytes = shards.reduce((s, x) => s + x.usedBytes, 0);
+    const totalRemainingBytes = Math.max(0, totalQuotaBytes - totalUsedBytes);
+    const totalSavedBytes = files.reduce((s, x) => s + (x.savedBytes || 0), 0);
+    res.json({
+      ok: true,
+      quotaPerShardBytes: SHARD_QUOTA_BYTES,
+      totalQuotaBytes,
+      totalUsedBytes,
+      totalRemainingBytes,
+      totalSavedBytes,
+      totalFiles: shards.reduce((s, x) => s + x.filesCount, 0),
+      shards,
+      files,
+    });
+  } catch (err: any) {
+    logger.error({ err }, "GET foundation storage status failed");
+    res.status(500).json({ error: "تعذر جلب حالة وحدات التخزين" });
+  }
+});
+
+router.post("/teacher/foundation/storage/sign", requireAdmin, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const fileName = String(b.fileName || "file");
+    const mediaType = (b.mediaType || "document") as FoundationMediaType;
+    const storedBytes = Math.max(1, Number(b.storedBytes || 1024));
+    const preferredShardId = b.preferredShardId ? Number(b.preferredShardId) : undefined;
+    const signed = await createFoundationSignedUpload({
+      fileName,
+      mediaType,
+      storedBytes,
+      preferredShardId,
+    });
+    res.json({ ok: true, ...signed });
+  } catch (err: any) {
+    logger.error({ err }, "POST foundation storage sign failed");
+    res.status(500).json({ error: err?.message || "تعذر تجهيز رابط الرفع" });
+  }
+});
+
+router.post("/teacher/foundation/storage/confirm", requireAdmin, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const shardId = Number(b.shardId);
+    const objectPath = String(b.objectPath || "");
+    const publicUrl = String(b.publicUrl || "");
+    if (!shardId || !objectPath || !publicUrl) {
+      res.status(400).json({ error: "بيانات تأكيد التخزين ناقصة" });
+      return;
+    }
+    const result = await recordFoundationFileUpload({
+      shardId,
+      objectPath,
+      publicUrl,
+      fileName: String(b.fileName || "file"),
+      mediaType: (b.mediaType || "document") as FoundationMediaType,
+      mimeType: String(b.mimeType || "application/octet-stream"),
+      originalBytes: Math.max(0, Number(b.originalBytes || 0)),
+      storedBytes: Math.max(0, Number(b.storedBytes || 0)),
+      compressionNote: String(b.compressionNote || ""),
+    });
+    res.json({ ok: true, ...result });
+  } catch (err: any) {
+    logger.error({ err }, "POST foundation storage confirm failed");
+    res.status(500).json({ error: "تعذر تسجيل الملف في سجل التخزين" });
+  }
+});
+
+router.post("/teacher/foundation/storage/upload", requireAdmin, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const rawFile = String(b.file || "");
+    if (!rawFile) {
+      res.status(400).json({ error: "ملف غير صالح للرفع" });
+      return;
+    }
+    const comma = rawFile.indexOf(",");
+    const base64 = comma >= 0 ? rawFile.slice(comma + 1) : rawFile;
+    const buffer = Buffer.from(base64, "base64");
+    if (!buffer.length) {
+      res.status(400).json({ error: "محتوى الملف فارغ" });
+      return;
+    }
+    const result = await uploadFoundationBufferToShard({
+      buffer,
+      fileName: String(b.fileName || `file-${Date.now()}`),
+      mediaType: (b.mediaType || "document") as FoundationMediaType,
+      mimeType: String(b.mimeType || "application/octet-stream"),
+      originalBytes: Math.max(buffer.length, Number(b.originalBytes || buffer.length)),
+      compressionNote: String(b.compressionNote || ""),
+      preferredShardId: b.preferredShardId ? Number(b.preferredShardId) : undefined,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err: any) {
+    logger.error({ err }, "POST foundation storage upload failed");
+    res.status(500).json({ error: err?.message || "تعذر رفع الملف إلى تخزين التأسيس" });
+  }
+});
+
+router.delete("/teacher/foundation/storage/file", requireAdmin, async (req, res) => {
+  try {
+    const id = req.query.id || req.body?.id;
+    const publicUrl = req.query.url || req.body?.url || req.body?.publicUrl;
+    if (!id && !publicUrl) {
+      res.status(400).json({ error: "حدد معرف الملف أو رابطه" });
+      return;
+    }
+    await deleteFoundationStoredFile({
+      id: id ? String(id) : undefined,
+      publicUrl: publicUrl ? String(publicUrl) : undefined,
+    });
+    res.json({ ok: true, message: "تم حذف الملف وتحرير مساحته بنجاح" });
+  } catch (err: any) {
+    logger.error({ err }, "DELETE foundation storage file failed");
+    res.status(500).json({ error: "تعذر حذف الملف" });
   }
 });
 

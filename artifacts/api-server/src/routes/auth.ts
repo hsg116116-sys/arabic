@@ -17,6 +17,15 @@ import {
 } from "../lib/supabase-auth";
 import { checkEmailAllowed, checkFullNameAllowed } from "../lib/email-policy";
 import { getAdminEmails, getOwnerEmail } from "./platform";
+import {
+  enrollUserInVisibleFoundation,
+  normalizeFoundationIntake,
+  saveFoundationIntake,
+} from "./foundation";
+
+function isFoundationTrack(branch?: unknown, grade?: unknown): boolean {
+  return String(branch || "").includes("تأسيس") || String(grade || "").trim() === "التأسيس";
+}
 
 const router: IRouter = Router();
 
@@ -421,17 +430,24 @@ router.post("/auth/register", rateLimitAuth, async (req, res): Promise<void> => 
       return;
     }
     const existingAuth = await findAuthUserByEmail(email);
+    const isFoundation = isFoundationTrack(parsed.data.branch, parsed.data.grade);
+    const foundationIntake = isFoundation && parsed.data.foundationIntake
+      ? normalizeFoundationIntake(parsed.data.foundationIntake)
+      : null;
+    const fndSchool = [foundationIntake?.country, foundationIntake?.city].filter(Boolean).join(" - ");
+    const resolvedPhone = parsed.data.phone || foundationIntake?.phone || "";
+    const resolvedSchool = isFoundation ? (parsed.data.school || fndSchool || "مسار التأسيس") : (parsed.data.school || "مدرسة وايلد");
     const linkPayload = {
       full_name: fullName,
       role: "student",
       student_number: parsed.data.studentNumber || "",
-      school: parsed.data.school || "مدرسة وايلد",
-      branch: parsed.data.branch || "المسار الأكاديمي",
-      grade: parsed.data.grade || "الصف العاشر",
-      section: parsed.data.section || "أ",
+      school: resolvedSchool,
+      branch: isFoundation ? "التأسيس" : (parsed.data.branch || "المسار الأكاديمي"),
+      grade: isFoundation ? (parsed.data.grade || "التأسيس") : (parsed.data.grade || "الصف العاشر"),
+      section: parsed.data.section || (isFoundation && foundationIntake?.arabicSelfLevel ? foundationIntake.arabicSelfLevel : "أ"),
       gender: parsed.data.gender || "طالب",
-      phone: parsed.data.phone || "",
-      status: "نشط",
+      phone: resolvedPhone,
+      status: isFoundation && foundationIntake && foundationIntake.status !== "approved" ? "قيد المراجعة" : "نشط",
     };
     let linkedAuthId = existingProfile.id;
     if (existingAuth) {
@@ -447,7 +463,12 @@ router.post("/auth/register", rateLimitAuth, async (req, res): Promise<void> => 
       const upd = await updateAuthUser(existingAuth.id, {
         password: parsed.data.password,
         email_confirm: true,
-        user_metadata: { ...meta, full_name: fullName, pending_activation: false },
+        user_metadata: {
+          ...meta,
+          full_name: fullName,
+          pending_activation: false,
+          ...(foundationIntake ? { foundation_intake: foundationIntake } : {}),
+        },
       });
       if (!upd.ok) {
         res.status(400).json({ error: "تعذر تفعيل الحساب. حاول مرة أخرى." });
@@ -458,7 +479,10 @@ router.post("/auth/register", rateLimitAuth, async (req, res): Promise<void> => 
         id: existingProfile.id,
         email,
         password: parsed.data.password,
-        metadata: { full_name: fullName },
+        metadata: {
+          full_name: fullName,
+          ...(foundationIntake ? { foundation_intake: foundationIntake } : {}),
+        },
       });
       if (!created.ok) {
         const already = /already|exists|registered/i.test(created.error);
@@ -478,6 +502,13 @@ router.post("/auth/register", rateLimitAuth, async (req, res): Promise<void> => 
     );
     if (linkError) {
       logger.error({ linkError }, "Failed to update existing profile after signup");
+    }
+    if (isFoundation) {
+      const shouldAutoEnroll = !foundationIntake || foundationIntake.status === "approved";
+      await Promise.all([
+        ...(shouldAutoEnroll ? [enrollUserInVisibleFoundation(existingProfile.id)] : []),
+        ...(foundationIntake ? [saveFoundationIntake(existingProfile.id, foundationIntake)] : []),
+      ]);
     }
     const { response: tokRes, data: tokData } = await supabaseRequest(
       "token?grant_type=password",
@@ -505,18 +536,30 @@ router.post("/auth/register", rateLimitAuth, async (req, res): Promise<void> => 
     return;
   }
 
+  const isFoundationSignup = isFoundationTrack(parsed.data.branch, parsed.data.grade);
+  const foundationIntakeNew = isFoundationSignup && parsed.data.foundationIntake
+    ? normalizeFoundationIntake(parsed.data.foundationIntake)
+    : null;
+  const fndSchoolNew = [foundationIntakeNew?.country, foundationIntakeNew?.city].filter(Boolean).join(" - ");
+  const resolvedPhoneNew = parsed.data.phone || foundationIntakeNew?.phone || "";
+  const resolvedSchoolNew = isFoundationSignup
+    ? (parsed.data.school || fndSchoolNew || "مسار التأسيس")
+    : (parsed.data.school || "مدرسة وايلد");
+  const resolvedSectionNew = parsed.data.section || (isFoundationSignup && foundationIntakeNew?.arabicSelfLevel ? foundationIntakeNew.arabicSelfLevel : "أ");
+
   const { response, data } = await supabaseRequest("signup", {
     email,
     password: parsed.data.password,
     data: {
       full_name: fullName,
       student_number: parsed.data.studentNumber,
-      school: parsed.data.school,
-      branch: parsed.data.branch,
-      grade: parsed.data.grade,
-      section: parsed.data.section,
+      school: resolvedSchoolNew,
+      branch: isFoundationSignup ? "التأسيس" : parsed.data.branch,
+      grade: isFoundationSignup ? (parsed.data.grade || "التأسيس") : parsed.data.grade,
+      section: resolvedSectionNew,
       gender: parsed.data.gender,
-      phone: parsed.data.phone,
+      phone: resolvedPhoneNew,
+      ...(foundationIntakeNew ? { foundation_intake: foundationIntakeNew } : {}),
     },
   });
 
@@ -538,19 +581,20 @@ router.post("/auth/register", rateLimitAuth, async (req, res): Promise<void> => 
   const newUserId = typeof data.user === "object" && data.user !== null
     ? String((data.user as Record<string, unknown>).id ?? "")
     : "";
+  const isFoundationNew = isFoundationSignup;
   const profilePayload = {
     id: newUserId,
     email,
     full_name: fullName,
     role: "student",
     student_number: parsed.data.studentNumber || "",
-    school: parsed.data.school || "مدرسة وايلد",
-    branch: parsed.data.branch || "المسار الأكاديمي",
-    grade: parsed.data.grade || "الصف العاشر",
-    section: parsed.data.section || "أ",
+    school: resolvedSchoolNew,
+    branch: isFoundationNew ? "التأسيس" : (parsed.data.branch || "المسار الأكاديمي"),
+    grade: isFoundationNew ? (parsed.data.grade || "التأسيس") : (parsed.data.grade || "الصف العاشر"),
+    section: resolvedSectionNew,
     gender: parsed.data.gender || "طالب",
-    phone: parsed.data.phone || "",
-    status: "نشط",
+    phone: resolvedPhoneNew,
+    status: isFoundationNew && foundationIntakeNew && foundationIntakeNew.status !== "approved" ? "قيد المراجعة" : "نشط",
   };
   if (newUserId) {
     try {
@@ -562,7 +606,13 @@ router.post("/auth/register", rateLimitAuth, async (req, res): Promise<void> => 
     } catch (err) {
       logger.error({ err }, "Failed to create profile after signup");
     }
-    // لا دخول تلقائي للتأسيس — يضيفه الأستاذ يدوياً من نافذة «من يرى التأسيس؟»
+    if (isFoundationNew) {
+      const shouldAutoEnroll = !foundationIntakeNew || foundationIntakeNew.status === "approved";
+      await Promise.all([
+        ...(shouldAutoEnroll ? [enrollUserInVisibleFoundation(newUserId)] : []),
+        ...(foundationIntakeNew ? [saveFoundationIntake(newUserId, foundationIntakeNew)] : []),
+      ]);
+    }
   }
 
   // إن كان مشروع Supabase يشترط تأكيد البريد فلا جلسة من signup — نؤكّده من
@@ -906,18 +956,29 @@ router.get("/auth/me", async (req, res) => {
 
   const role = String(profile?.role || (metadata.role as string) || "student");
   const isStaff = role === "admin" || role === "observer";
+  const branchStr = String(profile?.branch || "");
+  const gradeStr = String(profile?.grade || "");
+  const curriculum = isFoundationTrack(branchStr, gradeStr)
+    ? "التأسيس"
+    : branchStr.includes("خليجي")
+      ? "المنهج الخليجي"
+      : "المنهج الفلسطيني";
 
   res.json({
     authenticated: true,
     needsSetup: isStaff ? false : profileNeedsSetup(profile),
     role,
     isOwner,
+    curriculum,
     user: {
       id: userId,
       email: String(user.email ?? ""),
       fullName: String(metadata.full_name ?? metadata.name ?? profile?.full_name ?? ""),
       avatarUrl: syncedPic || String(profile?.avatar_url ?? ""),
       role,
+      branch: branchStr,
+      grade: gradeStr,
+      curriculum,
     },
   });
 });
@@ -944,18 +1005,23 @@ router.post("/auth/complete-profile", async (req, res): Promise<void> => {
   const existingProfile = userId ? await fetchProfileById(userId) : null;
 
   const body = (req.body ?? {}) as Record<string, any>;
+  const isFoundationComplete = isFoundationTrack(body.branch, body.grade);
+  const foundationIntakeComplete = isFoundationComplete && body.foundationIntake
+    ? normalizeFoundationIntake(body.foundationIntake)
+    : null;
+  const completeLoc = [foundationIntakeComplete?.country, foundationIntakeComplete?.city].filter(Boolean).join(" - ");
   const profile = {
     id: userId,
     email: userEmail,
     full_name: String(body.fullName ?? "").trim(),
     role: String(existingProfile?.role || "student"),
     student_number: String(body.studentNumber ?? existingProfile?.student_number ?? ""),
-    school: String(body.school ?? "").trim(),
-    branch: String(body.branch ?? existingProfile?.branch ?? "المسار الأكاديمي"),
-    grade: String(body.grade ?? "").trim(),
-    section: String(body.section ?? existingProfile?.section ?? "أ"),
-    gender: String(body.gender ?? ""),
-    phone: String(body.phone ?? ""),
+    school: isFoundationComplete ? (String(body.school ?? "").trim() || completeLoc || "مسار التأسيس") : String(body.school ?? "").trim(),
+    branch: isFoundationComplete ? "التأسيس" : String(body.branch ?? existingProfile?.branch ?? "المسار الأكاديمي"),
+    grade: isFoundationComplete ? (String(body.grade ?? "").trim() || "التأسيس") : String(body.grade ?? "").trim(),
+    section: String(body.section ?? existingProfile?.section ?? (foundationIntakeComplete?.arabicSelfLevel || "أ")),
+    gender: String(body.gender ?? "") || (isFoundationComplete ? "طالب" : ""),
+    phone: String(body.phone ?? foundationIntakeComplete?.phone ?? ""),
     status: String(existingProfile?.status || "نشط"),
     ...(existingProfile ? {} : { avatar_url: String(meta.avatar_url ?? meta.picture ?? "") }),
   };
@@ -997,6 +1063,12 @@ router.post("/auth/complete-profile", async (req, res): Promise<void> => {
     res.status(500).json({ error: "تعذر حفظ بيانات الحساب. حاول مرة أخرى." });
     return;
   }
+  if (isFoundationComplete) {
+    await Promise.all([
+      enrollUserInVisibleFoundation(userId),
+      ...(foundationIntakeComplete ? [saveFoundationIntake(userId, foundationIntakeComplete)] : []),
+    ]);
+  }
 
   try {
     await fetch(`${SUPABASE_URL.replace(/\/+$/, "")}/auth/v1/user`, {
@@ -1015,6 +1087,7 @@ router.post("/auth/complete-profile", async (req, res): Promise<void> => {
           section: profile.section,
           branch: profile.branch,
           phone: profile.phone,
+          ...(foundationIntakeComplete ? { foundation_intake: foundationIntakeComplete } : {}),
         },
       }),
     });

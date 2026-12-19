@@ -73,6 +73,7 @@ import {
   Link2,
   Library,
   Lightbulb,
+  Database,
   Lock,
   LockOpen,
   LogOut,
@@ -161,6 +162,11 @@ import {
   SOURCE_LIMITS,
   type SourceContainer,
 } from '@/lib/source-build';
+import { FoundationStorageDashboard } from '@/components/FoundationStorageDashboard';
+import {
+  formatStorageBytes,
+  uploadFoundationFile,
+} from '@/lib/foundation-media-compress';
 
 // تخفيف استهلاك Supabase: لا إعادة جلب مع كل تركيز نافذة، وصلاحية 3 دقائق للبيانات
 const queryClient = new QueryClient({
@@ -329,14 +335,22 @@ function goRegister(setLocation: (to: string) => void) {
   setLocation('/register');
 }
 
-function redirectAfterAuth(setLocation: (to: string) => void, fallback = '/student') {
+function redirectAfterAuth(setLocation: (to: string) => void, fallback = '/student', preferFallback = false) {
   const next = takeReturnUrl();
   fetchAuthMe()
     .then((me) => {
       if (!me.authenticated) { setLocation(fallback); return; }
       if (me.needsSetup) { setLocation('/auth/complete'); return; }
       if (isStaffRole(me.role)) { setLocation('/teacher'); return; }
-      setLocation(next && next.startsWith('/student') ? next : fallback);
+      if (preferFallback && fallback.startsWith('/student')) {
+        setLocation(fallback);
+        return;
+      }
+      const defaultTarget =
+        me.curriculum === 'التأسيس' || me.user?.branch === 'التأسيس' || me.user?.grade === 'التأسيس'
+          ? '/student/foundation'
+          : fallback;
+      setLocation(next && next.startsWith('/student') ? next : defaultTarget);
     })
     .catch(() => setLocation(fallback));
 }
@@ -572,6 +586,7 @@ const navTeacher = [
   { href: '/teacher/report', label: 'كشف العلامات', icon: Award },
   { href: '/teacher/announcements', label: 'الإعلانات', icon: Bell },
   { href: '/teacher/messages', label: 'رسائل الطلاب', icon: MessagesSquare },
+  { href: '/teacher/plans', label: 'الخطط والدعم', icon: Trophy },
   { href: '/teacher/challenges', label: 'التحديات والنقاط', icon: Medal },
   { href: '/teacher/settings', label: 'هوية المنصة', icon: Settings },
 ];
@@ -1895,8 +1910,11 @@ function Home({ initialView = 'gate' }: { initialView?: 'gate' | 'login' | 'regi
     school: string;
     grade: string;
     gender: string;
-    curriculum?: 'المنهج الفلسطيني' | 'المنهج الخليجي';
+    phone?: string;
+    curriculum?: 'المنهج الفلسطيني' | 'المنهج الخليجي' | 'التأسيس';
+    foundationIntake?: Record<string, unknown>;
   }) => {
+    const isFoundation = payload.curriculum === 'التأسيس' || payload.grade === 'التأسيس';
     await jsonFetch('/api/auth/register', {
       method: 'POST',
       body: {
@@ -1904,12 +1922,15 @@ function Home({ initialView = 'gate' }: { initialView?: 'gate' | 'login' | 'regi
         email: payload.email,
         password: payload.password,
         studentNumber: '',
-        school: payload.school,
-        branch: payload.curriculum || 'المنهج الفلسطيني',
-        grade: payload.grade,
-        section: 'أ',
+        school: isFoundation ? (payload.school || 'مسار التأسيس') : payload.school,
+        branch: isFoundation ? 'التأسيس' : (payload.curriculum || 'المنهج الفلسطيني'),
+        grade: isFoundation ? 'التأسيس' : payload.grade,
+        section: isFoundation && payload.foundationIntake?.arabicSelfLevel
+          ? String(payload.foundationIntake.arabicSelfLevel)
+          : 'أ',
         gender: payload.gender,
-        phone: '',
+        phone: payload.phone || String(payload.foundationIntake?.phone || ''),
+        ...(isFoundation && payload.foundationIntake ? { foundationIntake: payload.foundationIntake } : {}),
       },
     });
   };
@@ -1929,9 +1950,9 @@ function Home({ initialView = 'gate' }: { initialView?: 'gate' | 'login' | 'regi
       onLogin={handleLogin}
       onForgotPassword={handleForgotPassword}
       onRegister={handleRegister}
-      onAuthSuccess={() => {
+      onAuthSuccess={(targetPath?: string) => {
         resetAuthGate();
-        redirectAfterAuth(setLocation);
+        redirectAfterAuth(setLocation, targetPath || '/student', Boolean(targetPath));
       }}
     />
   );
@@ -2093,6 +2114,7 @@ function CompleteProfilePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [initial, setInitial] = useState({ fullName: '', email: '' });
+  const [track, setTrack] = useState<'المنهج الفلسطيني' | 'المنهج الخليجي' | 'التأسيس'>('المنهج الفلسطيني');
 
   useEffect(() => {
     let cancelled = false;
@@ -2101,7 +2123,11 @@ function CompleteProfilePage() {
         const me = await fetchAuthMe();
         if (cancelled) return;
         if (!me.authenticated) { setLocation('/login'); return; }
-        if (!me.needsSetup) { window.location.replace(isStaffRole(me.role) ? '/teacher' : '/student'); return; }
+        if (!me.needsSetup) {
+          const isFoundation = me.curriculum === 'التأسيس' || me.user?.branch === 'التأسيس' || me.user?.grade === 'التأسيس';
+          window.location.replace(isStaffRole(me.role) ? '/teacher' : isFoundation ? '/student/foundation' : '/student');
+          return;
+        }
         setInitial({ fullName: me.user?.fullName || '', email: me.user?.email || '' });
         setLoading(false);
       } catch {
@@ -2114,23 +2140,24 @@ function CompleteProfilePage() {
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
+    const isFoundation = track === 'التأسيس';
     setMessage('');
     setSaving(true);
     jsonFetch('/api/auth/complete-profile', {
       method: 'POST',
       body: {
         fullName: String(data.get('fullName') || initial.fullName),
-        gender: String(data.get('gender') ?? ''),
-        grade: String(data.get('grade') ?? ''),
-        school: String(data.get('school') ?? ''),
+        gender: String(data.get('gender') ?? 'طالب'),
+        grade: isFoundation ? 'التأسيس' : String(data.get('grade') ?? ''),
+        school: isFoundation ? 'مسار التأسيس' : String(data.get('school') ?? ''),
         section: String(data.get('section') ?? 'أ'),
-        branch: 'المسار الأكاديمي',
+        branch: isFoundation ? 'التأسيس' : track,
         phone: String(data.get('phone') ?? ''),
       },
     })
       .then(() => {
         resetAuthGate();
-        window.location.replace('/student');
+        window.location.replace(isFoundation ? '/student/foundation' : '/student');
       })
       .catch((err: Error) => setMessage(friendlyAuthError(err, 'تعذر حفظ بياناتك الآن. حاول مرة أخرى.')))
       .finally(() => setSaving(false));
@@ -2153,16 +2180,44 @@ function CompleteProfilePage() {
         {initial.email && <span> الوارد منها تسجيلك: <strong className="text-accent-foreground" dir="ltr">{initial.email}</strong></span>}
       </p>
       <form onSubmit={submit} className="mt-6 space-y-4">
+        <div>
+          <label className="mb-2 block text-xs font-extrabold text-foreground/80">اختر المسار التعليمي</label>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {([
+              { id: 'المنهج الفلسطيني' as const, label: '🇵🇸 المنهج الفلسطيني' },
+              { id: 'التأسيس' as const, label: '📖 التأسيس الشامل' },
+              { id: 'المنهج الخليجي' as const, label: '🌴 المنهج الخليجي' },
+            ]).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTrack(item.id)}
+                className={`rounded-2xl border px-3 py-2.5 text-sm font-extrabold transition ${
+                  track === item.id
+                    ? 'border-primary bg-primary/10 text-primary shadow-sm'
+                    : 'border-border bg-white text-foreground/75 hover:bg-muted/40'
+                }`}
+                data-testid={`button-complete-track-${item.id}`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
         <Field name="fullName" label="الاسم الكامل (اسم المستخدم)" placeholder="اكتب الاسم الثلاثي أو الرباعي — إلزامي" testId="input-complete-name" />
         <div className="grid gap-4 sm:grid-cols-2">
           <SelectField name="gender" label="طالب أم طالبة؟" options={['طالب', 'طالبة']} testId="select-complete-gender" />
-          <LiveSelectField name="grade" label="الصف الدراسي" kind="grade" testId="select-complete-grade" />
-          <LiveSelectField name="school" label="المدرسة" kind="school" testId="select-complete-school" />
+          {track !== 'التأسيس' && (
+            <>
+              <LiveSelectField name="grade" label="الصف الدراسي" kind="grade" testId="select-complete-grade" />
+              <LiveSelectField name="school" label="المدرسة" kind="school" testId="select-complete-school" />
+            </>
+          )}
           <Field name="phone" label="رقم الهاتف (اختياري)" placeholder="059xxxxxxx" testId="input-complete-phone" />
         </div>
         {message && <p className="auth-new__note auth-new__note--warn">{message}</p>}
         <Button type="submit" disabled={saving} className="mt-2 w-full py-3.5" data-testid="button-complete-profile">
-          {saving ? 'جارٍ حفظ بياناتك...' : 'دخول إلى مساحتي'} <ArrowLeft size={17} />
+          {saving ? 'جارٍ حفظ بياناتك...' : track === 'التأسيس' ? 'دخول إلى التأسيس الشامل' : 'دخول إلى مساحتي'} <ArrowLeft size={17} />
         </Button>
       </form>
     </AuthLayout>
@@ -5366,8 +5421,15 @@ function StudentsPage() {
   const schoolsFromData = report.data?.schools?.length ? report.data.schools : SCHOOLS;
   const gradesFromData = report.data?.grades?.length ? report.data.grades : GRADES;
   const knownSchools = useMemo(() => [...new Set([...SCHOOLS, ...schoolsFromData])], [schoolsFromData]);
-  /** مدارس لم تُسجَّل في الكتالوج بعد (بيانات قديمة) — نعرضها وننبّه */
-  const straySchools = useMemo(() => schoolsFromData.filter((s) => !SCHOOLS.includes(s)), [schoolsFromData]);
+  /** مدارس لم تُسجَّل في الكتالوج بعد (نستثني طلاب التأسيس لأن حقلهم يحتوي الدولة والمدينة) */
+  const straySchools = useMemo(() => {
+    const nonFndSchools = new Set(
+      allReportStudents
+        .filter((st) => st.grade !== 'التأسيس' && st.school && st.school !== 'مسار التأسيس')
+        .map((st) => st.school),
+    );
+    return Array.from(nonFndSchools).filter((s) => !SCHOOLS.includes(s));
+  }, [allReportStudents]);
 
   const exportExcel = (bundle: { students: ReportStudent[]; schools: string[]; grades: string[]; generatedAt: string }, onlyGrade?: string) => {
     setExporting(onlyGrade || 'all');
@@ -5480,19 +5542,21 @@ function StudentsPage() {
     <Shell mode="teacher">
       <PageHeading eyebrow="سجل الطلاب" title="إدارة ومتابعة الطلاب" body="استعرض سجل الطلاب المسجلين بالمنصة، تابع نسب تقدمهم، أو أضف طالباً جديداً." action={<Button onClick={() => setShowAdd(true)} data-testid="button-add-student"><Plus size={17} /> إضافة طالب جديد</Button>} />
       {opMsg ? <p className={`mb-4 rounded-xl px-4 py-3 text-sm font-bold ${opOk ? 'bg-green-500/15 text-green-800' : 'bg-destructive/10 text-destructive'}`}>{opMsg}</p> : null}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-2.5 shadow-sm sm:max-w-md flex-1">
-          <Search size={18} className="text-muted-foreground" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث باسم الطالب أو المدرسة..." className="w-full bg-transparent text-sm outline-none" data-testid="input-search-students" />
+      {view !== 'groups' && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-2.5 shadow-sm sm:max-w-md flex-1">
+            <Search size={18} className="text-muted-foreground" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث باسم الطالب أو المدرسة..." className="w-full bg-transparent text-sm outline-none" data-testid="input-search-students" />
+          </div>
+          {[
+            { id: 'الكل' as const, label: `الكل (${(query.data ?? []).length})` },
+            { id: 'طالب' as const, label: `الطلاب (${boysCount})` },
+            { id: 'طالبة' as const, label: `الطالبات (${girlsCount})` },
+          ].map((f) => (
+            <button key={f.id} type="button" onClick={() => setGenderFilter(f.id)} className={`rounded-xl px-4 py-2.5 text-sm font-bold transition-colors ${genderFilter === f.id ? 'bg-primary text-primary-foreground shadow-sm' : 'border border-border bg-card text-muted-foreground hover:text-primary'}`} data-testid={`filter-gender-${f.id}`}>{f.label}</button>
+          ))}
         </div>
-        {[
-          { id: 'الكل' as const, label: `الكل (${(query.data ?? []).length})` },
-          { id: 'طالب' as const, label: `الطلاب (${boysCount})` },
-          { id: 'طالبة' as const, label: `الطالبات (${girlsCount})` },
-        ].map((f) => (
-          <button key={f.id} type="button" onClick={() => setGenderFilter(f.id)} className={`rounded-xl px-4 py-2.5 text-sm font-bold transition-colors ${genderFilter === f.id ? 'bg-primary text-primary-foreground shadow-sm' : 'border border-border bg-card text-muted-foreground hover:text-primary'}`} data-testid={`filter-gender-${f.id}`}>{f.label}</button>
-        ))}
-      </div>
+      )}
       {view === 'groups' ? (
         report.loading ? (
           <StateNotice type="loading" />
@@ -7334,6 +7398,7 @@ function SettingsPage() {
           </div>
         </div>
       )}
+      <FoundationStorageDashboard />
     </Shell>
   );
 }
@@ -7938,8 +8003,17 @@ function DocumentViewer({ url, name, docType: hintType }: { url: string; name?: 
 }
 
 /** محرر كتلة المستند في صفحة إعداد التأسيس (الأستاذ) */
-function DocumentBlockEditor({ block, onPatch }: { block: LessonBlock; onPatch: (p: Partial<LessonBlock>) => void }) {
+function DocumentBlockEditor({
+  block,
+  onPatch,
+  customUpload,
+}: {
+  block: LessonBlock;
+  onPatch: (p: Partial<LessonBlock>) => void;
+  customUpload?: (file: File) => Promise<{ url: string; note?: string }>;
+}) {
   const [uploading, setUploading] = useState(false);
+  const [uploadNote, setUploadNote] = useState('');
   const ACCEPT = '.pdf,.pptx,.ppt,.docx,.doc,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword';
 
   const handleUpload = async (file: File) => {
@@ -7951,11 +8025,15 @@ function DocumentBlockEditor({ block, onPatch }: { block: LessonBlock; onPatch: 
       return;
     }
     setUploading(true);
+    setUploadNote('');
     try {
-      const res = await uploadFileToCloud(file, '/ard-al-lughah/documents');
+      const res = customUpload
+        ? await customUpload(file)
+        : await uploadFileToCloud(file, '/ard-al-lughah/documents');
       if (res?.url) {
         const docType = ext === 'ppt' ? 'pptx' : ext as any;
         onPatch({ docUrl: res.url, docName: file.name, docType });
+        if ((res as any).note) setUploadNote((res as any).note);
       }
     } catch (err: any) {
       alert(err?.message || 'تعذر رفع المستند');
@@ -7976,6 +8054,7 @@ function DocumentBlockEditor({ block, onPatch }: { block: LessonBlock; onPatch: 
             <div className="text-right">
               <p className="truncate text-sm font-extrabold text-primary">{block.docName || 'مستند مرفوع'}</p>
               <p className="text-xs font-bold" style={{ color: meta.color }}>{meta.label} — معتمد في الدرس</p>
+              {uploadNote ? <p className="mt-0.5 text-[11px] font-bold text-emerald-700">{uploadNote}</p> : null}
             </div>
             <button type="button" onClick={() => onPatch({ docUrl: '', docName: '', docType: undefined })} className="rounded-xl px-3 py-2 text-xs font-bold text-destructive hover:bg-destructive/10">إزالة</button>
           </div>
@@ -9621,7 +9700,14 @@ function CurriculumManagerPage({ onlyTab, hero }: {
   hero?: { eyebrow: string; title: string; body: string };
 }) {
   const [grade, setGrade] = useState('الصف العاشر');
-  const [curriculumFilter, setCurriculumFilter] = useState<'المنهج الفلسطيني' | 'المنهج الخليجي'>('المنهج الفلسطيني');
+  const [curriculumFilter, setCurriculumFilter] = useState<'المنهج الفلسطيني' | 'المنهج الخليجي' | 'التأسيس'>(() => {
+    if (typeof window !== 'undefined') {
+      const c = new URLSearchParams(window.location.search).get('curriculum');
+      if (c === 'foundation' || c === 'التأسيس') return 'التأسيس';
+      if (c === 'gulf' || c === 'المنهج الخليجي') return 'المنهج الخليجي';
+    }
+    return 'المنهج الفلسطيني';
+  });
   const term = usePlatformTerm();
   const [tab, setTab] = useState<ManagerTab>(onlyTab || 'units');
   const splitMap = useSplitMap();
@@ -10278,7 +10364,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
         body={hero?.body || 'الوحدات بأغلفتها والدروس بصورها وملفات HTML — ما تفتحه هنا يظهر للطلاب فوراً.'}
         tone="light"
         action={
-          tab === 'units' ? (
+          tab === 'units' && curriculumFilter !== 'التأسيس' ? (
             <Button onClick={openUnitCreate} data-testid="button-add-content"><Plus size={17} /> إضافة وحدة جديدة</Button>
           ) : tab === 'exams' ? (
             <Button onClick={openExamCreate} data-testid="button-add-exam"><Plus size={17} /> إنشاء اختبار جديد</Button>
@@ -10293,28 +10379,40 @@ function CurriculumManagerPage({ onlyTab, hero }: {
       {msg ? <p className="mb-4 rounded-xl bg-accent/20 px-4 py-3 text-sm font-bold text-accent-foreground">{msg}</p> : null}
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        {GRADES.map((g) => (
+        {curriculumFilter !== 'التأسيس' && GRADES.map((g) => (
           <button key={g} type="button" onClick={() => { setGrade(g); setSelectedCourseId(null); setLessons([]); setSectionFilter('الجميع'); }} className={`rounded-xl px-4 py-2.5 text-sm font-bold transition-colors ${grade === g ? 'bg-primary text-primary-foreground shadow-sm' : 'border border-border bg-card text-muted-foreground hover:text-primary'}`} data-testid={`button-grade-${g}`}>{g}</button>
         ))}
-        <span className="mx-1 hidden h-6 w-px bg-border sm:block" />
-        <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-card p-1 shadow-xs">
-          {(['المنهج الفلسطيني', 'المنهج الخليجي'] as const).map((curr) => (
+        {curriculumFilter !== 'التأسيس' && <span className="mx-1 hidden h-6 w-px bg-border sm:block" />}
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-border bg-card p-1 shadow-xs">
+          {(['المنهج الفلسطيني', 'المنهج الخليجي', 'التأسيس'] as const).map((curr) => (
             <button
               key={curr}
               type="button"
               onClick={() => { setCurriculumFilter(curr); setSelectedCourseId(null); setLessons([]); }}
-              className={`rounded-lg px-3 py-1.5 text-xs font-extrabold transition-all ${curriculumFilter === curr ? (curr === 'المنهج الخليجي' ? 'bg-gradient-to-l from-[#8a6d1f] to-[#d7b65e] text-[#1b1b1b] shadow-sm' : 'bg-gradient-to-l from-[#17413f] to-[#2a7a72] text-white shadow-sm') : 'text-muted-foreground hover:text-primary'}`}
+              className={`rounded-lg px-3 py-1.5 text-xs font-extrabold transition-all ${
+                curriculumFilter === curr
+                  ? curr === 'المنهج الخليجي'
+                    ? 'bg-gradient-to-l from-[#8a6d1f] to-[#d7b65e] text-[#1b1b1b] shadow-sm'
+                    : curr === 'التأسيس'
+                      ? 'bg-gradient-to-l from-[#0E7490] to-[#0f766e] text-white shadow-sm'
+                      : 'bg-gradient-to-l from-[#17413f] to-[#2a7a72] text-white shadow-sm'
+                  : 'text-muted-foreground hover:text-primary'
+              }`}
               data-testid={`button-curriculum-${curr}`}
             >
-              {curr === 'المنهج الخليجي' ? '🌴 المنهج الخليجي' : '🇵🇸 المنهج الفلسطيني'}
+              {curr === 'المنهج الخليجي' ? '🌴 المنهج الخليجي' : curr === 'التأسيس' ? '📖 التأسيس الشامل' : '🇵🇸 المنهج الفلسطيني'}
             </button>
           ))}
         </div>
-        <span className="mx-1 hidden h-6 w-px bg-border sm:block" />
-        <span className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-accent-foreground shadow-sm" title="الفصل المعتمد من الإعدادات">
-          <BookOpen size={16} /> {term}
-        </span>
-        {gradeSplit && (
+        {curriculumFilter !== 'التأسيس' && (
+          <>
+            <span className="mx-1 hidden h-6 w-px bg-border sm:block" />
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-accent-foreground shadow-sm" title="الفصل المعتمد من الإعدادات">
+              <BookOpen size={16} /> {term}
+            </span>
+          </>
+        )}
+        {curriculumFilter !== 'التأسيس' && gradeSplit && (
           <>
             <span className="mx-1 hidden h-6 w-px bg-border sm:block" />
             <span className="text-xs font-extrabold text-[#6a1b9a]">القسم:</span>
@@ -10331,7 +10429,11 @@ function CurriculumManagerPage({ onlyTab, hero }: {
         )}
       </div>
 
-      {tab === 'units' && (
+      {tab === 'units' && curriculumFilter === 'التأسيس' && (
+        <FoundationCurriculumManager onFlash={flash} />
+      )}
+
+      {tab === 'units' && curriculumFilter !== 'التأسيس' && (
         <>
           {loadingCourses ? <StateNotice type="loading" /> : !shownCourses.length ? (
             <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center">
@@ -11967,6 +12069,16 @@ function StudentDashboardNew() {
         <NewStudentDashboard
           studentName={student.name}
           grade={student.grade || 'الصف العاشر'}
+          curriculum={(student as any).curriculum}
+          foundationEnabled={Boolean((student as any).foundationEnabled)}
+          accountLocked={Boolean((student as any).accountLocked)}
+          foundationStatus={String((student as any).foundationStatus || '')}
+          foundationRejectionReason={String((student as any).foundationRejectionReason || '')}
+          foundationIntake={(student as any).foundationIntake || null}
+          teacherName={(dashOverview.data as any)?.settings?.teacherName || (dashOverview.data as any)?.teacherName}
+          teacherBio={(dashOverview.data as any)?.settings?.teacherBio}
+          teacherImageUrl={(dashOverview.data as any)?.settings?.teacherImageUrl}
+          platformName={(dashOverview.data as any)?.settings?.platformName || (dashOverview.data as any)?.platformName}
           semester={dashTerm}
           progress={data.progress ?? 0}
           completedLessons={data.completedLessons ?? 0}
@@ -12205,20 +12317,46 @@ function KpiGradient({ label, value, icon: Icon, from, to, testId }: { label: st
   );
 }
 
-function StudentFull360Modal({ studentId, onClose }: { studentId: string; onClose: () => void }) {
+function StudentFull360Modal({ studentId, onClose, onUpdated }: { studentId: string; onClose: () => void; onUpdated?: () => void }) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [decisionBusy, setDecisionBusy] = useState(false);
+  const [decisionMsg, setDecisionMsg] = useState('');
   const [tab, setTab] = useState<'overview' | 'lessons' | 'exams' | 'tasks' | 'attendance'>('overview');
 
-  useEffect(() => {
-    let live = true;
+  const loadStudent360 = useCallback(() => {
     setLoading(true);
-    jsonFetch(`/api/teacher/report/student/${encodeURIComponent(studentId)}`)
-      .then((d) => { if (live) setData(d); })
-      .catch(() => { if (live) setData(null); })
-      .finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
+    return jsonFetch(`/api/teacher/report/student/${encodeURIComponent(studentId)}`)
+      .then((d) => setData(d))
+      .catch(() => setData(null))
+      .finally(() => setLoading(false));
   }, [studentId]);
+
+  useEffect(() => {
+    void loadStudent360();
+  }, [loadStudent360]);
+
+  const decideFoundation = async (decision: 'approved' | 'rejected' | 'pending') => {
+    let reason = '';
+    if (decision === 'rejected') {
+      reason = window.prompt('اكتب سبب الرفض أو ملاحظة للطالب (اختياري):', '') || '';
+    }
+    setDecisionBusy(true);
+    setDecisionMsg('');
+    try {
+      const r = await jsonFetch(`/api/teacher/foundation/applications/${encodeURIComponent(studentId)}/decision`, {
+        method: 'POST',
+        body: { decision, reason },
+      });
+      setDecisionMsg(r.message || 'تم تحديث حالة الطلب');
+      await loadStudent360();
+      onUpdated?.();
+    } catch (e: any) {
+      setDecisionMsg(e?.message || 'تعذر تنفيذ القرار');
+    } finally {
+      setDecisionBusy(false);
+    }
+  };
 
   const st = data?.student;
   const portal = data?.portal || {};
@@ -12303,6 +12441,72 @@ function StudentFull360Modal({ studentId, onClose }: { studentId: string; onClos
                 <p className="mt-1 font-display text-2xl font-extrabold text-[#b7791f]">{nb.done} / {nb.total}</p>
                 <p className="text-[11px] text-muted-foreground">جلسات التركيز: {data.focus?.completedSessions ?? 0} ({data.focus?.totalMinutes ?? 0} د)</p>
               </div>
+              {st?.foundationIntake && (
+                <div className="sm:col-span-2 lg:col-span-4 rounded-2xl border-2 border-[#d9a521]/45 bg-gradient-to-l from-[#fffdf6] to-[#fbf6e9] p-4 shadow-sm">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-lg bg-[#071538] px-2.5 py-1 text-xs font-extrabold text-[#f7d774]">
+                        استمارة الالتحاق بالتأسيس
+                      </span>
+                      {st.foundationIntake.requestRef && (
+                        <span className="font-mono text-xs font-extrabold text-[#0a1f5c]" dir="ltr">
+                          {st.foundationIntake.requestRef}
+                        </span>
+                      )}
+                      <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                        st.foundationIntake.status === 'approved'
+                          ? 'bg-emerald-600 text-white'
+                          : st.foundationIntake.status === 'rejected'
+                            ? 'bg-red-600 text-white'
+                            : 'bg-amber-400 text-[#2b1f00]'
+                      }`}>
+                        {st.foundationIntake.status === 'approved' ? '✓ مقبول' : st.foundationIntake.status === 'rejected' ? '✕ مرفوض' : '⏳ قيد المراجعة'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {st.foundationIntake.arabicSelfLevel && (
+                        <span className="rounded-full bg-[#fdecb0] px-3 py-0.5 text-xs font-extrabold text-[#2b1f00]">
+                          التقييم: {st.foundationIntake.arabicSelfLevel}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        disabled={decisionBusy}
+                        onClick={() => void decideFoundation('approved')}
+                        className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        ✓ قبول وفتح التأسيس
+                      </button>
+                      <button
+                        type="button"
+                        disabled={decisionBusy}
+                        onClick={() => void decideFoundation('rejected')}
+                        className="rounded-xl bg-red-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm hover:bg-red-700 disabled:opacity-50"
+                      >
+                        ✕ رفض الطلب
+                      </button>
+                    </div>
+                  </div>
+                  {decisionMsg && (
+                    <p className="mb-2.5 rounded-xl bg-[#071538] px-3 py-2 text-xs font-extrabold text-[#f7d774]">{decisionMsg}</p>
+                  )}
+                  <div className="grid gap-2.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                    <div><span className="font-bold text-muted-foreground">العمر: </span><strong className="text-[#071538]">{st.foundationIntake.age || '—'}</strong></div>
+                    <div><span className="font-bold text-muted-foreground">الدولة والمدينة: </span><strong className="text-[#071538]">{[st.foundationIntake.country, st.foundationIntake.city].filter(Boolean).join(' · ') || '—'}</strong></div>
+                    <div><span className="font-bold text-muted-foreground">الهاتف (واتساب): </span><strong className="text-[#071538]" dir="ltr">{st.foundationIntake.phone || st.phone || '—'}</strong></div>
+                    <div><span className="font-bold text-muted-foreground">المستوى الدراسي: </span><strong className="text-[#071538]">{st.foundationIntake.educationLevel || '—'}</strong></div>
+                    <div><span className="font-bold text-muted-foreground">دراسة سابقة: </span><strong className="text-[#071538]">{st.foundationIntake.studiedArabicBefore || '—'}</strong></div>
+                    <div><span className="font-bold text-muted-foreground">طريقة الدراسة: </span><strong className="text-[#071538]">{st.foundationIntake.studyMode || '—'}</strong></div>
+                    <div><span className="font-bold text-muted-foreground">الأيام أسبوعياً: </span><strong className="text-[#071538]">{st.foundationIntake.weeklyDays ? `${st.foundationIntake.weeklyDays} أيام` : '—'}</strong></div>
+                    <div><span className="font-bold text-muted-foreground">الأوقات المناسبة: </span><strong className="text-[#071538]">{Array.isArray(st.foundationIntake.preferredTimes) && st.foundationIntake.preferredTimes.length ? st.foundationIntake.preferredTimes.join('، ') : '—'}</strong></div>
+                    <div className="sm:col-span-2"><span className="font-bold text-muted-foreground">ما يرغب بتحسينه: </span><strong className="text-[#071538]">{Array.isArray(st.foundationIntake.improvementAreas) && st.foundationIntake.improvementAreas.length ? st.foundationIntake.improvementAreas.join('، ') : '—'}</strong></div>
+                    <div className="sm:col-span-2"><span className="font-bold text-muted-foreground">الهدف من التعلّم: </span><strong className="text-[#071538]">{st.foundationIntake.learningGoal || '—'}</strong></div>
+                    {st.foundationIntake.notes && (
+                      <div className="sm:col-span-2 lg:col-span-4"><span className="font-bold text-muted-foreground">ملاحظات الطالب: </span><strong className="text-[#071538]">{st.foundationIntake.notes}</strong></div>
+                    )}
+                  </div>
+                </div>
+              )}
               {data.missing?.count > 0 && (
                 <div className="sm:col-span-2 lg:col-span-4 rounded-2xl border border-destructive/30 bg-destructive/8 p-4">
                   <p className="text-xs font-extrabold text-destructive">⚠ مهام لم يُنجزها الطالب بعد ({data.missing.count}):</p>
@@ -12432,11 +12636,11 @@ function TeacherDashboardNew() {
   const [students, setStudents] = useState<any[]>([]);
   const [loadingStudents, setLoadingStudents] = useState(true);
   const [studentSearch, setStudentSearch] = useState('');
-  const [currTab, setCurrTab] = useState<'الكل' | 'المنهج الفلسطيني' | 'المنهج الخليجي'>('الكل');
+  const [currTab, setCurrTab] = useState<'الكل' | 'المنهج الفلسطيني' | 'المنهج الخليجي' | 'التأسيس'>('الكل');
   const [gradeTab, setGradeTab] = useState<string>('الكل');
   const [inspectStudentId, setInspectStudentId] = useState<string | null>(null);
 
-  useEffect(() => {
+  const reloadStudentsList = useCallback(() => {
     setLoadingStudents(true);
     jsonFetch('/api/teacher/students')
       .then((res) => setStudents(Array.isArray(res) ? res : []))
@@ -12444,18 +12648,49 @@ function TeacherDashboardNew() {
       .finally(() => setLoadingStudents(false));
   }, []);
 
-  const gulfCount = useMemo(() => students.filter((s) => String(s.curriculum || s.branch || '').includes('خليجي')).length, [students]);
+  useEffect(() => {
+    reloadStudentsList();
+  }, [reloadStudentsList]);
+
+  const pendingFoundationStudents = useMemo(
+    () => students.filter((s) => s?.foundationIntake?.status === 'pending'),
+    [students],
+  );
+  const [quickDecidingId, setQuickDecidingId] = useState('');
+  const quickDecideFoundation = async (s: any, decision: 'approved' | 'rejected') => {
+    const reason = decision === 'rejected' ? (window.prompt(`سبب رفض طلب ${s.name} (اختياري):`, '') || '') : '';
+    setQuickDecidingId(s.id);
+    try {
+      await jsonFetch(`/api/teacher/foundation/applications/${encodeURIComponent(s.id)}/decision`, {
+        method: 'POST',
+        body: { decision, reason },
+      });
+      reloadStudentsList();
+    } catch { /* ignore */ } finally {
+      setQuickDecidingId('');
+    }
+  };
+
+  const isFoundationStu = (s: any) =>
+    String(s?.curriculum || s?.branch || s?.grade || '').includes('تأسيس');
+  const isGulfStu = (s: any) =>
+    !isFoundationStu(s) && String(s?.curriculum || s?.branch || '').includes('خليجي');
+
+  const foundationCount = useMemo(() => students.filter(isFoundationStu).length, [students]);
+  const gulfCount = useMemo(() => students.filter(isGulfStu).length, [students]);
   const palCount = useMemo(() => {
-    if (students.length) return students.length - gulfCount;
+    if (students.length) return Math.max(0, students.length - gulfCount - foundationCount);
     return Number(d?.stats?.students || 0);
-  }, [students.length, gulfCount, d?.stats?.students]);
+  }, [students.length, gulfCount, foundationCount, d?.stats?.students]);
 
   const filteredStudents = useMemo(() => {
     const q = studentSearch.trim().toLowerCase();
     return students.filter((s) => {
-      const isGulf = String(s.curriculum || '').includes('خليجي');
+      const isFnd = isFoundationStu(s);
+      const isGulf = isGulfStu(s);
+      if (currTab === 'التأسيس' && !isFnd) return false;
       if (currTab === 'المنهج الخليجي' && !isGulf) return false;
-      if (currTab === 'المنهج الفلسطيني' && isGulf) return false;
+      if (currTab === 'المنهج الفلسطيني' && (isGulf || isFnd)) return false;
       if (gradeTab !== 'الكل' && s.grade !== gradeTab) return false;
       if (!q) return true;
       return `${s.name} ${s.school} ${s.email} ${s.grade}`.toLowerCase().includes(q);
@@ -12467,7 +12702,7 @@ function TeacherDashboardNew() {
       <SectionHero
         eyebrow="مركز القيادة والإدارة الشامل"
         title={`مرحباً بـ${greeting}`}
-        body="تحكم كامل بالمنهجين الفلسطيني والخليجي، الدروس والاختبارات الذكية، ومتابعة شاملة 360° لكل طالب."
+        body="تحكم كامل بالمنهجين الفلسطيني والخليجي، ومسار التأسيس الشامل، والدروس والاختبارات الذكية مع متابعة 360° لكل طالب."
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Link href="/teacher/content" className="inline-flex items-center gap-2 rounded-2xl bg-accent px-5 py-3 text-sm font-extrabold text-[#3a2c07] shadow-lg shadow-accent/30 transition-all hover:-translate-y-0.5" data-testid="button-teacher-action">
@@ -12482,7 +12717,7 @@ function TeacherDashboardNew() {
           { value: d.stats.students, label: 'إجمالي الطلبة' },
           { value: palCount, label: 'المنهج الفلسطيني' },
           { value: gulfCount, label: 'المنهج الخليجي' },
-          { value: `${d.stats.averageScore}%`, label: 'متوسط الاختبارات' },
+          { value: foundationCount, label: 'التأسيس الشامل' },
         ] : undefined}
       />
 
@@ -12495,14 +12730,14 @@ function TeacherDashboardNew() {
             <KpiGradient label="الشهادات الممنوحة" value={d.stats.certificates} icon={Award} from="#6a1b9a" to="#a06cd5" testId="kpi-certs" />
           </div>
 
-          {/* مسارا المنهاج: الفلسطيني والخليجي */}
-          <div className="mt-6 grid gap-4 md:grid-cols-2">
+          {/* مسارات المنهاج: الفلسطيني + الخليجي + التأسيس الشامل */}
+          <div className="mt-6 grid gap-4 md:grid-cols-3">
             <div className="relative overflow-hidden rounded-[1.8rem] border border-[#17413f]/25 bg-gradient-to-l from-[#0d2926] to-[#17413f] p-5 text-white shadow-md">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <span className="rounded-full bg-white/15 px-3 py-1 text-[11px] font-extrabold">🇵🇸 المسار الأول</span>
                   <h3 className="mt-2 font-display text-xl font-extrabold">نظام المنهج الفلسطيني</h3>
-                  <p className="mt-1 text-xs text-white/80">{palCount} طالب مسجّل · وحدات، دروس، اختبارات ذكية، وواجبات</p>
+                  <p className="mt-1 text-xs text-white/80">{palCount} طالب مسجّل · وحدات، دروس، اختبارات وواجبات</p>
                 </div>
                 <Link href="/teacher/content" className="shrink-0 rounded-xl bg-accent px-4 py-2.5 text-xs font-extrabold text-[#3a2c07] shadow hover:brightness-105">
                   إدارة المنهج
@@ -12514,10 +12749,22 @@ function TeacherDashboardNew() {
                 <div>
                   <span className="rounded-full bg-amber-400/20 px-3 py-1 text-[11px] font-extrabold text-[#fde68a]">🌴 المسار الثاني</span>
                   <h3 className="mt-2 font-display text-xl font-extrabold">نظام المنهج الخليجي</h3>
-                  <p className="mt-1 text-xs text-white/80">{gulfCount} طالب مسجّل · تسجيل مستقل ومحتوى مخصص بالكامل</p>
+                  <p className="mt-1 text-xs text-white/80">{gulfCount} طالب مسجّل · تسجيل مستقل ومحتوى مخصص</p>
                 </div>
-                <Link href="/teacher/content" className="shrink-0 rounded-xl bg-[#f4c323] px-4 py-2.5 text-xs font-extrabold text-[#1b1b1b] shadow hover:brightness-105">
+                <Link href="/teacher/content?curriculum=gulf" className="shrink-0 rounded-xl bg-[#f4c323] px-4 py-2.5 text-xs font-extrabold text-[#1b1b1b] shadow hover:brightness-105">
                   إدارة الخليجي
+                </Link>
+              </div>
+            </div>
+            <div className="relative overflow-hidden rounded-[1.8rem] border border-[#0E7490]/30 bg-gradient-to-l from-[#083344] via-[#0E7490] to-[#0f766e] p-5 text-white shadow-md">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <span className="rounded-full bg-cyan-300/20 px-3 py-1 text-[11px] font-extrabold text-[#cffafe]">📖 المسار الثالث</span>
+                  <h3 className="mt-2 font-display text-xl font-extrabold">نظام التأسيس الشامل</h3>
+                  <p className="mt-1 text-xs text-white/80">{foundationCount} طالب مسجّل · مستويات، فيديوهات، ملفات، مواقع وتدريبات</p>
+                </div>
+                <Link href="/teacher/content?curriculum=foundation" className="shrink-0 rounded-xl bg-white px-4 py-2.5 text-xs font-extrabold text-[#083344] shadow hover:brightness-95" data-testid="link-manage-foundation">
+                  إدارة التأسيس
                 </Link>
               </div>
             </div>
@@ -12536,10 +12783,79 @@ function TeacherDashboardNew() {
             <QuickTile icon={BarChart3} title="كشف العلامات الشامل" body="جدول الدرجات والتقارير التفصيلية" href="/teacher/report" badge="تقارير" color="#0284c7" />
             <QuickTile icon={BookOpen} title="الكتب الدراسية" body="إدارة أغلفة وروابط الكتب" href="/teacher/books" badge="الكتب" color="#0f766e" />
             <QuickTile icon={Bell} title="الإعلانات" body="نشر التوجيهات للطلاب والمدارس" href="/teacher/announcements" badge="نشر" color="#b7791f" />
-            <QuickTile icon={MessageSquare} title="رسائل الطلاب" body="استفسارات الطلاب والرد عليها" href="/teacher/messages" badge="تواصل" color="#7c3aed" />
-            <QuickTile icon={Trophy} title="التحديات الأسبوعية" body="إدارة التحديات ونقاط الخبرة" href="/teacher/challenges" badge="تحفيز" color="#d97706" />
+            <QuickTile icon={MessagesSquare} title="رسائل الطلاب" body="استفسارات الطلاب والرد عليها" href="/teacher/messages" badge="تواصل" color="#7c3aed" />
+            <QuickTile icon={Trophy} title="الخطط الشهرية والدعم" body="تحديد الأسعار والباقات وإعدادات الدعم الفني" href="/teacher/plans" badge="باقات" color="#b7791f" />
+            <QuickTile icon={Medal} title="التحديات الأسبوعية" body="إدارة التحديات ونقاط الخبرة" href="/teacher/challenges" badge="تحفيز" color="#d97706" />
             <QuickTile icon={Settings} title="هوية المنصة والمدارس" body="إعدادات الصفوف والأقسام والمدارس" href="/teacher/settings" badge="تحكم" color="#37474f" />
           </div>
+
+          {pendingFoundationStudents.length > 0 && (
+            <div className="mt-6 rounded-[2rem] border-2 border-[#d9a521] bg-gradient-to-l from-[#fffdf6] to-[#fbf6e9] p-5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="rounded-full bg-[#071538] px-3 py-1 text-[11px] font-extrabold text-[#f7d774]">
+                    طلبات تأسيس بانتظار قرارك ({pendingFoundationStudents.length})
+                  </span>
+                  <h3 className="mt-2 font-display text-lg font-extrabold text-[#071538]">
+                    طلبات الالتحاق الجديدة ببرنامج التأسيس
+                  </h3>
+                </div>
+                <Link href="/teacher/foundation" className="rounded-xl bg-[#071538] px-4 py-2 text-xs font-extrabold text-[#f7d774]">
+                  فتح إدارة التأسيس ←
+                </Link>
+              </div>
+              <div className="mt-4 grid gap-3 md:grid-cols-2">
+                {pendingFoundationStudents.map((s) => (
+                  <div key={s.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e1d6b8] bg-white p-3.5 shadow-sm">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-sm font-extrabold text-[#071538]">{s.name}</p>
+                        {s.foundationIntake?.requestRef && (
+                          <span className="rounded-md bg-[#f6efd6] px-2 py-0.5 font-mono text-[10px] font-bold text-[#7a5804]" dir="ltr">
+                            {s.foundationIntake.requestRef}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 truncate text-[11px] font-semibold text-muted-foreground">
+                        {[
+                          s.foundationIntake?.country,
+                          s.foundationIntake?.city,
+                          s.foundationIntake?.educationLevel,
+                          s.foundationIntake?.arabicSelfLevel,
+                          s.foundationIntake?.studyMode,
+                        ].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={quickDecidingId === s.id}
+                        onClick={() => void quickDecideFoundation(s, 'approved')}
+                        className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        ✓ قبول
+                      </button>
+                      <button
+                        type="button"
+                        disabled={quickDecidingId === s.id}
+                        onClick={() => void quickDecideFoundation(s, 'rejected')}
+                        className="rounded-xl bg-red-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-red-700 disabled:opacity-50"
+                      >
+                        ✕ رفض
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInspectStudentId(s.id)}
+                        className="rounded-xl border border-border bg-secondary px-2.5 py-1.5 text-xs font-extrabold text-primary"
+                      >
+                        تفاصيل
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* جدول متابعة الطلاب المباشر مع فتح الملف الشامل 360° */}
           <div className="mt-6 rounded-[2rem] border border-border bg-card p-6 shadow-sm">
@@ -12549,14 +12865,14 @@ function TeacherDashboardNew() {
                 <h3 className="font-display text-xl font-extrabold text-primary">سجل الطلاب الشامل — الإنجاز والعلامات والتواجد</h3>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {(['الكل', 'المنهج الفلسطيني', 'المنهج الخليجي'] as const).map((c) => (
+                {(['الكل', 'المنهج الفلسطيني', 'المنهج الخليجي', 'التأسيس'] as const).map((c) => (
                   <button
                     key={c}
                     type="button"
                     onClick={() => setCurrTab(c)}
                     className={`rounded-xl px-3 py-1.5 text-xs font-extrabold transition-colors ${currTab === c ? 'bg-primary text-primary-foreground' : 'border border-border bg-background text-muted-foreground hover:text-primary'}`}
                   >
-                    {c === 'المنهج الخليجي' ? '🌴 الخليجي' : c === 'المنهج الفلسطيني' ? '🇵🇸 الفلسطيني' : 'الكل'}
+                    {c === 'المنهج الخليجي' ? '🌴 الخليجي' : c === 'المنهج الفلسطيني' ? '🇵🇸 الفلسطيني' : c === 'التأسيس' ? '📖 التأسيس' : 'الكل'}
                   </button>
                 ))}
                 <select value={gradeTab} onChange={(e) => setGradeTab(e.target.value)} className="rounded-xl border border-input bg-background px-3 py-1.5 text-xs font-bold outline-none">
@@ -12603,8 +12919,14 @@ function TeacherDashboardNew() {
                           </div>
                         </td>
                         <td className="py-3 px-2">
-                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${String(s.curriculum || '').includes('خليجي') ? 'bg-amber-500/15 text-amber-900' : 'bg-primary/10 text-primary'}`}>
-                            {String(s.curriculum || '').includes('خليجي') ? '🌴 خليجي' : '🇵🇸 فلسطيني'}
+                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                            isFoundationStu(s)
+                              ? 'bg-[#0E7490]/15 text-[#0E7490]'
+                              : isGulfStu(s)
+                                ? 'bg-amber-500/15 text-amber-900'
+                                : 'bg-primary/10 text-primary'
+                          }`}>
+                            {isFoundationStu(s) ? '📖 تأسيس' : isGulfStu(s) ? '🌴 خليجي' : '🇵🇸 فلسطيني'}
                           </span>
                         </td>
                         <td className="py-3 px-2 text-xs">
@@ -12674,7 +12996,11 @@ function TeacherDashboardNew() {
       )}
 
       {inspectStudentId && (
-        <StudentFull360Modal studentId={inspectStudentId} onClose={() => setInspectStudentId(null)} />
+        <StudentFull360Modal
+          studentId={inspectStudentId}
+          onClose={() => setInspectStudentId(null)}
+          onUpdated={reloadStudentsList}
+        />
       )}
     </Shell>
   );
@@ -12908,7 +13234,14 @@ function TeacherSummariesPage() {
   // الصفوف والمدارس تأتي من قاعدة البيانات — يشترك هنا ليعيد الرسم فور تغيّرها
   useCatalog();
   const [grade, setGrade] = useState('الصف العاشر');
-  const [curriculumFilter, setCurriculumFilter] = useState<'المنهج الفلسطيني' | 'المنهج الخليجي'>('المنهج الفلسطيني');
+  const [curriculumFilter, setCurriculumFilter] = useState<'المنهج الفلسطيني' | 'المنهج الخليجي' | 'التأسيس'>(() => {
+    if (typeof window !== 'undefined') {
+      const c = new URLSearchParams(window.location.search).get('curriculum');
+      if (c === 'foundation' || c === 'التأسيس') return 'التأسيس';
+      if (c === 'gulf' || c === 'المنهج الخليجي') return 'المنهج الخليجي';
+    }
+    return 'المنهج الفلسطيني';
+  });
   const term = usePlatformTerm();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -14540,7 +14873,14 @@ function TeacherNotebooksPage() {
   // الصفوف والمدارس تأتي من قاعدة البيانات — يشترك هنا ليعيد الرسم فور تغيّرها
   useCatalog();
   const [grade, setGrade] = useState('الصف العاشر');
-  const [curriculumFilter, setCurriculumFilter] = useState<'المنهج الفلسطيني' | 'المنهج الخليجي'>('المنهج الفلسطيني');
+  const [curriculumFilter, setCurriculumFilter] = useState<'المنهج الفلسطيني' | 'المنهج الخليجي' | 'التأسيس'>(() => {
+    if (typeof window !== 'undefined') {
+      const c = new URLSearchParams(window.location.search).get('curriculum');
+      if (c === 'foundation' || c === 'التأسيس') return 'التأسيس';
+      if (c === 'gulf' || c === 'المنهج الخليجي') return 'المنهج الخليجي';
+    }
+    return 'المنهج الفلسطيني';
+  });
   const term = usePlatformTerm();
   const [tasks, setTasks] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -16510,15 +16850,16 @@ const FOUNDATION_COLORS = [
 ];
 
 const FOUNDATION_KINDS: Record<string, { label: string; hint: string; Icon: any; tone: string }> = {
-  text:     { label: 'درس نصي',     hint: 'عنوان ونصّ',                 Icon: BookOpen,  tone: '#17413f' },
-  image:    { label: 'صور الدرس',   hint: 'غلاف ومعرض صور',              Icon: ImagePlus, tone: '#a85d3d' },
-  video:    { label: 'فيديو',       hint: 'يوتيوب أو ملف فيديو',         Icon: Video,     tone: '#0d47a1' },
-  html:     { label: 'صفحة HTML',   hint: 'محتوى تفاعلي',                Icon: FileCode2, tone: '#6a1b9a' },
-  document: { label: 'مستند',       hint: 'PDF · بوربوينت · وورد',       Icon: FileText,  tone: '#c62828' },
-  mixed:    { label: 'مختلط',       hint: 'نص + صور + فيديو + HTML + مستند', Icon: Layers,    tone: '#2f7772' },
+  text:      { label: 'درس نصي',     hint: 'عنوان ونصّ',                 Icon: BookOpen,  tone: '#17413f' },
+  image:     { label: 'صور الدرس',   hint: 'غلاف ومعرض صور',              Icon: ImagePlus, tone: '#a85d3d' },
+  video:     { label: 'فيديو',       hint: 'يوتيوب أو ملف فيديو',         Icon: Video,     tone: '#0d47a1' },
+  html:      { label: 'صفحة HTML / موقع', hint: 'محتوى أو موقع تفاعلي',   Icon: FileCode2, tone: '#6a1b9a' },
+  document:  { label: 'مستند',       hint: 'PDF · بوربوينت · وورد',       Icon: FileText,  tone: '#c62828' },
+  exercises: { label: 'تدريبات',     hint: 'أسئلة تفاعلية مصححة تلقائياً', Icon: Target,   tone: '#b7791f' },
+  mixed:     { label: 'مختلط',       hint: 'نص + صور + فيديو + ملفات + تدريبات', Icon: Layers, tone: '#2f7772' },
 };
 
-const FOUNDATION_KIND_ORDER = ['text', 'image', 'video', 'html', 'document', 'mixed'] as const;
+const FOUNDATION_KIND_ORDER = ['text', 'image', 'video', 'html', 'document', 'exercises', 'mixed'] as const;
 
 /** حقول الإدخال للّمس: 16px+ (حتى لا يكبّر الآيباد الصفحة) وحدود سميكة */
 const touchCls =
@@ -16703,9 +17044,9 @@ function FoundationVideoPlayer({ url, caption }: { url: string; caption?: string
             {playing ? 'إيقاف' : 'تشغيل'}
           </button>
           <span className="rounded-xl bg-white/10 px-3 py-2 text-xs font-extrabold tabular-nums text-white">{fmt(current)} / {fmt(total)}</span>
-          <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-extrabold tabular-nums text-emerald-800">
-          تقدمك: {shownProgress}%
-        </span>
+          <span className="rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-[11px] font-extrabold tabular-nums text-emerald-300">
+            تقدمك: {total > 0 ? Math.min(100, Math.round((current / total) * 100)) : 0}%
+          </span>
 
         <span className="mr-auto" />
           <button type="button" onClick={() => { const v = ref.current; if (v) v.currentTime = Math.max(0, v.currentTime - 10); }} className="grid h-12 w-12 place-items-center rounded-2xl bg-white/10 text-white ring-1 ring-white/15 active:bg-white/20" aria-label="رجوع 10 ثوانٍ"><ArrowRight size={19} /></button>
@@ -16813,9 +17154,6 @@ function FoundationHtmlView({ content, fileUrl, title, lessonId }: { content?: s
       <div className="overflow-hidden rounded-3xl border border-primary/20 bg-card shadow-md">
         <div className="flex items-center gap-2 border-b border-border bg-gradient-to-l from-secondary/80 to-card px-3 py-2.5">
           <span className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-extrabold text-primary-foreground"><FileCode2 size={14} /> المحتوى التفاعلي</span>
-          <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-extrabold tabular-nums text-emerald-800">
-          تقدمك: {shownProgress}%
-        </span>
 
         <span className="mr-auto" />
           <button
@@ -16884,6 +17222,120 @@ function FoundationHtmlView({ content, fileUrl, title, lessonId }: { content?: s
    عرض عنصر واحد من عناصر الدرس (طالب ومعاينة المعلم) — نفس الشكل هنا وهناك.
    ═══════════════════════════════════════════════════════════════════════ */
 
+/** عارض التدريبات التفاعلية داخل درس التأسيس (للطالب ولمعاينة المعلم) */
+function FoundationExercisesPlayer({ title, items }: { title?: string; items: FoundationExerciseItem[] }) {
+  const validItems = (items || []).filter((q) => String(q?.question || '').trim() && Array.isArray(q?.options) && q.options.some((o) => String(o || '').trim()));
+  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [checked, setChecked] = useState(false);
+
+  if (!validItems.length) return null;
+
+  const correctCount = validItems.reduce((acc, q, idx) => (answers[idx] === q.correctAnswer ? acc + 1 : acc), 0);
+  const answeredCount = validItems.filter((_, idx) => answers[idx] !== undefined).length;
+  const scorePct = Math.round((correctCount / validItems.length) * 100);
+  const LETTERS = ['أ', 'ب', 'ج', 'د', 'هـ', 'و'];
+
+  return (
+    <div className="overflow-hidden rounded-3xl border-2 border-[#b7791f]/30 bg-card shadow-sm" data-testid="foundation-exercises-player">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#b7791f]/20 bg-gradient-to-l from-[#b7791f]/15 via-accent/15 to-transparent px-5 py-4">
+        <div className="flex items-center gap-2.5">
+          <span className="grid h-10 w-10 place-items-center rounded-2xl bg-[#b7791f] text-white shadow-sm">
+            <Target size={19} />
+          </span>
+          <div>
+            <h3 className="font-display text-base font-extrabold text-primary">{title?.trim() || 'تدريبات تفاعلية على الدرس'}</h3>
+            <p className="text-xs font-semibold text-muted-foreground">{validItems.length} أسئلة · اختر الإجابة ثم تحقق من نتيجتك</p>
+          </div>
+        </div>
+        {checked ? (
+          <span className={`rounded-2xl px-4 py-2 text-xs font-extrabold tabular-nums ${scorePct >= 70 ? 'bg-green-500/15 text-green-800' : 'bg-amber-500/20 text-amber-900'}`}>
+            نتيجتك: {correctCount} / {validItems.length} ({scorePct}%)
+          </span>
+        ) : (
+          <span className="rounded-xl bg-secondary px-3 py-1.5 text-xs font-extrabold tabular-nums text-primary">
+            تم حل {answeredCount} من {validItems.length}
+          </span>
+        )}
+      </div>
+
+      <div className="space-y-4 p-4 sm:p-6">
+        {validItems.map((q, qIdx) => {
+          const picked = answers[qIdx];
+          const isCorrect = picked === q.correctAnswer;
+          return (
+            <div key={q.id || qIdx} className="rounded-2xl border border-border bg-background/70 p-4">
+              <p className="mb-3 flex items-start gap-2.5 text-[15px] font-extrabold leading-7 text-primary">
+                <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-xl bg-primary text-xs font-extrabold tabular-nums text-primary-foreground">
+                  {qIdx + 1}
+                </span>
+                <span>{q.question}</span>
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(q.options || []).map((opt, oIdx) => {
+                  if (!String(opt || '').trim()) return null;
+                  const selected = picked === oIdx;
+                  const rightOpt = oIdx === q.correctAnswer;
+                  let cls = 'border-border bg-card text-foreground hover:border-primary/40 hover:bg-secondary/40';
+                  if (checked) {
+                    if (rightOpt) cls = 'border-green-600 bg-green-500/12 text-green-900 font-extrabold';
+                    else if (selected && !rightOpt) cls = 'border-destructive bg-destructive/10 text-destructive font-bold';
+                    else cls = 'border-border bg-card/60 text-muted-foreground opacity-75';
+                  } else if (selected) {
+                    cls = 'border-primary bg-primary/10 text-primary font-extrabold ring-2 ring-primary/20';
+                  }
+                  return (
+                    <button
+                      key={oIdx}
+                      type="button"
+                      disabled={checked}
+                      onClick={() => setAnswers((prev) => ({ ...prev, [qIdx]: oIdx }))}
+                      className={`flex min-h-[46px] items-center gap-2.5 rounded-2xl border-2 px-3.5 py-2.5 text-right text-sm transition-all active:scale-[.99] ${cls}`}
+                    >
+                      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-secondary text-xs font-extrabold text-primary">
+                        {LETTERS[oIdx] || oIdx + 1}
+                      </span>
+                      <span className="flex-1">{opt}</span>
+                      {checked && rightOpt ? <CheckCircle2 size={16} className="shrink-0 text-green-700" /> : null}
+                      {checked && selected && !rightOpt ? <X size={16} className="shrink-0 text-destructive" /> : null}
+                    </button>
+                  );
+                })}
+              </div>
+              {checked ? (
+                <div className={`mt-3 rounded-xl px-3.5 py-2 text-xs font-bold leading-6 ${isCorrect ? 'bg-green-500/10 text-green-800' : 'bg-amber-500/10 text-amber-900'}`}>
+                  {isCorrect ? '✓ إجابة صحيحة أحسنت!' : `✕ الإجابة الصحيحة: ${q.options[q.correctAnswer] || ''}`}
+                  {q.explanation ? <span className="mt-1 block font-semibold text-muted-foreground">التوضيح: {q.explanation}</span> : null}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+          {checked ? (
+            <button
+              type="button"
+              onClick={() => { setChecked(false); setAnswers({}); }}
+              className="inline-flex min-h-[46px] items-center gap-2 rounded-2xl border-2 border-border bg-card px-5 text-sm font-extrabold text-primary hover:bg-secondary active:scale-95"
+            >
+              <RefreshCw size={16} /> إعادة المحاولة
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={answeredCount === 0}
+              onClick={() => setChecked(true)}
+              className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl bg-[#b7791f] px-6 text-sm font-extrabold text-white shadow-md hover:brightness-110 active:scale-95 disabled:opacity-45"
+            >
+              <CheckCircle2 size={17} /> تحقق من إجاباتي ({answeredCount}/{validItems.length})
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function FoundationBlockView({ block, lesson, compact = false, onOpenImages }: {
   block: LessonBlock;
   lesson: any;
@@ -16928,6 +17380,9 @@ function FoundationBlockView({ block, lesson, compact = false, onOpenImages }: {
   if (block.type === 'document' && String(block.docUrl || '').trim()) {
     return <DocumentViewer url={String(block.docUrl)} name={block.docName} docType={block.docType} />;
   }
+  if (block.type === 'exercises' && (block.items || []).length) {
+    return <FoundationExercisesPlayer title={block.title} items={block.items || []} />;
+  }
   return null;
 }
 
@@ -16941,14 +17396,15 @@ function FoundationLessonBody({ lesson, compact = false }: { lesson: any; compac
   const htmlFile = String(lesson.htmlFileUrl || '').trim();
   const blocks = parseLessonBlocks(lesson.bodyText);
 
-  // درس بالعناصر: يُعرض كل عنصر بترتيبه — نص، صور، فيديو، HTML/موقع
+  // درس بالعناصر: يُعرض كل عنصر بترتيبه — نص، صور، فيديو، HTML/موقع، مستند، تدريبات
   if (blocks) {
     const hasVisible = blocks.some((b) =>
       (b.type === 'text' && String(b.text || '').trim()) ||
       (b.type === 'images' && (b.images || []).some(Boolean)) ||
       (b.type === 'video' && String(b.url || '').trim()) ||
       (b.type === 'html' && (String(b.html || '').trim() || String(b.fileUrl || '').trim())) ||
-      (b.type === 'document' && String(b.docUrl || '').trim()),
+      (b.type === 'document' && String(b.docUrl || '').trim()) ||
+      (b.type === 'exercises' && (b.items || []).some((q) => String(q?.question || '').trim())),
     );
     return (
       <div className="space-y-6">
@@ -17070,9 +17526,17 @@ function Toast({ msg }: { msg: { text: string; tone: 'ok' | 'err' } | null }) {
    الدرس القديم (نص عادي لا يبدأ بـ {) يُقرأ كما كان. والمعاينة والقوائم
    تفهم المغلف تلقائياً.
    ═══════════════════════════════════════════════════════════════════════ */
+type FoundationExerciseItem = {
+  id: string;
+  question: string;
+  options: string[];
+  correctAnswer: number;
+  explanation?: string;
+};
+
 type LessonBlock = {
   id: string;
-  type: 'text' | 'images' | 'video' | 'html' | 'document';
+  type: 'text' | 'images' | 'video' | 'html' | 'document' | 'exercises';
   text?: string;
   images?: string[];
   url?: string;
@@ -17085,6 +17549,9 @@ type LessonBlock = {
   docName?: string;
   /** document block: نوع المستند */
   docType?: 'pdf' | 'pptx' | 'docx' | 'doc';
+  /** exercises block: عنوان التدريب وقائمة الأسئلة التفاعلية */
+  title?: string;
+  items?: FoundationExerciseItem[];
 };
 
 function parseLessonBlocks(bodyText: unknown): LessonBlock[] | null {
@@ -17130,9 +17597,214 @@ const LESSON_BLOCK_TYPES = [
   { id: 'text', label: 'نص', hint: 'فقرة شرح', Icon: FileText, tone: '#17413f' },
   { id: 'images', label: 'صور', hint: 'معرض صور', Icon: ImagePlus, tone: '#a85d3d' },
   { id: 'video', label: 'فيديو', hint: 'رفع أو رابط', Icon: Video, tone: '#0d47a1' },
-  { id: 'html', label: 'HTML / موقع', hint: 'كود أو ملف أو حزمة', Icon: FileCode2, tone: '#6a1b9a' },
+  { id: 'html', label: 'HTML / موقع', hint: 'كود أو ملف أو حزمة أو رابط', Icon: FileCode2, tone: '#6a1b9a' },
   { id: 'document', label: 'مستند', hint: 'PDF · بوربوينت · وورد', Icon: FileText, tone: '#c62828' },
+  { id: 'exercises', label: 'تدريبات', hint: 'أسئلة تفاعلية + ذكاء اصطناعي', Icon: Target, tone: '#b7791f' },
 ] as const;
+
+/** محرر التدريبات التفاعلية داخل دروس التأسيس */
+function ExercisesBlockEditor({
+  title,
+  items,
+  lessonTitle,
+  onChange,
+}: {
+  title?: string;
+  items: FoundationExerciseItem[];
+  lessonTitle?: string;
+  onChange: (patch: { title?: string; items?: FoundationExerciseItem[] }) => void;
+}) {
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiCount, setAiCount] = useState(5);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [statusMsg, setStatusMsg] = useState('');
+
+  const addQuestion = () => {
+    const next: FoundationExerciseItem = {
+      id: newBlockId(),
+      question: '',
+      options: ['', '', '', ''],
+      correctAnswer: 0,
+      explanation: '',
+    };
+    onChange({ items: [...items, next] });
+  };
+
+  const patchQuestion = (idx: number, patch: Partial<FoundationExerciseItem>) => {
+    onChange({ items: items.map((q, i) => (i === idx ? { ...q, ...patch } : q)) });
+  };
+
+  const removeQuestion = (idx: number) => {
+    onChange({ items: items.filter((_, i) => i !== idx) });
+  };
+
+  const runAi = async () => {
+    setAiBusy(true);
+    setStatusMsg('');
+    try {
+      const prompt = aiPrompt.trim() || `تدريب تفاعلي في التأسيس حول ${lessonTitle || 'الدرس الحالي'}`;
+      const res = await jsonFetch('/api/teacher/curriculum/assessments/generate', {
+        method: 'POST',
+        body: { prompt, count: Math.min(Math.max(Number(aiCount) || 5, 1), 20), level: 'متوسط', grade: 'التأسيس', unitTitle: 'مسار التأسيس', lessonTitle: lessonTitle || '' },
+      });
+      const qs = Array.isArray(res?.questions) ? res.questions : [];
+      if (!qs.length) {
+        setStatusMsg('لم يولّد الذكاء أسئلة — جرّب وصفاً أوضح.');
+        return;
+      }
+      const mapped: FoundationExerciseItem[] = qs.map((q: any) => ({
+        id: newBlockId(),
+        question: String(q.question || q.title || '').trim(),
+        options: Array.isArray(q.options) && q.options.length ? q.options.map((o: any) => String(o || '')) : ['', '', '', ''],
+        correctAnswer: Number.isFinite(Number(q.correctAnswer)) ? Number(q.correctAnswer) : 0,
+        explanation: String(q.explanation || q.note || ''),
+      }));
+      onChange({ items: [...items, ...mapped] });
+      setStatusMsg(`تمت إضافة ${mapped.length} أسئلة بالذكاء الاصطناعي ✓`);
+    } catch (err: any) {
+      setStatusMsg(err?.message || 'تعذر توليد التدريب الآن');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const importPaste = () => {
+    const parsed = parseTextQuiz(pasteText);
+    if (!parsed.length) {
+      setStatusMsg('لم تُستخرج أسئلة — استخدم صيغة السؤال ثم «الخيارات: أ | ب | ج | د» ثم «الجواب الصحيح: ...».');
+      return;
+    }
+    const mapped: FoundationExerciseItem[] = parsed.map((q: any) => ({
+      id: newBlockId(),
+      question: String(q.title || q.question || '').trim(),
+      options: Array.isArray(q.options) ? q.options : ['', '', '', ''],
+      correctAnswer: Number.isFinite(Number(q.correctAnswer)) ? Number(q.correctAnswer) : 0,
+      explanation: String(q.note || q.explanation || ''),
+    }));
+    onChange({ items: [...items, ...mapped] });
+    setPasteText('');
+    setPasteOpen(false);
+    setStatusMsg(`تم استيراد ${mapped.length} أسئلة بنجاح ✓`);
+  };
+
+  const LETTERS = ['أ', 'ب', 'ج', 'د'];
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field2 label="عنوان التدريب">
+          <input
+            value={title || ''}
+            onChange={(e) => onChange({ title: e.target.value })}
+            placeholder="مثال: تدريب سريع على الدرس"
+            className={touchCls}
+          />
+        </Field2>
+        <div className="flex flex-wrap items-end gap-2">
+          <button type="button" onClick={addQuestion} className="inline-flex min-h-[48px] items-center gap-1.5 rounded-2xl bg-[#b7791f] px-4 text-xs font-extrabold text-white shadow-sm hover:brightness-110">
+            <Plus size={16} /> إضافة سؤال يدوي
+          </button>
+          <button type="button" onClick={() => setPasteOpen((v) => !v)} className="inline-flex min-h-[48px] items-center gap-1.5 rounded-2xl border border-border bg-secondary px-3.5 text-xs font-extrabold text-primary">
+            <FileText size={15} /> لصق أسئلة نصية
+          </button>
+        </div>
+      </div>
+
+      {/* توليد بالذكاء الاصطناعي */}
+      <div className="rounded-2xl border border-[#b7791f]/30 bg-[#b7791f]/5 p-3.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            value={aiPrompt}
+            onChange={(e) => setAiPrompt(e.target.value)}
+            placeholder={`ولّد تدريباً بالذكاء عن: ${lessonTitle || 'موضوع الدرس'}...`}
+            className="min-w-[200px] flex-1 rounded-xl border border-input bg-background px-3 py-2 text-xs font-bold outline-none focus:border-primary"
+          />
+          <select value={aiCount} onChange={(e) => setAiCount(Number(e.target.value))} className="rounded-xl border border-input bg-background px-2.5 py-2 text-xs font-bold">
+            {[3, 5, 8, 10, 15].map((n) => <option key={n} value={n}>{n} أسئلة</option>)}
+          </select>
+          <button type="button" onClick={runAi} disabled={aiBusy} className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-extrabold text-primary-foreground disabled:opacity-60">
+            {aiBusy ? <RefreshCw size={14} className="animate-spin" /> : <Sparkles size={14} />}
+            {aiBusy ? 'جارٍ التوليد...' : 'توليد بالذكاء'}
+          </button>
+        </div>
+        {statusMsg ? <p className="mt-2 text-xs font-bold text-primary">{statusMsg}</p> : null}
+      </div>
+
+      {pasteOpen ? (
+        <div className="space-y-2 rounded-2xl border border-border bg-secondary/40 p-3.5">
+          <textarea
+            value={pasteText}
+            onChange={(e) => setPasteText(e.target.value)}
+            rows={4}
+            placeholder={'1. ما جمع كلمة كتاب؟\nالخيارات: أ) كتب | ب) كتابات | ج) مكاتب | د) كاتبون\nالجواب الصحيح: أ'}
+            className="w-full rounded-xl border border-input bg-background p-3 text-xs leading-6 outline-none"
+          />
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setPasteOpen(false)} className="rounded-xl px-3 py-1.5 text-xs font-bold text-muted-foreground">إلغاء</button>
+            <button type="button" onClick={importPaste} className="rounded-xl bg-primary px-4 py-1.5 text-xs font-extrabold text-primary-foreground">استيراد الأسئلة</button>
+          </div>
+        </div>
+      ) : null}
+
+      {!items.length ? (
+        <p className="rounded-2xl border border-dashed border-border bg-secondary/30 px-4 py-6 text-center text-xs font-bold text-muted-foreground">
+          لا توجد أسئلة بعد — أضف سؤالاً يدوياً أو ولّد تدريباً بالذكاء الاصطناعي.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {items.map((q, idx) => (
+            <div key={q.id || idx} className="rounded-2xl border border-border bg-background/80 p-3.5">
+              <div className="mb-2.5 flex items-center gap-2">
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[#b7791f] text-xs font-extrabold text-white">{idx + 1}</span>
+                <input
+                  value={q.question || ''}
+                  onChange={(e) => patchQuestion(idx, { question: e.target.value })}
+                  placeholder="نص السؤال..."
+                  className="flex-1 rounded-xl border border-input bg-card px-3 py-2 text-sm font-bold outline-none focus:border-primary"
+                />
+                <button type="button" onClick={() => removeQuestion(idx)} className="rounded-lg p-2 text-destructive hover:bg-destructive/10" aria-label="حذف السؤال">
+                  <Trash2 size={15} />
+                </button>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(q.options || ['', '', '', '']).map((opt, oIdx) => (
+                  <div key={oIdx} className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 ${q.correctAnswer === oIdx ? 'border-green-600 bg-green-500/10' : 'border-border bg-card'}`}>
+                    <button
+                      type="button"
+                      onClick={() => patchQuestion(idx, { correctAnswer: oIdx })}
+                      className={`grid h-6 w-6 shrink-0 place-items-center rounded-md text-[11px] font-extrabold ${q.correctAnswer === oIdx ? 'bg-green-600 text-white' : 'bg-secondary text-primary'}`}
+                      title="حدد كإجابة صحيحة"
+                    >
+                      {q.correctAnswer === oIdx ? '✓' : LETTERS[oIdx] || oIdx + 1}
+                    </button>
+                    <input
+                      value={opt}
+                      onChange={(e) => {
+                        const nextOpts = [...(q.options || ['', '', '', ''])];
+                        nextOpts[oIdx] = e.target.value;
+                        patchQuestion(idx, { options: nextOpts });
+                      }}
+                      placeholder={`الخيار ${LETTERS[oIdx] || oIdx + 1}`}
+                      className="min-w-0 flex-1 bg-transparent text-xs font-bold outline-none"
+                    />
+                  </div>
+                ))}
+              </div>
+              <input
+                value={q.explanation || ''}
+                onChange={(e) => patchQuestion(idx, { explanation: e.target.value })}
+                placeholder="توضيح الإجابة للطالب (اختياري)..."
+                className="mt-2 w-full rounded-xl border border-input bg-card px-3 py-1.5 text-xs outline-none focus:border-primary"
+              />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /* ═══════════════════════════════════════════════════════════════════════
    صفحة الدرس (المعلم): يفتح الدرس لحاله، ويضيف فيه عناصر متعددة
@@ -17213,6 +17885,10 @@ function TeacherFoundationLessonPage() {
   const addBlock = (type: LessonBlock['type']) => {
     const base: LessonBlock = { id: newBlockId(), type };
     if (type === 'images') base.images = [];
+    if (type === 'exercises') {
+      base.title = 'تدريبات تفاعلية';
+      base.items = [{ id: newBlockId(), question: '', options: ['', '', '', ''], correctAnswer: 0, explanation: '' }];
+    }
     setBlocks((prev) => [...prev, base]);
     setShowAdd(false);
     touch();
@@ -17544,6 +18220,14 @@ function LessonBlockCard({ block, index, total, onPatch, onMove, onRemove, onDup
           <DocumentBlockEditor block={block} onPatch={onPatch} />
         ) : null}
 
+        {block.type === 'exercises' ? (
+          <ExercisesBlockEditor
+            title={block.title}
+            items={block.items || []}
+            onChange={(patch) => onPatch(patch)}
+          />
+        ) : null}
+
         {block.type === 'html' ? (
           <div className="space-y-3">
             <Field2 label="كود HTML مباشر (اختياري)" hint="الصقه هنا إن كان عندك">
@@ -17583,13 +18267,13 @@ function LessonBlockCard({ block, index, total, onPatch, onMove, onRemove, onDup
   );
 }
 
-function TeacherFoundationPage() {
-  // الصفوف والمدارس تأتي من قاعدة البيانات — يشترك هنا ليعيد الرسم فور تغيّرها
+function FoundationCurriculumManager({ onFlash }: { onFlash?: (text: string, tone?: 'ok' | 'err') => void }) {
   useCatalog();
+  const [, setLocation] = useLocation();
   const [sections, setSections] = useState<any[]>([]);
   const [bootLoading, setBootLoading] = useState(true);
   const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
-  const [activeSection, setActiveSection] = useState<string>('');
+  const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
   const [showMembers, setShowMembers] = useState(false);
 
   const [sectionModal, setSectionModal] = useState<null | { mode: 'create' } | { mode: 'edit'; section: any }>(null);
@@ -17597,27 +18281,31 @@ function TeacherFoundationPage() {
   const [savingSection, setSavingSection] = useState(false);
   const [formError, setFormError] = useState('');
 
-  const [, setLocation] = useLocation();
+  // نافذة إضافة / تعديل درس شاملة (نفس تجربة المنهاج الفلسطيني والخليجي)
+  const [lessonModal, setLessonModal] = useState<null | { mode: 'create'; sectionId: string } | { mode: 'edit'; lesson: any }>(null);
+  const [lessonForm, setLessonForm] = useState<any>({ title: '', description: '', coverUrl: '', position: 1, isVisible: true, isLocked: false });
+  const [blocks, setBlocks] = useState<LessonBlock[]>([]);
+  const [savingLesson, setSavingLesson] = useState(false);
+  const [loadingLessonDetail, setLoadingLessonDetail] = useState(false);
+  const [lessonErr, setLessonErr] = useState('');
+  const [uploadingImg, setUploadingImg] = useState(false);
+  const [readingHtml, setReadingHtml] = useState(false);
+  const [newImgUrl, setNewImgUrl] = useState<Record<string, string>>({});
+  const [previewLesson, setPreviewLesson] = useState<any | null>(null);
+  const [showLivePreview, setShowLivePreview] = useState(true);
 
-  // درس جديد: عنوان فقط هنا، والمحتوى (عناصره) داخل صفحته
-  const [creatingLesson, setCreatingLesson] = useState(false);
-  const [createTitle, setCreateTitle] = useState('');
-  const [createForSection, setCreateForSection] = useState('');
-  const [savingCreate, setSavingCreate] = useState(false);
-  const [createError, setCreateError] = useState('');
-  const flash = (text: string, tone: 'ok' | 'err' = 'ok') => {
+  const flash = useCallback((text: string, tone: 'ok' | 'err' = 'ok') => {
     setToast({ text, tone });
-    window.setTimeout(() => setToast((prev) => (prev?.text === text ? null : prev)), tone === 'err' ? 6000 : 3000);
-  };
+    onFlash?.(text, tone);
+    window.setTimeout(() => setToast((prev) => (prev?.text === text ? null : prev)), tone === 'err' ? 6000 : 3200);
+  }, [onFlash]);
 
-  /** تحديث صامت بعد أول تحميل: لا نُخفي الصفحة ولا نقفز بمكان التمرير */
-  const reload = (silent = true) => {
+  const reload = useCallback((silent = true) => {
     if (!silent) setBootLoading(true);
     return jsonFetch('/api/teacher/foundation/stream')
       .then((d) => {
         const list = Array.isArray(d) ? d : [];
         setSections(list);
-        setActiveSection((prev) => (prev && list.some((s: any) => s.id === prev) ? prev : (list[0]?.id || '')));
         return list;
       })
       .catch((e) => {
@@ -17626,334 +18314,935 @@ function TeacherFoundationPage() {
         return [] as any[];
       })
       .finally(() => setBootLoading(false));
-  };
-  useEffect(() => { reload(false); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  }, [flash]);
 
-  const totalLessons = sections.reduce((a, s) => a + (s.lessonsCount || 0), 0);
-  const current = sections.find((s) => s.id === activeSection) || null;
-  // دروس المستوى كلّها بترتيبها — بلا طبقة وسطى، فالطالب يراها هكذا أيضاً
-  const visibleLessons: any[] = current
-    ? (Array.isArray(current.units) && current.units.length
-        ? current.units.flatMap((u: any) => (Array.isArray(u.lessons) ? u.lessons : []))
-        : (Array.isArray(current.lessons) ? current.lessons : [])
-      ).slice().sort((a: any, b: any) => (a.position ?? 0) - (b.position ?? 0))
-    : [];
+  useEffect(() => { void reload(false); }, [reload]);
 
-  const moveSection = async (s: any, dir: 'up' | 'down') => {
-    try { await jsonFetch('/api/teacher/foundation/sections/reorder', { method: 'POST', body: { id: s.id, dir } }); await reload(); }
-    catch (err: any) { flash(err?.message || 'تعذرت إعادة ترتيب الأقسام', 'err'); }
+  const sectionLessonsOf = (sec: any): any[] => {
+    if (!sec) return [];
+    const list = Array.isArray(sec.units) && sec.units.length
+      ? sec.units.flatMap((u: any) => (Array.isArray(u.lessons) ? u.lessons : []))
+      : (Array.isArray(sec.lessons) ? sec.lessons : []);
+    return list.slice().sort((a: any, b: any) => (a.position ?? 0) - (b.position ?? 0));
   };
 
-  /* ── المستويات: القسم الجديد سرّي افتراضياً — لا يراه أحد حتى تفتحه ── */
+  const selectedSection = useMemo(
+    () => sections.find((s) => s.id === selectedSectionId) || null,
+    [sections, selectedSectionId],
+  );
+  const selectedLessons = useMemo(() => sectionLessonsOf(selectedSection), [selectedSection]);
+  const totalLessons = useMemo(() => sections.reduce((a, s) => a + (s.lessonsCount || sectionLessonsOf(s).length || 0), 0), [sections]);
+
+  /* ── إدارة المستويات (المستوى = البطاقة الرئيسية) ── */
   const openSectionCreate = () => {
     setSectionForm({
-      title: '', subtitle: '', description: '',
+      title: '', subtitle: `المستوى ${sections.length}`, description: '',
       color: FOUNDATION_COLORS[sections.length % FOUNDATION_COLORS.length],
-      icon: 'sparkles', isLocked: false, isVisible: false, isPublished: true,
+      icon: 'sparkles', isLocked: false, isVisible: true, isPublished: true,
     });
     setFormError('');
     setSectionModal({ mode: 'create' });
   };
+
   const openSectionEdit = (s: any) => {
-    setSectionForm({ title: s.title, subtitle: s.subtitle, description: s.description, color: s.color, icon: s.icon, isLocked: s.isLocked, isVisible: s.isVisible, isPublished: s.isPublished });
+    setSectionForm({
+      title: s.title || '', subtitle: s.subtitle || '', description: s.description || '',
+      color: s.color || FOUNDATION_COLORS[0], icon: s.icon || 'sparkles',
+      isLocked: !!s.isLocked, isVisible: s.isVisible !== false, isPublished: s.isPublished !== false,
+    });
     setFormError('');
     setSectionModal({ mode: 'edit', section: s });
   };
+
   const saveSection = async (e: FormEvent) => {
     e.preventDefault();
     const title = String(sectionForm.title || '').trim();
-    if (!title) { setFormError('اكتب عنوان الفاصل أولاً — بلا عنوان لا نعرف أين يوضع.'); return; }
+    if (!title) { setFormError('اكتب عنوان المستوى أولاً.'); return; }
     setSavingSection(true);
     setFormError('');
     try {
       if (sectionModal?.mode === 'create') {
-        const r = await jsonFetch('/api/teacher/foundation/sections', { method: 'POST', body: { ...sectionForm, title } });
-        const newId = r?.section?.id;
-        if (newId) {
-          setActiveSection(newId);
-          flash(`تم إنشاء «${title}» — ابدأ أضف الدروس تحته`);
-        } else {
-          const list = await reload();
-          const hit = list.find((s: any) => s.title === title);
-          if (hit) setActiveSection(hit.id);
-          flash('تم إنشاء الفاصل');
-        }
+        await jsonFetch('/api/teacher/foundation/sections', { method: 'POST', body: { ...sectionForm, title } });
+        flash(`تم إنشاء المستوى «${title}» ✓`);
       } else if (sectionModal?.mode === 'edit') {
         await jsonFetch(`/api/teacher/foundation/sections/${sectionModal.section.id}`, { method: 'PATCH', body: { ...sectionForm, title } });
-        await reload();
-        flash('تم حفظ الفاصل');
+        flash('تم حفظ تعديلات المستوى ✓');
       }
       setSectionModal(null);
       await reload();
     } catch (err: any) {
-      const m = err?.message || 'تعذر الحفظ';
+      const m = err?.message || 'تعذر حفظ المستوى';
       setFormError(m);
       flash(m, 'err');
     } finally { setSavingSection(false); }
   };
+
   const quickSection = async (s: any, patch: any) => {
-    try { await jsonFetch(`/api/teacher/foundation/sections/${s.id}`, { method: 'PATCH', body: patch }); await reload(); flash('تم التحديث'); }
-    catch (err: any) { flash(err?.message || 'تعذر التعديل', 'err'); }
-  };
-  const removeSection = async (s: any) => {
-    if (!window.confirm(`حذف الفاصل «${s.title}» وكل دروسه (${s.lessonsCount})؟`)) return;
-    try { await jsonFetch(`/api/teacher/foundation/sections/${s.id}`, { method: 'DELETE' }); await reload(); flash('تم الحذف'); }
-    catch (err: any) { flash(err?.message || 'تعذر الحذف', 'err'); }
-  };
-
-  /* ── الدروس: كل درس له صفحة مستقلة — الدخول من عنوانه أو قلمه ── */
-  const openLessonPage = (l: any) => {
-    if (!l?.id) return;
-    setLocation(`/teacher/foundation/lesson/${l.id}`);
-  };
-
-  /* ── درس جديد: العنوان فقط هنا، ثم تُفتح صفحته لإضافة عناصره ── */
-  const openLessonCreate = (sectionId?: string) => {
-    // لا نهاية ميتة: إن لم يوجد قسم ننشئ واحداً فوراً بدل رسالة "أنشئ قسماً"
-    const target = sectionId || activeSection || sections[0]?.id || '';
-    if (!target) {
-      setSectionForm({ title: 'التأسيس', color: FOUNDATION_COLORS[0], isLocked: false, isVisible: true });
-      setFormError('');
-      setSectionModal({ mode: 'create' });
-      flash('أنشئ قسماً أولاً — بعد حفظه ستنتقل مباشرة لإضافة الدروس', 'err');
-      return;
-    }
-    setCreateTitle('');
-    setCreateError('');
-    setCreateForSection(target);
-    setCreatingLesson(true);
-  };
-
-  const submitLessonCreate = async (e: FormEvent) => {
-    e.preventDefault();
-    const title = createTitle.trim();
-    if (!title) { setCreateError('اكتب عنوان الدرس أولاً.'); return; }
-    setSavingCreate(true);
-    setCreateError('');
     try {
-      const created = await jsonFetch('/api/teacher/foundation/lessons', {
-        method: 'POST',
-        body: { title, sectionId: createForSection },
-      });
-      const newId = created?.lesson?.id;
-      setCreatingLesson(false);
+      await jsonFetch(`/api/teacher/foundation/sections/${s.id}`, { method: 'PATCH', body: patch });
       await reload();
-      if (newId) {
-        flash(`تم إنشاء «${title}» — أضف عناصره الآن`);
-        setLocation(`/teacher/foundation/lesson/${newId}`);
-      } else {
-        flash(`تم إنشاء «${title}»`);
-      }
-    } catch (err: any) {
-      const m = err?.message || 'تعذر إنشاء الدرس';
-      setCreateError(m);
-      flash(m, 'err');
-    } finally {
-      setSavingCreate(false);
-    }
+      flash('تم التحديث ✓');
+    } catch (err: any) { flash(err?.message || 'تعذر التعديل', 'err'); }
   };
+
+  const moveSection = async (s: any, dir: 'up' | 'down') => {
+    try {
+      await jsonFetch('/api/teacher/foundation/sections/reorder', { method: 'POST', body: { id: s.id, dir } });
+      await reload();
+    } catch (err: any) { flash(err?.message || 'تعذرت إعادة ترتيب المستويات', 'err'); }
+  };
+
+  const removeSection = async (s: any) => {
+    const cnt = s.lessonsCount || sectionLessonsOf(s).length || 0;
+    if (!window.confirm(`حذف المستوى «${s.title}» وكل دروسه (${cnt})؟`)) return;
+    try {
+      await jsonFetch(`/api/teacher/foundation/sections/${s.id}`, { method: 'DELETE' });
+      if (selectedSectionId === s.id) setSelectedSectionId(null);
+      await reload();
+      flash('تم حذف المستوى');
+    } catch (err: any) { flash(err?.message || 'تعذر الحذف', 'err'); }
+  };
+
+  const [lessonSearch, setLessonSearch] = useState('');
+
+  /* ── إدارة الدروس داخل المستوى ── */
+  const openLessonCreate = (sectionId: string) => {
+    const sec = sections.find((s) => s.id === sectionId);
+    const nextPos = sectionLessonsOf(sec).length + 1;
+    setLessonForm({ title: '', description: '', coverUrl: '', position: nextPos, isVisible: true, isLocked: false });
+    setBlocks([{ id: newBlockId(), type: 'text', text: '' }]);
+    setLessonErr('');
+    setNewImgUrl({});
+    setLessonModal({ mode: 'create', sectionId });
+  };
+
+  const openLessonEdit = async (lesson: any) => {
+    setLessonErr('');
+    setNewImgUrl({});
+    setLessonForm({
+      title: String(lesson.title || ''),
+      description: String(lesson.description || ''),
+      coverUrl: String(lesson.coverUrl || ''),
+      position: Number(lesson.position || 1),
+      isVisible: lesson.isVisible !== false,
+      isLocked: !!lesson.isLocked,
+    });
+    const immediateBlocks = parseLessonBlocks(lesson.bodyText) || legacyLessonToBlocks(lesson);
+    setBlocks(immediateBlocks.length ? immediateBlocks : [{ id: newBlockId(), type: 'text', text: '' }]);
+    setLessonModal({ mode: 'edit', lesson });
+    setLoadingLessonDetail(true);
+    try {
+      const full = await jsonFetch(`/api/teacher/foundation/lessons/${lesson.id}`);
+      if (full) {
+        setLessonForm({
+          title: String(full.title || ''),
+          description: String(full.description || ''),
+          coverUrl: String(full.coverUrl || ''),
+          position: Number(full.position || 1),
+          isVisible: full.isVisible !== false,
+          isLocked: !!full.isLocked,
+        });
+        const fullBlocks = parseLessonBlocks(full.bodyText) || legacyLessonToBlocks(full);
+        setBlocks(fullBlocks.length ? fullBlocks : [{ id: newBlockId(), type: 'text', text: '' }]);
+      }
+    } catch { /* نكتفي بالبيانات المبدئية */ }
+    finally { setLoadingLessonDetail(false); }
+  };
+
+  const openLessonPreview = async (lesson: any) => {
+    setPreviewLesson(lesson);
+    try {
+      const full = await jsonFetch(`/api/teacher/foundation/lessons/${lesson.id}`);
+      if (full) setPreviewLesson(full);
+    } catch { /* نعرض المتاح */ }
+  };
+
+  const moveLesson = async (l: any, dir: 'up' | 'down') => {
+    try {
+      await jsonFetch('/api/teacher/foundation/lessons/reorder', { method: 'POST', body: { id: l.id, dir } });
+      await reload();
+    } catch (err: any) { flash(err?.message || 'تعذر إعادة ترتيب الدروس', 'err'); }
+  };
+
+  const quickLesson = async (l: any, patch: any) => {
+    try {
+      await jsonFetch(`/api/teacher/foundation/lessons/${l.id}`, { method: 'PATCH', body: patch });
+      await reload();
+      flash('تم تحديث حالة الدرس ✓');
+    } catch (err: any) { flash(err?.message || 'تعذر التعديل', 'err'); }
+  };
+
+  const removeLesson = async (l: any) => {
+    if (!window.confirm(`حذف الدرس «${l.title}»؟`)) return;
+    try {
+      await jsonFetch(`/api/teacher/foundation/lessons/${l.id}`, { method: 'DELETE' });
+      await reload();
+      flash('تم حذف الدرس');
+    } catch (err: any) { flash(err?.message || 'تعذر حذف الدرس', 'err'); }
+  };
+
+  /* ── عمليات محرر العناصر داخل نافذة الدرس ── */
+  const patchBlock = (id: string, patch: Partial<LessonBlock>) =>
+    setBlocks((prev) => prev.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+
+  const moveBlock = (id: string, dir: 1 | -1) => {
+    setBlocks((prev) => {
+      const i = prev.findIndex((b) => b.id === id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= prev.length) return prev;
+      const next = [...prev];
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+  };
+
+  const removeBlock = (id: string) =>
+    setBlocks((prev) => prev.filter((b) => b.id !== id));
+
+  const duplicateBlock = (id: string) => {
+    setBlocks((prev) => {
+      const i = prev.findIndex((b) => b.id === id);
+      if (i < 0) return prev;
+      const copy: LessonBlock = {
+        ...prev[i],
+        id: newBlockId(),
+        images: prev[i].images ? [...prev[i].images!] : undefined,
+        items: prev[i].items ? prev[i].items!.map((q) => ({ ...q, id: newBlockId(), options: [...q.options] })) : undefined,
+      };
+      const next = [...prev];
+      next.splice(i + 1, 0, copy);
+      return next;
+    });
+  };
+
+  const addBlock = (type: LessonBlock['type']) => {
+    const base: LessonBlock = { id: newBlockId(), type };
+    if (type === 'images') base.images = [];
+    if (type === 'exercises') {
+      base.title = 'تدريب تفاعلي على الدرس';
+      base.items = [{ id: newBlockId(), question: '', options: ['', '', '', ''], correctAnswer: 0, explanation: '' }];
+    }
+    setBlocks((prev) => [...prev, base]);
+  };
+
+  const addImagesToBlock = async (id: string, files: FileList | null) => {
+    const list = Array.from(files || []).filter((f) => f.type.startsWith('image/')).slice(0, 12);
+    if (!list.length) return;
+    setUploadingImg(true);
+    try {
+      let lastInfo = '';
+      for (const f of list) {
+        const r = await uploadFoundationFile(f, 'image');
+        if (r?.url) {
+          setBlocks((prev) => prev.map((b) => (b.id === id ? { ...b, images: [...(b.images || []), r.url] } : b)));
+          const savedTxt = r.savedBytes > 0 ? ` · توفير ${formatStorageBytes(r.savedBytes)}` : '';
+          lastInfo = `تم تسجيل الصورة (${formatStorageBytes(r.storedBytes)}${savedTxt}) في ${r.shardLabel} — المتبقي ${formatStorageBytes(r.shard.remainingBytes)}`;
+        }
+      }
+      if (lastInfo) flash(lastInfo);
+    } catch (err: any) {
+      flash(err?.message || 'تعذر رفع الصور', 'err');
+    } finally { setUploadingImg(false); }
+  };
+
+  const readHtmlIntoBlock = async (id: string, file?: File | null) => {
+    if (!file) return;
+    setReadingHtml(true);
+    try {
+      const r = await uploadFoundationFile(file, 'html');
+      patchBlock(id, { fileUrl: r.url, html: '' });
+      const savedTxt = r.savedBytes > 0 ? ` · توفير ${formatStorageBytes(r.savedBytes)}` : '';
+      flash(`تم تسجيل ملف HTML (${formatStorageBytes(r.storedBytes)}${savedTxt}) في ${r.shardLabel} — المتبقي ${formatStorageBytes(r.shard.remainingBytes)}`);
+    } catch (err: any) {
+      flash(err?.message || 'تعذر رفع ملف HTML', 'err');
+    } finally { setReadingHtml(false); }
+  };
+
+  const saveLessonModal = async (e: FormEvent) => {
+    e.preventDefault();
+    const title = String(lessonForm.title || '').trim();
+    if (!title) { setLessonErr('اكتب عنوان الدرس أولاً.'); return; }
+    setSavingLesson(true);
+    setLessonErr('');
+    try {
+      const cleanedBlocks = blocks.filter((b) => {
+        if (b.type === 'text') return String(b.text || '').trim().length > 0;
+        if (b.type === 'images') return (b.images || []).some(Boolean);
+        if (b.type === 'video') return String(b.url || '').trim().length > 0;
+        if (b.type === 'document') return String(b.docUrl || '').trim().length > 0;
+        if (b.type === 'html') return String(b.html || '').trim().length > 0 || String(b.fileUrl || '').trim().length > 0;
+        if (b.type === 'exercises') return (b.items || []).some((q) => String(q.question || '').trim().length > 0);
+        return false;
+      });
+      const types = [...new Set(cleanedBlocks.map((b) => b.type))];
+      const kind = types.length === 1 ? (types[0] === 'images' ? 'image' : types[0]) : types.length ? 'mixed' : 'text';
+
+      const payload = {
+        title,
+        description: String(lessonForm.description || '').trim(),
+        coverUrl: String(lessonForm.coverUrl || '').trim(),
+        position: Math.max(1, Number(lessonForm.position) || 1),
+        bodyText: lessonBlocksEnvelope(cleanedBlocks),
+        kind,
+        isVisible: lessonForm.isVisible !== false,
+        isLocked: !!lessonForm.isLocked,
+      };
+
+      if (lessonModal?.mode === 'create') {
+        const created = await jsonFetch('/api/teacher/foundation/lessons', {
+          method: 'POST',
+          body: { title, sectionId: lessonModal.sectionId, ...payload },
+        });
+        const newId = created?.lesson?.id;
+        if (newId) {
+          await jsonFetch(`/api/teacher/foundation/lessons/${newId}`, { method: 'PATCH', body: payload });
+        }
+        flash(`تم إضافة الدرس «${title}» وحفظ محتواه ✓`);
+      } else if (lessonModal?.mode === 'edit') {
+        await jsonFetch(`/api/teacher/foundation/lessons/${lessonModal.lesson.id}`, {
+          method: 'PATCH',
+          body: payload,
+        });
+        flash(`تم حفظ تعديلات الدرس «${title}» ✓`);
+      }
+      setLessonModal(null);
+      await reload();
+    } catch (err: any) {
+      const m = err?.message || 'تعذر حفظ الدرس';
+      setLessonErr(m);
+      flash(m, 'err');
+    } finally { setSavingLesson(false); }
+  };
+
+  const showOverviewPage = !selectedSection && !lessonModal && !previewLesson;
+  const showSectionPage = Boolean(selectedSection) && !lessonModal && !previewLesson;
+  const filteredSelectedLessons = useMemo(() => {
+    const q = lessonSearch.trim().toLowerCase();
+    if (!q) return selectedLessons;
+    return selectedLessons.filter((l: any) =>
+      String(l.title || '').toLowerCase().includes(q) ||
+      String(l.description || '').toLowerCase().includes(q),
+    );
+  }, [selectedLessons, lessonSearch]);
 
   return (
-    <Shell mode="teacher">
-      <SectionHero
-        eyebrow="المستوى ثم مواضيعه ثم الدرس"
-        title="إعداد التأسيس"
-        body="الطالب يفتح المستوى فيرى مواضيعه مرقّمة، ويفتح الموضوع فيقرأ الدرس في صفحة مستقلة. أنت تتحكّم بالترتيب بالأسهم، وتحرّر كل درس بما تريد — نصاً أو صوراً أو فيديو أو HTML."
-        action={
-          <div className="flex flex-wrap gap-2.5">
-            <button type="button" onClick={openSectionCreate} className={touchBtnSoft} data-testid="button-add-foundation-section"><Layers size={18} /> مستوى جديد</button>
-            <button type="button" onClick={() => openLessonCreate()} className={touchBtnAccent} data-testid="button-add-foundation-lesson"><Plus size={20} /> أضف درساً</button>
-          </div>
-        }
-        stats={[
-          { value: sections.length, label: 'مستوى' },
-          { value: totalLessons, label: 'موضوع ودرس' },
-          { value: sections.reduce((a, s) => a + (s.memberCount || 0), 0), label: 'عضو في المستويات' },
-          { value: sections.filter((s) => s.isVisible).length, label: 'ظاهر للطالب' },
-        ]}
-      />
-
+    <div className="space-y-5">
       <FoundationToast msg={toast} />
 
-      {bootLoading ? <StateNotice type="loading" /> : (
-        <div className="space-y-6">
-          {/* ═══ شريط المستويات — زر «من يرى التأسيس؟» يفتح النافذة ═══ */}
-          {sections.length ? (
-            <section className="overflow-hidden rounded-[2rem] border border-border bg-card shadow-sm">
-              <div className="flex flex-col gap-3 bg-gradient-to-l from-primary to-[#2a7a72] p-5 text-white sm:flex-row sm:items-center sm:p-6">
-                <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white/20 shadow-lg backdrop-blur-sm"><Layers size={28} /></span>
-                <div className="min-w-0 flex-1">
-                  <h2 className="font-display text-xl font-extrabold sm:text-2xl">المستويات</h2>
-                  <p className="mt-1 text-sm leading-6 text-white/85">
-                    اختر المستوى لترى مواضيعه وتحرّر دروسه — ورتّب المستويات بالأسهم.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowMembers(true)}
-                  className="inline-flex min-h-[56px] shrink-0 items-center justify-center gap-2.5 rounded-2xl bg-white px-6 text-base font-extrabold text-[#16383c] shadow-lg transition-all hover:-translate-y-0.5 active:scale-[.97]"
-                  data-testid="button-toggle-foundation-members"
-                >
-                  <UsersRound size={20} />
-                  من يرى التأسيس؟
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 p-4">
-                {sections.map((s: any, si: number) => {
-                  const hidden = s.isVisible === false;
-                  const locked = !!s.isLocked;
-                  return (
-                  <span key={s.id} className="flex items-center">
-                    <button
-                      type="button"
-                      onClick={() => setActiveSection(s.id)}
-                      data-testid={`button-pick-section-${s.id}`}
-                      title={hidden ? 'مخفي عن الكل — لا يراه أي طالب' : locked ? 'مقفل — يرى الطلاب الاسم فقط' : 'ظاهر للطلاب الأعضاء'}
-                      className={`inline-flex min-h-[56px] items-center gap-2.5 rounded-2xl px-5 text-sm font-extrabold transition-all active:scale-[.97] ${
-                        activeSection === s.id
-                          ? 'text-white shadow-lg'
-                          : 'border-2 bg-card hover:border-primary/35'
-                      } ${hidden ? 'border-dashed border-muted-foreground/50 text-muted-foreground' : 'border-border text-muted-foreground'}`}
-                      style={activeSection === s.id ? { background: `linear-gradient(135deg, ${s.color}, ${s.color}bb)` } : undefined}
-                    >
-                      <span className="h-8 w-1.5 shrink-0 rounded-full" style={{ background: s.color }} />
-                      <span className="text-right leading-tight">
-                        <span className="block text-[11px] opacity-85">{s.subtitle || `م${si + 1}`}</span>
-                        <span className="block">{s.title}</span>
-                      </span>
-                      {/* شارة الحالة — تُقرأ بنظرة واحدة */}
-                      {hidden ? (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-muted px-2 py-1 text-[10px] font-extrabold text-muted-foreground">
-                          <EyeOff size={12} /> مخفي
-                        </span>
-                      ) : locked ? (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-[#b7791f]/15 px-2 py-1 text-[10px] font-extrabold text-[#b7791f]">
-                          <Lock size={12} /> مقفل
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-green-600/12 px-2 py-1 text-[10px] font-extrabold text-green-800">
-                          <Eye size={12} /> ظاهر
-                        </span>
-                      )}
-                      <span className="rounded-lg bg-black/10 px-2 py-0.5 text-[10px] font-extrabold tabular-nums opacity-80">{s.lessonsCount}</span>
-                    </button>
-                    {/* الإخفاء/القفل بضغطة واحدة — بلا نافذة وبلا حفظ */}
-                    <span className="ms-1 flex flex-col items-center gap-0.5">
-                      <span className="flex">
-                        <button type="button" onClick={() => moveSection(s, 'up')} disabled={si === 0} className="grid h-5 w-6 place-items-center rounded text-muted-foreground disabled:opacity-20" aria-label="تقديم المستوى"><ArrowUp size={12} /></button>
-                        <button type="button" onClick={() => quickSection(s, { isVisible: !s.isVisible })} className={`grid h-7 w-7 place-items-center rounded-lg transition-colors ${hidden ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:bg-secondary'}`} aria-label={hidden ? 'إظهار المستوى' : 'إخفاء المستوى عن الكل'} title={hidden ? 'إظهار' : 'إخفاء عن الكل'}>
-                          {hidden ? <Eye size={14} /> : <EyeOff size={14} />}
-                        </button>
-                      </span>
-                      <span className="flex">
-                        <button type="button" onClick={() => moveSection(s, 'down')} disabled={si === sections.length - 1} className="grid h-5 w-7 place-items-center rounded text-muted-foreground disabled:opacity-20" aria-label="تأخير المستوى"><ArrowDown size={12} /></button>
-                        <button type="button" onClick={() => quickSection(s, { isLocked: !s.isLocked })} className={`grid h-7 w-7 place-items-center rounded-lg transition-colors ${locked ? 'bg-[#b7791f]/20 text-[#b7791f]' : 'text-muted-foreground hover:bg-secondary'}`} aria-label={locked ? 'فتح القفل' : 'قفل المستوى'} title={locked ? 'فتح' : 'قفل'}>
-                          {locked ? <LockOpen size={14} /> : <Lock size={14} />}
-                        </button>
-                      </span>
-                    </span>
-                  </span>
-                  );
-                })}
-              </div>
-            </section>
-          ) : null}
-
-          {/* ═══ المواضيع: العشرة دروس التي يراها الطالب تحت المستوى ═══ */}
-          <section>
-
-            <div className="mb-4 flex flex-wrap items-center gap-3">
-              <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-primary">
-                <NotebookPen size={20} />
-                {current ? `مواضيع «${current.subtitle || current.title}»` : 'المواضيع'}
-              </h2>
-              <span className="rounded-xl bg-secondary px-3 py-1.5 text-xs font-extrabold tabular-nums text-primary">{visibleLessons.length}</span>
-              <button type="button" onClick={() => openLessonCreate(activeSection)} className={`${touchBtnAccent} mr-auto px-5 text-sm`} data-testid="button-add-lesson-here">
-                <Plus size={18} /> أضف درساً
-              </button>
+      {showOverviewPage && (
+        <>
+          {/* شريط أدوات وإحصائيات التأسيس */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-border bg-card p-4 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-xl bg-[#0E7490]/12 px-3 py-1.5 text-xs font-extrabold text-[#0E7490]">{sections.length} مستويات</span>
+              <span className="rounded-xl bg-secondary px-3 py-1.5 text-xs font-extrabold text-primary">{totalLessons} دروس</span>
+              <span className="rounded-xl bg-green-500/12 px-3 py-1.5 text-xs font-extrabold text-green-800">{sections.filter((s) => s.isVisible !== false).length} ظاهر للطلاب</span>
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" onClick={openSectionCreate} variant="primary" data-testid="button-add-foundation-section">
+                <Plus size={17} /> إضافة مستوى جديد
+              </Button>
+              <Button type="button" onClick={() => setShowMembers(true)} variant="soft" data-testid="button-toggle-foundation-members">
+                <UsersRound size={16} /> من يرى التأسيس؟ ({sections.reduce((a, s) => Math.max(a, s.memberCount || 0), 0)})
+              </Button>
+              <Button type="button" onClick={() => setLocation('/teacher/settings')} variant="ghost" className="border border-border text-xs">
+                <Database size={15} /> وحدات التخزين (5 GB)
+              </Button>
+              <CopyLinkButton path="/student/foundation" title="نسخ رابط صفحة التأسيس للطلاب" className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-extrabold text-primary hover:bg-secondary" />
+            </div>
+          </div>
 
-            {!sections.length ? (
-              <div className="rounded-[2rem] border border-dashed border-border bg-card px-6 py-16 text-center">
-                <span className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-3xl bg-gradient-to-br from-primary to-[#2a7a72] text-primary-foreground shadow-lg"><NotebookPen size={30} /></span>
-                <p className="font-display text-xl font-bold text-primary">ابدأ أول مستوى</p>
-                <p className="mx-auto mt-2 max-w-md text-sm leading-7 text-muted-foreground">المستوى هو الصفحة الأولى التي يراها الطالب. أنشئ واحداً ثم ضع فيه مواضيعه ودروسه.</p>
-                <button type="button" onClick={openSectionCreate} className={`${touchBtnPrimary} mt-6`}><Plus size={20} /> أنشئ مستوىً</button>
-              </div>
-            ) : !visibleLessons.length ? (
-              <div className="rounded-[2rem] border border-dashed border-border bg-card px-6 py-16 text-center">
-                <p className="font-display text-xl font-bold text-primary">لا مواضيع في هذا المستوى بعد</p>
-                <p className="mx-auto mt-2 max-w-md text-sm leading-7 text-muted-foreground">
-                  الدرس يحوي نصاً وصوراً وفيديو وHTML — اكتب ما تريد فيه وستظهر للطالب كما هي.
-                </p>
-                <button type="button" onClick={() => openLessonCreate(activeSection)} className={`${touchBtnSoft} mt-6 px-6 text-sm`}>
-                  <Plus size={18} /> أضف أول درس
-                </button>
-              </div>
-            ) : (
-              <div className="overflow-hidden rounded-[2rem] border border-border bg-card shadow-sm">
-                <ol className="divide-y divide-border">
-                  {visibleLessons.map((l: any, idx: number) => {
-                    const meta = FOUNDATION_KINDS[l.kind] || FOUNDATION_KINDS.text;
-                    const KIcon = meta.Icon;
-                    return (
-                      <li key={l.id} className={`flex items-center gap-3 px-3 py-3 transition-colors active:bg-secondary/40 sm:gap-4 sm:px-5 ${l.isVisible ? '' : 'opacity-55'}`}>
-                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-xs font-extrabold text-white" style={{ background: meta.tone }}>{idx + 1}</span>
-                        <button
-                          type="button"
-                          onClick={() => openLessonPage(l)}
-                          className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl border border-border active:scale-95"
-                          style={{ background: l.coverUrl ? undefined : `${meta.tone}18` }}
-                          aria-label="معاينة"
-                        >
-                          {l.coverUrl
-                            ? <img src={l.coverUrl} alt="" className="h-full w-full object-cover" />
-                            : <KIcon size={20} style={{ color: meta.tone }} />}
-                        </button>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="rounded-lg px-2 py-0.5 text-[10px] font-extrabold text-white" style={{ background: meta.tone }}>{meta.label}</span>
-                            {l.htmlContent || l.htmlFileUrl ? <span className="rounded-lg bg-[#6a1b9a]/12 px-2 py-0.5 text-[10px] font-extrabold text-[#6a1b9a]">HTML</span> : null}
-                            {l.isLocked ? <span className="rounded-lg bg-[#b7791f]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#b7791f]">مقفل</span> : null}
-                            {!l.isVisible ? <span className="rounded-lg bg-muted px-2 py-0.5 text-[10px] font-extrabold text-muted-foreground">مخفي</span> : null}
-                          </div>
-                          <button type="button" onClick={() => openLessonPage(l)} className="mt-1 block max-w-full truncate text-right text-[15px] font-extrabold text-primary underline-offset-4 hover:underline" title="ادخل للدرس وعدل محتواه">{l.title}</button>
-                          {l.textPreview ? <p className="mt-0.5 line-clamp-1 text-[11px] leading-5 text-muted-foreground">{l.textPreview}</p> : null}
+          {/* شبكة المستويات */}
+          {bootLoading ? (
+            <StateNotice type="loading" />
+          ) : !sections.length ? (
+            <div className="rounded-3xl border border-dashed border-border bg-card px-6 py-14 text-center">
+              <span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-[#0E7490]/12 text-[#0E7490]"><Layers size={26} /></span>
+              <p className="font-display text-lg font-bold text-primary">لا توجد مستويات تأسيس بعد</p>
+              <p className="mt-1 text-sm text-muted-foreground">أنشئ المستوى الأول ثم أضف فيه دروساً بالفيديو والصور والملفات والمواقع والتدريبات التفاعلية.</p>
+              <Button type="button" onClick={openSectionCreate} className="mt-4"><Plus size={16} /> إضافة أول مستوى</Button>
+            </div>
+          ) : (
+            <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+              {sections.map((s: any, idx: number) => {
+                const list = sectionLessonsOf(s);
+                const visibleToStudents = s.isVisible !== false && !s.isLocked && list.length > 0;
+                const LevelIcon = (UNIT_ICONS as any)[s.icon] || BookOpen;
+                return (
+                  <div
+                    key={s.id}
+                    className="overflow-hidden rounded-3xl border border-border bg-card shadow-sm transition-all hover:border-primary/35 hover:shadow-md"
+                    data-testid={`card-foundation-section-${s.id}`}
+                  >
+                    <div className="flex gap-4 p-4">
+                      <button
+                        type="button"
+                        onClick={() => { setLessonSearch(''); setSelectedSectionId(s.id); }}
+                        className="grid h-24 w-20 shrink-0 place-items-center rounded-2xl text-white shadow-sm transition-transform hover:scale-[1.03]"
+                        style={{ backgroundColor: s.color || '#0E7490' }}
+                        title="فتح صفحة دروس المستوى"
+                      >
+                        <LevelIcon size={28} />
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => { setLessonSearch(''); setSelectedSectionId(s.id); }}
+                            className="min-w-0 text-right hover:underline"
+                          >
+                            <span className="inline-block rounded-lg bg-secondary px-2 py-0.5 text-[10px] font-extrabold text-primary">
+                              {s.subtitle || `المستوى ${idx}`}
+                            </span>
+                            <p className="mt-1 truncate text-base font-bold text-primary">{s.title}</p>
+                          </button>
+                          <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                            s.isVisible === false
+                              ? 'bg-muted text-muted-foreground'
+                              : s.isLocked
+                                ? 'bg-destructive/10 text-destructive'
+                                : 'bg-green-100 text-green-800'
+                          }`}>
+                            {s.isVisible === false ? 'مخفي' : s.isLocked ? 'مقفل' : 'منشور'}
+                          </span>
                         </div>
-                        <div className="flex shrink-0 flex-col items-center gap-0.5">
-                          <button type="button" onClick={() => move(l, 'up')} disabled={idx === 0} className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground active:bg-secondary disabled:opacity-25" aria-label="تقديم"><ArrowUp size={15} /></button>
-                          <button type="button" onClick={() => move(l, 'down')} disabled={idx === visibleLessons.length - 1} className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground active:bg-secondary disabled:opacity-25" aria-label="تأخير"><ArrowDown size={15} /></button>
+                        <p className={`mt-1.5 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${
+                          visibleToStudents ? 'bg-green-500/10 text-green-800' : 'bg-secondary/60 text-muted-foreground'
+                        }`}>
+                          {s.isVisible === false ? (
+                            <><EyeOff size={12} /> مخفي عن الطلاب</>
+                          ) : s.isLocked ? (
+                            <><Lock size={12} /> مقفل عن الطلاب 🔒</>
+                          ) : list.length > 0 ? (
+                            <><Eye size={12} /> الطلاب يرونها مفتوحة ✓</>
+                          ) : (
+                            <><EyeOff size={12} /> لا دروس بعد</>
+                          )}
+                        </p>
+                        {s.description ? <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">{s.description}</p> : null}
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-muted-foreground">
+                          <span>ترتيب {idx + 1}</span>·<span>{list.length} دروس</span>·<span>{s.memberCount || 0} مشترك</span>
                         </div>
-                        <div className="grid shrink-0 grid-cols-2 gap-1">
-                          <button type="button" onClick={() => openLessonPage(l)} className="grid h-11 w-11 place-items-center rounded-xl bg-secondary text-primary active:bg-accent/40" aria-label="معاينة"><Eye size={16} /></button>
-                          <button type="button" onClick={() => openLessonPage(l)} className="grid h-11 w-11 place-items-center rounded-xl bg-secondary text-primary active:bg-accent/40" aria-label="تعديل" data-testid={`button-edit-lesson-${l.id}`}><Pencil size={16} /></button>
-                          <button type="button" onClick={() => quickLesson(l, { isLocked: !l.isLocked })} className="grid h-11 w-11 place-items-center rounded-xl bg-secondary text-muted-foreground active:bg-accent/40" aria-label="قفل">{l.isLocked ? <LockOpen size={16} /> : <Lock size={16} />}</button>
-                          <button type="button" onClick={() => removeLesson(l)} className="grid h-11 w-11 place-items-center rounded-xl bg-secondary text-destructive active:bg-destructive/10" aria-label="حذف"><Trash2 size={16} /></button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ol>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 border-t border-border bg-secondary/30 px-4 py-3">
+                      <Button
+                        type="button"
+                        onClick={() => { setLessonSearch(''); setSelectedSectionId(s.id); }}
+                        variant="soft"
+                        className="px-3.5 py-2 text-xs"
+                        data-testid={`button-foundation-lessons-${s.id}`}
+                      >
+                        <Library size={14} /> {`فتح الدروس (${list.length})`}
+                      </Button>
+                      <button
+                        type="button"
+                        onClick={() => quickSection(s, { isLocked: !s.isLocked })}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold transition-all ${
+                          s.isLocked ? 'bg-green-600 text-white shadow hover:bg-green-700' : 'bg-destructive/10 text-destructive hover:bg-destructive/20'
+                        }`}
+                      >
+                        {s.isLocked ? <><LockOpen size={14} /> فتح</> : <><Lock size={14} /> قفل</>}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => quickSection(s, { isVisible: s.isVisible === false })}
+                        title={s.isVisible === false ? 'إظهار للطلاب' : 'إخفاء عن الطلاب'}
+                        className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-muted"
+                      >
+                        {s.isVisible === false ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                      <span className="mr-auto flex items-center gap-1">
+                        <button type="button" onClick={() => moveSection(s, 'up')} disabled={idx === 0} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted disabled:opacity-25" aria-label="تقديم المستوى"><ArrowUp size={15} /></button>
+                        <button type="button" onClick={() => moveSection(s, 'down')} disabled={idx === sections.length - 1} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted disabled:opacity-25" aria-label="تأخير المستوى"><ArrowDown size={15} /></button>
+                        <CopyLinkButton path={`/student/foundation/section/${s.id}`} title="نسخ رابط المستوى للطلاب" className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-primary" />
+                        <Button type="button" onClick={() => openSectionEdit(s)} variant="ghost" className="px-2" data-testid={`button-edit-section-${s.id}`}><Pencil size={15} /></Button>
+                        <Button type="button" onClick={() => removeSection(s)} variant="ghost" className="px-2 text-destructive"><Trash2 size={15} /></Button>
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ═══ صفحة دروس المستوى الكاملة (بدل النافذة المنبثقة) ═══ */}
+      {showSectionPage && selectedSection && (
+        <div className="space-y-5 animate-in fade-in duration-200" data-testid="page-foundation-section-lessons">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
+              <button
+                type="button"
+                onClick={() => setSelectedSectionId(null)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-secondary px-3 py-2 text-primary transition-colors hover:bg-secondary/80"
+                data-testid="button-back-foundation-sections"
+              >
+                <ArrowRight size={15} /> العودة للمستويات
+              </button>
+              <span className="text-muted-foreground">/</span>
+              <span className="text-primary">{selectedSection.title}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" onClick={() => openSectionEdit(selectedSection)} variant="ghost" className="border border-border px-3 py-2 text-xs">
+                <Pencil size={14} /> تعديل المستوى
+              </Button>
+              <CopyLinkButton path={`/student/foundation/section/${selectedSection.id}`} title="نسخ رابط المستوى للطلاب" className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-extrabold text-primary hover:bg-secondary" />
+            </div>
+          </div>
+
+          <div
+            className="relative overflow-hidden rounded-3xl shadow-lg"
+            style={{ background: `linear-gradient(135deg, ${selectedSection.color || '#0E7490'}, ${(selectedSection.color || '#0E7490')}cc)` }}
+          >
+            <span className="pointer-events-none absolute -left-4 -top-10 select-none font-display text-[8rem] leading-none text-white/10">ت</span>
+            <div className="relative flex flex-wrap items-center gap-4 p-6">
+              <span className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-white/20 text-white shadow-xl backdrop-blur-md">
+                <Library size={28} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-extrabold text-amber-200">{selectedSection.subtitle || 'مسار التأسيس'}</p>
+                <h2 className="mt-0.5 truncate font-display text-2xl font-extrabold text-white">{selectedSection.title}</h2>
+                {selectedSection.description ? (
+                  <p className="mt-1 max-w-2xl text-xs font-semibold leading-5 text-white/85">{selectedSection.description}</p>
+                ) : null}
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] font-bold text-white/90">
+                  <span className="rounded-lg bg-black/30 px-2.5 py-1 backdrop-blur-sm">{selectedLessons.length} دروس</span>
+                  {selectedSection.isLocked ? <span className="rounded-lg bg-destructive/85 px-2.5 py-1 text-white">مقفل 🔒</span> : <span className="rounded-lg bg-green-500/85 px-2.5 py-1 text-white">مفتوح للطلاب ✓</span>}
+                </div>
               </div>
-            )}
-          </section>
+              <Button
+                type="button"
+                onClick={() => openLessonCreate(selectedSection.id)}
+                variant="soft"
+                className="shrink-0 bg-white px-5 py-3 text-sm font-extrabold text-[#071538] shadow-lg hover:bg-amber-50"
+                data-testid="button-add-foundation-lesson"
+              >
+                <Plus size={16} /> إضافة درس جديد
+              </Button>
+            </div>
+          </div>
+
+          {selectedLessons.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+              <div className="relative min-w-[220px] flex-1">
+                <input
+                  value={lessonSearch}
+                  onChange={(e) => setLessonSearch(e.target.value)}
+                  placeholder="ابحث داخل دروس هذا المستوى..."
+                  className={inputCls}
+                />
+              </div>
+              <span className="text-xs font-extrabold text-muted-foreground">
+                عرض {filteredSelectedLessons.length} من {selectedLessons.length} دروس
+              </span>
+            </div>
+          )}
+
+          {!selectedLessons.length ? (
+            <div className="rounded-3xl border border-dashed border-border bg-card px-6 py-14 text-center">
+              <span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-secondary text-primary"><BookOpen size={24} /></span>
+              <p className="font-display text-lg font-bold text-primary">هذا المستوى فارغ بعد</p>
+              <p className="mt-1 text-sm text-muted-foreground">أضف الدرس الأول مع فيديوهات وصور وملفات ومواقع وتدريبات تفاعلية.</p>
+              <Button type="button" onClick={() => openLessonCreate(selectedSection.id)} variant="primary" className="mt-4 px-6 py-3">
+                <Plus size={16} /> إضافة أول درس
+              </Button>
+            </div>
+          ) : (
+            <div className="grid gap-3.5 md:grid-cols-2">
+              {filteredSelectedLessons.map((lesson: any, idx: number) => {
+                const parsed = parseLessonBlocks(lesson.bodyText) || [];
+                const imgCount = lesson.imageCount ?? parsed.reduce((n, b) => n + (b.type === 'images' ? (b.images || []).filter(Boolean).length : 0), 0);
+                const vidCount = lesson.videoCount ?? parsed.filter((b) => b.type === 'video' && b.url).length;
+                const docCount = lesson.docCount ?? parsed.filter((b) => b.type === 'document' && b.docUrl).length;
+                const exCount = lesson.exercisesCount ?? parsed.reduce((n, b) => n + (b.type === 'exercises' ? (b.items || []).length : 0), 0);
+                const hasSite = Boolean(lesson.hasHtml || lesson.htmlContent || lesson.htmlFileUrl || parsed.some((b) => b.type === 'html' && (b.html || b.fileUrl)));
+                const meta = FOUNDATION_KINDS[lesson.kind] || FOUNDATION_KINDS.text;
+                const KIcon = meta.Icon;
+
+                return (
+                  <div
+                    key={lesson.id}
+                    className={`flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 shadow-sm transition-all hover:border-primary/40 hover:shadow-md ${lesson.isVisible === false ? 'opacity-60' : ''}`}
+                    data-testid={`row-foundation-lesson-${lesson.id}`}
+                  >
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-xs font-extrabold text-white" style={{ background: meta.tone }}>
+                      {idx + 1}
+                    </span>
+                    {lesson.coverUrl ? (
+                      <img src={lesson.coverUrl} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" />
+                    ) : (
+                      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-secondary text-primary"><KIcon size={18} /></span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => openLessonEdit(lesson)}
+                        className="block max-w-full truncate text-right text-sm font-extrabold leading-5 text-primary hover:underline"
+                      >
+                        {lesson.title || 'بدون عنوان'}
+                      </button>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10px] font-bold text-muted-foreground">
+                        {vidCount > 0 ? <span className="rounded bg-[#0d47a1]/10 px-1.5 py-px text-[#0d47a1]">🎬 {vidCount} فيديو</span> : null}
+                        {imgCount > 0 ? <span className="rounded bg-[#a85d3d]/10 px-1.5 py-px text-[#a85d3d]">📷 {imgCount} صور</span> : null}
+                        {docCount > 0 ? <span className="rounded bg-[#c62828]/10 px-1.5 py-px text-[#c62828]">📄 {docCount} ملف</span> : null}
+                        {hasSite ? <span className="rounded bg-[#6a1b9a]/10 px-1.5 py-px text-[#6a1b9a]">🌐 موقع/HTML</span> : null}
+                        {exCount > 0 ? <span className="rounded bg-[#b7791f]/15 px-1.5 py-px text-[#b7791f]">🎯 {exCount} تدريبات</span> : null}
+                        {lesson.isLocked ? <span className="text-destructive">🔒 مقفل</span> : null}
+                        {lesson.isVisible === false ? <span className="text-destructive">مخفي</span> : null}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-col gap-0.5">
+                      <button type="button" onClick={() => moveLesson(lesson, 'up')} disabled={idx === 0} className="rounded p-1 text-muted-foreground hover:bg-secondary disabled:opacity-25" aria-label="تقديم الدرس"><ArrowUp size={13} /></button>
+                      <button type="button" onClick={() => moveLesson(lesson, 'down')} disabled={idx === filteredSelectedLessons.length - 1} className="rounded p-1 text-muted-foreground hover:bg-secondary disabled:opacity-25" aria-label="تأخير الدرس"><ArrowDown size={13} /></button>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button type="button" onClick={() => openLessonPreview(lesson)} title="معاينة الدرس" className="rounded-xl bg-secondary/70 p-2 text-primary hover:bg-secondary"><Eye size={15} /></button>
+                      <button type="button" onClick={() => openLessonEdit(lesson)} title="تعديل المحتوى والوسائط" className="rounded-xl bg-secondary/70 p-2 text-primary hover:bg-secondary" data-testid={`button-edit-foundation-lesson-${lesson.id}`}><Pencil size={15} /></button>
+                      <button type="button" onClick={() => quickLesson(lesson, { isLocked: !lesson.isLocked })} title={lesson.isLocked ? 'فتح الدرس' : 'قفل الدرس'} className="rounded-xl bg-secondary/70 p-2 text-primary hover:bg-secondary">{lesson.isLocked ? <LockOpen size={15} /> : <Lock size={15} />}</button>
+                      <CopyLinkButton path={`/student/foundation/lesson/${lesson.id}`} title="نسخ رابط الدرس للطالب" className="rounded-xl bg-secondary/70 p-2 text-primary hover:bg-secondary" />
+                      <button type="button" onClick={() => removeLesson(lesson)} title="حذف الدرس" className="rounded-xl bg-destructive/10 p-2 text-destructive hover:bg-destructive/20"><Trash2 size={15} /></button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
-      {/* نافذة «من يرى التأسيس؟» — الزر الوحيد يفتحها، والحفظ فوري */}
+      {/* ═══ صفحة تحرير/إضافة درس التأسيس الكاملة (بدل النافذة المنبثقة) ═══ */}
+      {lessonModal && (
+        <div className="space-y-5 animate-in fade-in duration-200" data-testid="page-foundation-lesson-editor">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
+              <button
+                type="button"
+                onClick={() => setLessonModal(null)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-secondary px-3 py-2 text-primary transition-colors hover:bg-secondary/80"
+                data-testid="button-back-foundation-lessons"
+              >
+                <ArrowRight size={15} /> العودة لدروس {selectedSection?.title || 'المستوى'}
+              </button>
+              <span className="text-muted-foreground">/</span>
+              <span className="text-primary">{lessonModal.mode === 'create' ? 'إضافة درس جديد' : (lessonForm.title || 'تعديل الدرس')}</span>
+            </div>
+            {lessonModal.mode === 'edit' && (
+              <button
+                type="button"
+                onClick={() => { setLessonModal(null); setLocation(`/teacher/foundation/lesson/${lessonModal.lesson.id}`); }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-extrabold text-primary hover:bg-secondary"
+              >
+                فتح في صفحة مستقلة ↗
+              </button>
+            )}
+          </div>
+
+          <form onSubmit={saveLessonModal} className="space-y-5 rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-6">
+            {/* شريط معاينة حي أعلى الصفحة */}
+            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-l from-[#083344] via-[#0E7490] to-[#0f766e] shadow-lg">
+              {lessonForm.coverUrl ? <img src={lessonForm.coverUrl} alt="" className="absolute inset-0 h-full w-full object-cover" /> : null}
+              <div className="relative flex flex-wrap items-center gap-4 bg-black/25 p-5 backdrop-blur-[1px]">
+                <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white/20 text-white shadow-xl"><BookOpen size={25} /></span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-display text-xl font-extrabold text-white">{lessonForm.title || 'عنوان الدرس...'}</p>
+                  <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-white/90">
+                    <span className="rounded-lg bg-accent px-2 py-0.5 text-[#3a2c07]">ترتيب {lessonForm.position || 1}</span>
+                    <span className="rounded-lg bg-black/35 px-2 py-0.5">{blocks.length} عناصر مضافة</span>
+                    {lessonForm.isLocked ? <span className="rounded-lg bg-destructive/85 px-2 py-0.5">مقفل 🔒</span> : <span className="rounded-lg bg-green-600/85 px-2 py-0.5">مفتوح ✓</span>}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {loadingLessonDetail ? <StateNotice type="loading" /> : null}
+            {lessonErr ? <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm font-extrabold text-destructive">{lessonErr}</p> : null}
+
+            <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
+              {/* العمود الرئيسي: الحقول + العناصر */}
+              <div className="space-y-4">
+                <div className="space-y-3 rounded-3xl border border-border bg-background/50 p-4">
+                  <div className="grid gap-3 sm:grid-cols-[1fr_110px]">
+                    <Field2 label="عنوان الدرس *">
+                      <input
+                        value={lessonForm.title || ''}
+                        onChange={(e) => setLessonForm({ ...lessonForm, title: e.target.value })}
+                        required
+                        placeholder="مثال: الحروف الهجائية بالحركات"
+                        className={inputCls}
+                        data-testid="input-foundation-lesson-title"
+                      />
+                    </Field2>
+                    <Field2 label="الترتيب">
+                      <input
+                        type="number"
+                        min={1}
+                        value={lessonForm.position || 1}
+                        onChange={(e) => setLessonForm({ ...lessonForm, position: Number(e.target.value) })}
+                        className={inputCls}
+                      />
+                    </Field2>
+                  </div>
+                  <Field2 label="وصف قصير (اختياري)">
+                    <input
+                      value={lessonForm.description || ''}
+                      onChange={(e) => setLessonForm({ ...lessonForm, description: e.target.value })}
+                      placeholder="وصف يظهر تحت عنوان الدرس للطالب"
+                      className={inputCls}
+                    />
+                  </Field2>
+                  <ImageUrlField
+                    label="صورة غلاف الدرس (اختياري)"
+                    value={lessonForm.coverUrl || ''}
+                    onChange={(v) => setLessonForm({ ...lessonForm, coverUrl: v })}
+                    folder="/ard-al-lughah/lessons"
+                  />
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-xs font-extrabold text-primary">
+                      <input type="checkbox" checked={lessonForm.isVisible !== false} onChange={(e) => setLessonForm({ ...lessonForm, isVisible: e.target.checked })} className="accent-primary" />
+                      <span>👁 ظاهر للطلاب</span>
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-xs font-extrabold text-primary">
+                      <input type="checkbox" checked={!!lessonForm.isLocked} onChange={(e) => setLessonForm({ ...lessonForm, isLocked: e.target.checked })} className="accent-primary" />
+                      <span>🔒 مقفل مؤقتاً</span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* أزرار إضافة العناصر السريعة */}
+                <div className="rounded-3xl border border-border bg-card p-4">
+                  <p className="mb-2.5 text-xs font-extrabold text-primary">➕ أضف محتوى إلى الدرس:</p>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6">
+                    {LESSON_BLOCK_TYPES.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => addBlock(t.id)}
+                        className="flex flex-col items-center gap-1 rounded-2xl border border-border bg-background p-2.5 text-center transition hover:border-primary/40 hover:bg-secondary/50"
+                      >
+                        <span className="grid h-8 w-8 place-items-center rounded-xl text-white" style={{ background: t.tone }}>
+                          <t.Icon size={16} />
+                        </span>
+                        <span className="text-[11px] font-extrabold text-primary">{t.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* قائمة العناصر المضافة داخل الدرس */}
+                <div className="space-y-3">
+                  {blocks.map((b, i) => {
+                    const meta = LESSON_BLOCK_TYPES.find((t) => t.id === b.type) || LESSON_BLOCK_TYPES[0];
+                    const imgs = b.images || [];
+                    return (
+                      <div key={b.id} className="overflow-hidden rounded-3xl border border-border bg-card shadow-xs">
+                        <div className="flex flex-wrap items-center gap-2 border-b border-border bg-secondary/40 px-4 py-2.5">
+                          <span className="grid h-7 w-7 place-items-center rounded-lg text-xs font-extrabold text-white" style={{ background: meta.tone }}>{i + 1}</span>
+                          <span className="flex items-center gap-1.5 text-xs font-extrabold text-primary"><meta.Icon size={14} style={{ color: meta.tone }} /> {meta.label}</span>
+                          <span className="ms-auto flex items-center gap-1">
+                            <button type="button" onClick={() => moveBlock(b.id, -1)} disabled={i === 0} className="rounded-lg p-1.5 text-muted-foreground hover:bg-secondary disabled:opacity-25"><ArrowUp size={14} /></button>
+                            <button type="button" onClick={() => moveBlock(b.id, 1)} disabled={i === blocks.length - 1} className="rounded-lg p-1.5 text-muted-foreground hover:bg-secondary disabled:opacity-25"><ArrowDown size={14} /></button>
+                            <button type="button" onClick={() => duplicateBlock(b.id)} className="rounded-lg p-1.5 text-muted-foreground hover:bg-secondary" title="تكرار"><Copy size={14} /></button>
+                            <button type="button" onClick={() => removeBlock(b.id)} className="rounded-lg p-1.5 text-destructive hover:bg-destructive/10" title="حذف"><Trash2 size={14} /></button>
+                          </span>
+                        </div>
+                        <div className="p-4">
+                          {b.type === 'text' && (
+                            <textarea
+                              value={b.text || ''}
+                              onChange={(e) => patchBlock(b.id, { text: e.target.value })}
+                              rows={4}
+                              placeholder="اكتب شرح الدرس أو القواعد والأمثلة هنا..."
+                              className={`${inputCls} resize-y font-serif text-sm leading-7`}
+                            />
+                          )}
+
+                          {b.type === 'video' && (
+                            <div className="space-y-2.5">
+                              <FoundationVideoUploader value={b.url || ''} onUploaded={(url) => patchBlock(b.id, { url })} />
+                              <Field2 label="أو رابط الفيديو (يوتيوب / Vimeo / MP4)">
+                                <input value={b.url || ''} onChange={(e) => patchBlock(b.id, { url: e.target.value })} dir="ltr" placeholder="https://..." className={`${inputCls} font-mono text-xs`} />
+                              </Field2>
+                              <Field2 label="تعليق تحت الفيديو (اختياري)">
+                                <input value={b.caption || ''} onChange={(e) => patchBlock(b.id, { caption: e.target.value })} placeholder="عنوان أو ملاحظة للفيديو" className={inputCls} />
+                              </Field2>
+                            </div>
+                          )}
+
+                          {b.type === 'images' && (
+                            <div className="space-y-2.5">
+                              {imgs.length > 0 && (
+                                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                                  {imgs.map((src, idx) => (
+                                    <div key={`${src}-${idx}`} className="relative overflow-hidden rounded-xl border border-border">
+                                      <img src={src} alt="" className="h-20 w-full object-cover" />
+                                      <button type="button" onClick={() => patchBlock(b.id, { images: imgs.filter((_, x) => x !== idx) })} className="absolute left-1 top-1 rounded-md bg-black/65 p-1 text-white"><X size={12} /></button>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              <div className="flex flex-wrap items-center gap-2">
+                                <input
+                                  value={newImgUrl[b.id] || ''}
+                                  onChange={(e) => setNewImgUrl((p) => ({ ...p, [b.id]: e.target.value }))}
+                                  placeholder="الصق رابط صورة"
+                                  dir="ltr"
+                                  className={`${inputCls} min-w-[180px] flex-1 font-mono text-xs`}
+                                />
+                                <Button type="button" variant="soft" className="px-3 py-2 text-xs" onClick={() => {
+                                  const u = (newImgUrl[b.id] || '').trim();
+                                  if (!u) return;
+                                  patchBlock(b.id, { images: [...imgs, u] });
+                                  setNewImgUrl((p) => ({ ...p, [b.id]: '' }));
+                                }}>إضافة رابط</Button>
+                                <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-secondary px-3.5 py-2 text-xs font-extrabold text-primary ${uploadingImg ? 'opacity-60 pointer-events-none' : ''}`}>
+                                  {uploadingImg ? <RefreshCw size={14} className="animate-spin" /> : <ImagePlus size={14} />}
+                                  {uploadingImg ? 'جارٍ الرفع...' : 'رفع صور'}
+                                  <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { void addImagesToBlock(b.id, e.target.files); e.target.value = ''; }} />
+                                </label>
+                              </div>
+                            </div>
+                          )}
+
+                          {b.type === 'document' && (
+                            <DocumentBlockEditor
+                              block={b}
+                              onPatch={(p) => patchBlock(b.id, p)}
+                              customUpload={async (file) => {
+                                const r = await uploadFoundationFile(file, 'document');
+                                const msg = `تم تسجيل الملف (${formatStorageBytes(r.storedBytes)}) في ${r.shardLabel} — المتبقي ${formatStorageBytes(r.shard.remainingBytes)}`;
+                                flash(msg);
+                                return { url: r.url, note: msg };
+                              }}
+                            />
+                          )}
+
+                          {b.type === 'html' && (
+                            <div className="space-y-3">
+                              <Field2 label="رابط موقع خارجي أو صفحة تفاعلية (اختياري)" hint="مثال: https://...">
+                                <input
+                                  value={b.fileUrl || ''}
+                                  onChange={(e) => patchBlock(b.id, { fileUrl: e.target.value, html: e.target.value ? '' : b.html })}
+                                  dir="ltr"
+                                  placeholder="https://... أو ارفع حزمة TAR/ZIP بالأسفل"
+                                  className={`${inputCls} font-mono text-xs`}
+                                />
+                              </Field2>
+                              <FoundationBundleUploader value={b.fileUrl || ''} onUploaded={(url) => patchBlock(b.id, { fileUrl: url, html: '' })} />
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-secondary px-3.5 py-2 text-xs font-extrabold text-primary ${readingHtml ? 'opacity-60 pointer-events-none' : ''}`}>
+                                  <Upload size={14} /> {readingHtml ? 'جارٍ القراءة...' : 'قراءة ملف HTML من الجهاز'}
+                                  <input type="file" accept=".html,.htm,text/html" className="hidden" onChange={(e) => { void readHtmlIntoBlock(b.id, e.target.files?.[0]); e.target.value = ''; }} />
+                                </label>
+                              </div>
+                              <Field2 label="أو الصق كود HTML مباشر">
+                                <textarea
+                                  value={b.html || ''}
+                                  onChange={(e) => patchBlock(b.id, { html: e.target.value, fileUrl: '' })}
+                                  rows={3}
+                                  dir="ltr"
+                                  placeholder="<html>...</html>"
+                                  className={`${inputCls} font-mono text-xs`}
+                                />
+                              </Field2>
+                            </div>
+                          )}
+
+                          {b.type === 'exercises' && (
+                            <ExercisesBlockEditor
+                              title={b.title}
+                              items={b.items || []}
+                              lessonTitle={lessonForm.title}
+                              onChange={(p) => patchBlock(b.id, p)}
+                            />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* العمود الجانبي: معاينة حية كما يراها الطالب */}
+              <div className="space-y-3 rounded-3xl border border-accent/30 bg-gradient-to-b from-accent/10 to-card p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 text-xs font-extrabold text-primary"><Eye size={15} /> معاينة الطالب الحية</p>
+                  <button type="button" onClick={() => setShowLivePreview((v) => !v)} className="text-[11px] font-bold text-primary underline">
+                    {showLivePreview ? 'إخفاء' : 'إظهار'}
+                  </button>
+                </div>
+                {showLivePreview ? (
+                  <div className="max-h-[65vh] overflow-y-auto rounded-2xl border border-border bg-background p-3">
+                    <FoundationLessonBody
+                      compact
+                      lesson={{
+                        id: lessonModal.mode === 'edit' ? `${lessonModal.lesson.id}-preview` : 'draft-preview',
+                        title: lessonForm.title || 'عنوان الدرس',
+                        description: lessonForm.description,
+                        coverUrl: lessonForm.coverUrl,
+                        bodyText: lessonBlocksEnvelope(blocks),
+                      }}
+                    />
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 border-t border-border pt-4">
+              <Button type="button" onClick={() => setLessonModal(null)} variant="ghost">إلغاء</Button>
+              <Button type="submit" disabled={savingLesson} variant="primary" data-testid="button-save-foundation-lesson">
+                <Save size={16} /> {savingLesson ? 'جارٍ الحفظ...' : 'حفظ الدرس'}
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ═══ صفحة معاينة الدرس الكاملة (بدل النافذة المنبثقة) ═══ */}
+      {previewLesson && !lessonModal && (
+        <div className="space-y-4 animate-in fade-in duration-200" data-testid="page-foundation-lesson-preview">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
+              <button
+                type="button"
+                onClick={() => setPreviewLesson(null)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-secondary px-3 py-2 text-primary transition-colors hover:bg-secondary/80"
+              >
+                <ArrowRight size={15} /> العودة لدروس {selectedSection?.title || 'المستوى'}
+              </button>
+              <span className="text-muted-foreground">/</span>
+              <span className="text-primary">معاينة: {previewLesson.title}</span>
+            </div>
+            <Button type="button" onClick={() => { const l = previewLesson; setPreviewLesson(null); openLessonEdit(l); }} variant="soft" className="text-xs">
+              <Pencil size={14} /> تعديل الدرس
+            </Button>
+          </div>
+          <div className="rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-6">
+            <FoundationLessonBody lesson={previewLesson} />
+          </div>
+        </div>
+      )}
+
+      {/* ═══ نافذة «من يرى التأسيس؟» ═══ */}
       <FoundationMembersModal open={showMembers} onClose={() => setShowMembers(false)} flash={flash} />
 
-      {sectionModal ? (
-        <Modal title={sectionModal.mode === 'create' ? 'فاصل جديد في التدفّق' : 'تعديل الفاصل'} eyebrow="فاصل تنظيمي فقط — الطالب لا يفتحه" onClose={() => setSectionModal(null)} maxWidth="max-w-3xl">
+      {/* ═══ نافذة إضافة / تعديل المستوى ═══ */}
+      {sectionModal && (
+        <Modal
+          title={sectionModal.mode === 'create' ? 'إضافة مستوى جديد للتأسيس' : 'تعديل مستوى التأسيس'}
+          eyebrow="مسار التأسيس الشامل"
+          onClose={() => setSectionModal(null)}
+          maxWidth="max-w-3xl"
+        >
           <form onSubmit={saveSection} className="space-y-5 pb-4">
-            <div className="relative overflow-hidden rounded-3xl p-5 shadow-lg" style={{ background: `linear-gradient(135deg, ${sectionForm.color || '#17413f'}, ${sectionForm.color || '#17413f'}bb)` }}>
-              <div className="pointer-events-none absolute -left-6 -top-8 select-none font-display text-[6rem] leading-none text-white/15">ف</div>
+            <div className="relative overflow-hidden rounded-3xl p-5 shadow-lg" style={{ background: `linear-gradient(135deg, ${sectionForm.color || '#0E7490'}, ${sectionForm.color || '#0E7490'}bb)` }}>
               <div className="relative flex items-center gap-4">
                 <span className="h-14 w-2 rounded-full bg-white/60" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-display text-lg font-extrabold text-white">{sectionForm.title || 'عنوان الفاصل...'}</p>
-                  <p className="mt-0.5 truncate text-xs font-bold text-white/85">{sectionForm.subtitle || 'العنوان الفرعي...'}</p>
+                  <p className="truncate font-display text-lg font-extrabold text-white">{sectionForm.title || 'عنوان المستوى...'}</p>
+                  <p className="mt-0.5 truncate text-xs font-bold text-white/85">{sectionForm.subtitle || 'المستوى...'}</p>
                 </div>
               </div>
               <span className="absolute left-4 top-4 rounded-full bg-black/40 px-3 py-1 text-[10px] font-bold text-white backdrop-blur-md">معاينة حية</span>
@@ -17965,15 +19254,15 @@ function TeacherFoundationPage() {
               </p>
             ) : null}
 
-            <Field2 label="عنوان الفاصل *"><input value={sectionForm.title || ''} onChange={(e) => setSectionForm({ ...sectionForm, title: e.target.value })} placeholder="مثال: الحروف والمقاطع" className={touchCls} data-testid="input-foundation-title" /></Field2>
-            <Field2 label="العنوان الفرعي" hint="سطر قصير يظهر تحت العنوان"><input value={sectionForm.subtitle || ''} onChange={(e) => setSectionForm({ ...sectionForm, subtitle: e.target.value })} placeholder="المرحلة الأولى" className={touchCls} /></Field2>
-            <Field2 label="تعريف الفاصل" hint="يشرح للطالب لماذا وصل إلى هنا"><textarea value={sectionForm.description || ''} onChange={(e) => setSectionForm({ ...sectionForm, description: e.target.value })} rows={3} placeholder="نتأسّس هنا لنُحكم قواعد القراءة من أولها." className={`${touchCls} resize-none leading-7`} /></Field2>
+            <Field2 label="عنوان المستوى *"><input value={sectionForm.title || ''} onChange={(e) => setSectionForm({ ...sectionForm, title: e.target.value })} placeholder="مثال: الحروف والمقاطع" className={touchCls} data-testid="input-foundation-title" /></Field2>
+            <Field2 label="رقم / اسم المستوى" hint="مثال: المستوى 0 أو المستوى الأول"><input value={sectionForm.subtitle || ''} onChange={(e) => setSectionForm({ ...sectionForm, subtitle: e.target.value })} placeholder="المستوى 0" className={touchCls} /></Field2>
+            <Field2 label="وصف المستوى"><textarea value={sectionForm.description || ''} onChange={(e) => setSectionForm({ ...sectionForm, description: e.target.value })} rows={3} placeholder="أهداف هذا المستوى ومهاراته..." className={`${touchCls} resize-none leading-7`} /></Field2>
 
             <div>
-              <p className="mb-2 block text-sm font-semibold">لون الفاصل</p>
+              <p className="mb-2 block text-sm font-semibold">لون المستوى</p>
               <div className="flex flex-wrap gap-2.5">
                 {FOUNDATION_COLORS.map((c) => (
-                  <button key={c} type="button" onClick={() => setSectionForm({ ...sectionForm, color: c })} className={`h-12 w-12 rounded-2xl transition-transform active:scale-90 ${sectionForm.color === c ? 'ring-4 ring-primary' : 'ring-1 ring-border'}`} style={{ background: c }} aria-label={`لون ${c}`} />
+                  <button key={c} type="button" onClick={() => setSectionForm({ ...sectionForm, color: c })} className={`h-11 w-11 rounded-2xl transition-transform active:scale-90 ${sectionForm.color === c ? 'ring-4 ring-primary' : 'ring-1 ring-border'}`} style={{ background: c }} aria-label={`لون ${c}`} />
                 ))}
               </div>
             </div>
@@ -17981,7 +19270,7 @@ function TeacherFoundationPage() {
             <div className="grid gap-3 sm:grid-cols-2">
               <button type="button" onClick={() => setSectionForm({ ...sectionForm, isVisible: !sectionForm.isVisible })} data-testid="button-section-visible" className={`flex min-h-[60px] items-center gap-3 rounded-2xl border-2 p-4 text-right transition-colors ${sectionForm.isVisible !== false ? 'border-primary bg-primary/8' : 'border-destructive/50 bg-destructive/5'}`}>
                 <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${sectionForm.isVisible !== false ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>{sectionForm.isVisible !== false ? <Check size={16} /> : <EyeOff size={15} />}</span>
-                <span><span className="block text-sm font-extrabold text-primary">{sectionForm.isVisible !== false ? 'ظاهر للطلاب الأعضاء' : 'مخفي عن الكل — سرّي'}</span><span className="block text-[11px] text-muted-foreground">{sectionForm.isVisible !== false ? 'يراه كل عضو في مستوياته' : 'لا يراه أي طالب إطلاقاً حتى تفتحه'}</span></span>
+                <span><span className="block text-sm font-extrabold text-primary">{sectionForm.isVisible !== false ? 'ظاهر للطلاب المسجلين' : 'مخفي عن الكل'}</span><span className="block text-[11px] text-muted-foreground">{sectionForm.isVisible !== false ? 'يظهر للمشتركين في التأسيس' : 'مخفي حتى تفتحه'}</span></span>
               </button>
               <button type="button" onClick={() => setSectionForm({ ...sectionForm, isLocked: !sectionForm.isLocked })} data-testid="button-section-locked" className={`flex min-h-[60px] items-center gap-3 rounded-2xl border-2 p-4 text-right transition-colors ${sectionForm.isLocked ? 'border-[#b7791f] bg-[#b7791f]/10' : 'border-border bg-card'}`}>
                 <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${sectionForm.isLocked ? 'bg-[#b7791f] text-white' : 'bg-muted text-muted-foreground'}`}>{sectionForm.isLocked ? <Lock size={15} /> : null}</span>
@@ -17989,45 +19278,27 @@ function TeacherFoundationPage() {
               </button>
             </div>
 
-
             <div className="sticky bottom-0 -mx-4 flex gap-3 border-t border-border bg-card/95 px-4 pb-2 pt-4 backdrop-blur sm:-mx-7 sm:px-7">
-              <button type="submit" disabled={savingSection} className={`${touchBtnPrimary} flex-1`}><Save size={18} /> {savingSection ? 'جارٍ الحفظ...' : 'حفظ الفاصل'}</button>
+              <button type="submit" disabled={savingSection} className={`${touchBtnPrimary} flex-1`}><Save size={18} /> {savingSection ? 'جارٍ الحفظ...' : 'حفظ المستوى'}</button>
               <button type="button" onClick={() => setSectionModal(null)} className={touchBtnSoft}>إلغاء</button>
             </div>
           </form>
         </Modal>
-      ) : null}
+      )}
+    </div>
+  );
+}
 
-      {creatingLesson ? (
-        <Modal title="درس جديد" eyebrow="العنوان فقط هنا — والمحتوى داخل صفحته" onClose={() => setCreatingLesson(false)} maxWidth="max-w-xl">
-          <form onSubmit={submitLessonCreate} className="space-y-4 pb-2">
-            <label className="block">
-              <span className="mb-2 block text-sm font-extrabold text-primary">عنوان الدرس *</span>
-              <input
-                value={createTitle}
-                onChange={(e) => setCreateTitle(e.target.value)}
-                autoFocus
-                placeholder="مثال: أقسام الكلمة"
-                className={touchCls}
-                data-testid="input-new-lesson-title"
-              />
-            </label>
-            {createError ? (
-              <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm font-extrabold text-destructive">{createError}</p>
-            ) : (
-              <p className="rounded-2xl bg-secondary/60 px-4 py-3 text-xs font-semibold leading-6 text-muted-foreground">
-                بعد الإنشاء تُفتح صفحة الدرس مباشرة لتضيف فيها عناصره (نص، صور، فيديو، HTML/موقع) وترتبها.
-              </p>
-            )}
-            <div className="flex gap-3">
-              <button type="submit" disabled={savingCreate} className={`${touchBtnPrimary} flex-1`} data-testid="button-create-lesson">
-                {savingCreate ? <><RefreshCw size={17} className="animate-spin" /> جارٍ الإنشاء...</> : <><Plus size={17} /> أنشئ وادخل للدرس</>}
-              </button>
-              <button type="button" onClick={() => setCreatingLesson(false)} className={touchBtnSoft}>إلغاء</button>
-            </div>
-          </form>
-        </Modal>
-      ) : null}
+function TeacherFoundationPage() {
+  return (
+    <Shell mode="teacher">
+      <SectionHero
+        eyebrow="مسار التأسيس الشامل — نظام المستويات"
+        title="إدارة التأسيس ومستوياته"
+        body="نفس نظام إدارة المنهاج الفلسطيني والخليجي: مستويات مرقمة، ودروس تضيف إليها الفيديوهات والصور والملفات والمواقع والتدريبات التفاعلية بسهولة."
+        tone="light"
+      />
+      <FoundationCurriculumManager />
     </Shell>
   );
 }
@@ -18209,10 +19480,77 @@ function FoundationMembersModal({ open, onClose, flash }: {
                     <div className="flex min-w-[190px] flex-1 items-center gap-3">
                       <Avatar name={s.name} src={s.avatarUrl} />
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-extrabold text-primary">{s.name}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="truncate text-sm font-extrabold text-primary">{s.name}</p>
+                          {s.foundationIntake?.requestRef && (
+                            <span className="rounded-full bg-[#071538] px-2 py-0.5 font-mono text-[10px] font-bold text-[#f7d774]" dir="ltr">
+                              {s.foundationIntake.requestRef}
+                            </span>
+                          )}
+                          {s.foundationIntake?.status && (
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                              s.foundationIntake.status === 'approved'
+                                ? 'bg-emerald-600 text-white'
+                                : s.foundationIntake.status === 'rejected'
+                                  ? 'bg-red-600 text-white'
+                                  : 'bg-amber-400 text-[#2b1f00]'
+                            }`}>
+                              {s.foundationIntake.status === 'approved' ? 'مقبول' : s.foundationIntake.status === 'rejected' ? 'مرفوض' : 'بانتظار القبول'}
+                            </span>
+                          )}
+                        </div>
                         <p className="mt-0.5 truncate text-[11px] font-semibold text-muted-foreground">
                           {[s.grade, s.section, s.school].filter(Boolean).join(' · ') || 'بلا بيانات'}
                         </p>
+                        {s.foundationIntake && (
+                          <>
+                            <p className="mt-1 flex flex-wrap gap-1 text-[10px] font-bold text-[#0a1f5c]">
+                              {s.foundationIntake.age && <span className="rounded-md bg-[#fbf6e9] px-1.5 py-0.5 border border-[#e6dcc0]">العمر {s.foundationIntake.age}</span>}
+                              {s.foundationIntake.educationLevel && <span className="rounded-md bg-[#fbf6e9] px-1.5 py-0.5 border border-[#e6dcc0]">{s.foundationIntake.educationLevel}</span>}
+                              {s.foundationIntake.studyMode && <span className="rounded-md bg-[#fbf6e9] px-1.5 py-0.5 border border-[#e6dcc0]">{s.foundationIntake.studyMode}</span>}
+                              {s.foundationIntake.weeklyDays && <span className="rounded-md bg-[#fbf6e9] px-1.5 py-0.5 border border-[#e6dcc0]">{s.foundationIntake.weeklyDays} أيام/أسبوع</span>}
+                              {(s.foundationIntake.phone || s.phone) && <span className="rounded-md bg-[#fbf6e9] px-1.5 py-0.5 border border-[#e6dcc0]" dir="ltr">{s.foundationIntake.phone || s.phone}</span>}
+                              {s.foundationIntake.learningGoal && <span className="rounded-md bg-[#fff8dc] px-1.5 py-0.5 border border-[#d9a521]/40">الهدف: {s.foundationIntake.learningGoal}</span>}
+                            </p>
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                disabled={busyUser === s.id}
+                                onClick={() => {
+                                  setBusyUser(s.id);
+                                  jsonFetch(`/api/teacher/foundation/applications/${encodeURIComponent(s.id)}/decision`, {
+                                    method: 'POST',
+                                    body: { decision: 'approved' },
+                                  })
+                                    .then(() => { flash(`تم قبول طلب ${s.name}`); return load(); })
+                                    .catch((e: any) => flash(e?.message || 'تعذر القبول', 'err'))
+                                    .finally(() => setBusyUser(''));
+                                }}
+                                className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-emerald-700"
+                              >
+                                ✓ قبول الطلب
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyUser === s.id}
+                                onClick={() => {
+                                  const reason = window.prompt(`سبب رفض طلب ${s.name} (اختياري):`, '') || '';
+                                  setBusyUser(s.id);
+                                  jsonFetch(`/api/teacher/foundation/applications/${encodeURIComponent(s.id)}/decision`, {
+                                    method: 'POST',
+                                    body: { decision: 'rejected', reason },
+                                  })
+                                    .then(() => { flash(`تم رفض طلب ${s.name}`); return load(); })
+                                    .catch((e: any) => flash(e?.message || 'تعذر الرفض', 'err'))
+                                    .finally(() => setBusyUser(''));
+                                }}
+                                className="rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-red-700"
+                              >
+                                ✕ رفض الطلب
+                              </button>
+                            </div>
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -18301,9 +19639,9 @@ function FoundationVideoUploader({ value, onUploaded }: {
   value: string; onUploaded: (url: string, info: { accountLabel: string; bytes: number }) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(0);
-  const [total, setTotal] = useState(0);
-  const [account, setAccount] = useState('');
+  const [pct, setPct] = useState(0);
+  const [stage, setStage] = useState('');
+  const [resultNote, setResultNote] = useState('');
   const [error, setError] = useState('');
   const [status, setStatus] = useState<any>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -18311,7 +19649,7 @@ function FoundationVideoUploader({ value, onUploaded }: {
 
   useEffect(() => {
     let live = true;
-    jsonFetch('/api/teacher/cloudinary/status')
+    jsonFetch('/api/teacher/foundation/storage/status')
       .then((d) => { if (live) setStatus(d); })
       .catch(() => undefined);
     return () => { live = false; };
@@ -18328,17 +19666,20 @@ function FoundationVideoUploader({ value, onUploaded }: {
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setBusy(true);
-    setSent(0);
-    setTotal(file.size);
-    setAccount('');
+    setPct(0);
+    setStage('جارٍ التحضير...');
+    setResultNote('');
     setError('');
     try {
-      const r = await uploadVideoToCloudinary(
-        file,
-        (s, t, label) => { setSent(s); setTotal(t); setAccount(label); },
-        ctrl.signal,
+      const r = await uploadFoundationFile(file, 'video', {
+        signal: ctrl.signal,
+        onProgress: (p, lbl) => { setPct(p); setStage(lbl); },
+      });
+      const savedTxt = r.savedBytes > 0 ? ` (وفّر ${formatStorageBytes(r.savedBytes)})` : '';
+      setResultNote(
+        `تم التسجيل في ${r.shardLabel} · الحجم: ${formatStorageBytes(r.storedBytes)}${savedTxt} · المتبقي في الوحدة: ${formatStorageBytes(r.shard.remainingBytes)}`,
       );
-      onUploaded(r.url, { accountLabel: r.accountLabel, bytes: r.bytes });
+      onUploaded(r.url, { accountLabel: r.shardLabel, bytes: r.storedBytes });
     } catch (err: any) {
       if (!ctrl.signal.aborted) setError(err?.message || 'تعذر رفع الفيديو');
     } finally {
@@ -18348,9 +19689,10 @@ function FoundationVideoUploader({ value, onUploaded }: {
   };
 
   const cancel = () => abortRef.current?.abort();
-
-  const pct = total > 0 ? Math.min(100, Math.round((sent / total) * 100)) : 0;
-  const activeLabel = status?.active === 1 ? 'الأول' : status?.active === 2 ? 'الثاني' : '—';
+  const activeShard = status?.shards?.find((s: any) => s.status === 'active') || status?.shards?.[0];
+  const activeLabel = activeShard
+    ? `${activeShard.label} (متبقي ${formatStorageBytes(activeShard.remainingBytes)})`
+    : 'وحدات التأسيس الخمس';
 
   return (
     <div className="mt-3 rounded-2xl border border-[#0d47a1]/25 bg-[#0d47a1]/[0.04] p-4">
@@ -18372,31 +19714,34 @@ function FoundationVideoUploader({ value, onUploaded }: {
           data-testid="button-upload-foundation-video"
         >
           <Upload size={17} />
-          {busy ? 'جارٍ الرفع...' : value ? 'استبدال بفيديو مرفوع' : 'ارفع فيديو من جهازك'}
+          {busy ? 'جارٍ الضغط والرفع...' : value ? 'استبدال بفيديو مرفوع' : 'ارفع فيديو من جهازك'}
         </button>
         {busy ? (
           <button type="button" onClick={cancel} className="inline-flex min-h-[52px] items-center gap-2 rounded-2xl border-2 border-border bg-card px-4 text-sm font-extrabold text-muted-foreground">
             <X size={16} /> إلغاء
           </button>
         ) : null}
-        <span className="ms-auto inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1.5 text-[11px] font-extrabold text-muted-foreground" title="الحساب الذي سيُرفع عليه هذا الفيديو">
-          <Video size={12} /> التخزين: {activeLabel}
+        <span className="ms-auto inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1.5 text-[11px] font-extrabold text-muted-foreground">
+          <Video size={12} /> {activeLabel}
         </span>
       </div>
 
       {busy ? (
         <div className="mt-3" data-testid="video-upload-progress">
           <div className="mb-1.5 flex items-center justify-between text-[11px] font-extrabold">
-            <span className="text-primary tabular-nums">{pct}% · {formatMega(sent)} / {formatMega(total)}</span>
-            {account ? <span className="rounded-full bg-[#0d47a1]/10 px-2.5 py-0.5 text-[#0d47a1]">عبر {account}</span> : null}
+            <span className="text-primary">{stage}</span>
+            <span className="text-primary tabular-nums">{pct}%</span>
           </div>
           <div className="h-2.5 overflow-hidden rounded-full bg-secondary">
             <div className="h-full rounded-full bg-gradient-to-l from-[#0d47a1] to-[#5b9bd5] transition-[width] duration-200" style={{ width: `${pct}%` }} />
           </div>
-          <p className="mt-1.5 text-[11px] font-semibold leading-5 text-muted-foreground">
-            الملفات الكبيرة تُرفع بالمقاطع — لا تغلق الصفحة. عند الامتلاء ينتقل للآخر تلقائياً.
-          </p>
         </div>
+      ) : null}
+
+      {resultNote ? (
+        <p className="mt-3 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-[11px] font-extrabold text-emerald-800">
+          ✓ {resultNote}
+        </p>
       ) : null}
 
       {error ? (
@@ -18405,9 +19750,9 @@ function FoundationVideoUploader({ value, onUploaded }: {
         </p>
       ) : null}
 
-      {!busy && !error ? (
+      {!busy && !error && !resultNote ? (
         <p className="mt-2.5 text-[11px] font-semibold leading-5 text-muted-foreground">
-          يُرفع الفيديو بأصله إلى تخزين الفيديو، ويُعرض للطالب بنسخة مضغوطة خفيفة (جودة مناسبة للشرح) — فيديو 20 دقيقة بعشرات الميجا.
+          يُضغط الفيديو بدقة عالية (حتى 1080p مع الحفاظ على وضوح الشرح) ويُسجّل تلقائياً في وحدة التخزين المتاحة (1 جيجابايت لكل وحدة).
         </p>
       ) : null}
     </div>
@@ -18459,8 +19804,11 @@ function FoundationBundleUploader({ value, onUploaded }: {
       if (prep.kind === 'site') {
         const entry = findSiteEntry(prep.files);
         setInfo({ mode: 'site', name: f.name, sizeKB: Math.round(f.size / 1024), files: prep.files.size, entry, warnings: prep.warnings });
-        setStage('رفع الموقع المضغوط');
-        const res = await uploadBundleDirect(f, '/ard-al-lughah/bundles', (p) => setProgress(p), (file) => uploadFileToCloud(file, '/ard-al-lughah/bundles'));
+        setStage('رفع الموقع لوحدة التأسيس...');
+        const res = await uploadFoundationFile(f, 'bundle', {
+          onProgress: (p, s) => { setProgress(p); setStage(s); },
+        });
+        setInfo((b: any) => ({ ...b, shardNote: `${res.shardLabel} · متبقي ${formatStorageBytes(res.shard.remainingBytes)}` }));
         await dropOld(res.url);
         onUploaded(res.url);
         setStage('');
@@ -18475,7 +19823,11 @@ function FoundationBundleUploader({ value, onUploaded }: {
         const gzKB = Math.round(packed.bytes.length / 1024);
         setInfo((b: any) => ({ ...b, gzKB, hash: packed.hash.slice(0, 12) }));
         setStage(`رفع النسخة المضغوطة (${gzKB}KB)`);
-        const up = await uploadSourceContainer(packed.bytes, f.name, (p) => setProgress(p), (file) => uploadFileToCloud(file, '/ard-al-lughah/bundles'));
+        const packedFile = new File([packed.bytes.slice().buffer as ArrayBuffer], `${f.name.replace(/\.[^.]+$/, '')}.ardsite.gz`, { type: 'application/gzip' });
+        const up = await uploadFoundationFile(packedFile, 'bundle', {
+          onProgress: (p, s) => { setProgress(p); setStage(s); },
+        });
+        setInfo((b: any) => ({ ...b, shardNote: `${up.shardLabel} · متبقي ${formatStorageBytes(up.shard.remainingBytes)}` }));
         await dropOld(up.url);
         onUploaded(up.url);
         setStage('');
@@ -18534,6 +19886,7 @@ function FoundationBundleUploader({ value, onUploaded }: {
         <p className="mt-3 rounded-xl border border-[#6a1b9a]/25 bg-card px-4 py-2.5 text-[11px] font-bold leading-6 text-primary">
           {info.mode === 'source' ? 'مشروع React/TS (يُبنى داخل المتصفح)' : 'موقع جاهز'} · <span dir="ltr" className="font-mono">{info.name}</span> · {info.sizeKB}KB · {info.files} ملف
           {info.gzKB != null ? <span className="mt-0.5 block text-green-800">مضغوط إلى {info.gzKB}KB</span> : null}
+          {info.shardNote ? <span className="mt-0.5 block text-emerald-700">✓ تم التسجيل في {info.shardNote}</span> : null}
         </p>
       ) : null}
 
@@ -18603,11 +19956,11 @@ function FoundationCrumbs({ items }: { items: { label: string; href?: string }[]
         <span key={i} className="flex items-center gap-1.5">
           {i > 0 ? <ChevronLeft size={14} className="text-muted-foreground/50" /> : null}
           {it.href ? (
-            <Link href={it.href} className="rounded-lg px-2 py-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-primary" data-testid={`crumb-${i}`}>
+            <Link href={it.href} className="rounded-lg px-2 py-1 text-[var(--muted)] transition-colors hover:bg-[var(--soft)] hover:text-[var(--ink)]" data-testid={`crumb-${i}`}>
               {it.label}
             </Link>
           ) : (
-            <span className="rounded-lg bg-secondary px-2.5 py-1 text-primary" data-testid={`crumb-${i}`}>{it.label}</span>
+            <span className="rounded-lg border border-[var(--line)] bg-[var(--soft)] px-2.5 py-1 text-[var(--ink)]" data-testid={`crumb-${i}`}>{it.label}</span>
           )}
         </span>
       ))}
@@ -18621,32 +19974,38 @@ function FoundationPageHead({ color, icon: Icon, eyebrow, title, description, do
 }) {
   const pct = total && total > 0 ? Math.round(((done || 0) / total) * 100) : 0;
   return (
-    <header className="relative mb-7 overflow-hidden rounded-[2rem] bg-gradient-to-l from-[#0c2725] via-[#17413f] to-[#2a7a72] p-6 text-white shadow-xl sm:p-8">
+    <div
+      role="banner"
+      className="relative mb-7 overflow-hidden rounded-[2rem] border border-amber-400/30 p-6 text-white shadow-xl sm:p-8"
+      style={{
+        background: 'linear-gradient(135deg, #050c24 0%, #0a1f5c 52%, #17398f 100%)',
+      }}
+    >
       <div className="pointer-events-none absolute -left-16 -top-16 h-52 w-52 rounded-full blur-3xl" style={{ background: `${color}88` }} />
-      <div className="pointer-events-none absolute -bottom-20 right-1/3 h-44 w-44 rounded-full bg-accent/15 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-20 right-1/3 h-44 w-44 rounded-full bg-amber-400/20 blur-3xl" />
       <div className="relative flex flex-wrap items-start gap-4">
-        <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl shadow-lg ring-1 ring-white/20" style={{ background: color }}>
+        <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl text-white shadow-lg ring-1 ring-amber-300/35" style={{ background: color }}>
           <Icon size={26} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-extrabold text-accent">{eyebrow}</p>
-          <h1 className="mt-1 font-display text-2xl font-bold leading-snug sm:text-3xl">{title}</h1>
-          {description ? <p className="mt-2 max-w-2xl text-sm leading-7 text-white/75">{description}</p> : null}
+          <p className="text-xs font-extrabold text-amber-300">{eyebrow}</p>
+          <h1 className="mt-1 font-display text-2xl font-bold leading-snug text-white sm:text-3xl">{title}</h1>
+          {description ? <p className="mt-2 max-w-2xl text-sm leading-7 text-slate-200/85">{description}</p> : null}
           {total ? (
             <div className="mt-5 max-w-md">
-              <div className="mb-2 flex items-center justify-between text-xs font-extrabold text-white/85">
-                <span className="inline-flex items-center gap-2"><Sparkles size={14} className="text-accent" /> تقدّمك</span>
+              <div className="mb-2 flex items-center justify-between text-xs font-extrabold text-slate-100/90">
+                <span className="inline-flex items-center gap-2"><Sparkles size={14} className="text-amber-300" /> تقدّمك</span>
                 <span className="tabular-nums">{done} من {total} · {pct}%</span>
               </div>
               <div className="h-2.5 overflow-hidden rounded-full bg-white/15">
-                <div className="h-full rounded-full bg-gradient-to-l from-accent to-[#f3d68a] transition-[width] duration-700" style={{ width: `${pct}%` }} />
+                <div className="h-full rounded-full bg-gradient-to-l from-amber-400 to-[#fde68a] transition-[width] duration-700" style={{ width: `${pct}%` }} />
               </div>
             </div>
           ) : null}
         </div>
         {extra}
       </div>
-    </header>
+    </div>
   );
 }
 
@@ -18826,10 +20185,10 @@ function FoundationSectionPage() {
           />
 
           <div className="mb-4 flex flex-wrap items-center gap-3">
-            <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-primary">
+            <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[var(--ink)]">
               <NotebookText size={20} /> قائمة المواضيع الرئيسية
             </h2>
-            <span className="rounded-xl bg-secondary px-3 py-1.5 text-xs font-extrabold tabular-nums text-primary">{topics.length}</span>
+            <span className="rounded-xl border border-[var(--line)] bg-[var(--soft)] px-3 py-1.5 text-xs font-extrabold tabular-nums text-[var(--ink)]">{topics.length}</span>
           </div>
 
           {topics.length ? (
@@ -19667,6 +21026,257 @@ function TeacherChallengesPage() {
   );
 }
 
+function TeacherPlansPage() {
+  const [cfg, setCfg] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    setLoading(true);
+    jsonFetch('/api/teacher/plans')
+      .then((d) => setCfg(d))
+      .catch(() => setErr('تعذر تحميل إعدادات الخطط والدعم الفني'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const saveAll = async () => {
+    if (!cfg || saving) return;
+    setSaving(true);
+    setMsg('');
+    setErr('');
+    try {
+      const res = await jsonFetch('/api/teacher/plans', { method: 'PUT', body: cfg });
+      if (res?.config) setCfg(res.config);
+      setMsg('تم حفظ الخطط الشهرية وإعدادات الدعم الفني بنجاح ✓');
+      setTimeout(() => setMsg(''), 4000);
+    } catch (e: any) {
+      setErr(e?.message || 'تعذر حفظ التغييرات');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updatePlan = (idx: number, patch: Record<string, any>) => {
+    setCfg((prev: any) => ({
+      ...prev,
+      plans: (prev.plans || []).map((p: any, i: number) => (i === idx ? { ...p, ...patch } : p)),
+    }));
+  };
+
+  const addPlan = () => {
+    setCfg((prev: any) => ({
+      ...prev,
+      plans: [
+        ...(prev.plans || []),
+        {
+          id: `plan-${Date.now()}`,
+          name: 'خطة شهرية جديدة',
+          badge: 'جديد',
+          subtitle: 'وصف مختصر للباقة والفئة المناسبة لها',
+          priceMonthly: 39,
+          oldPriceMonthly: null,
+          currency: 'دولار',
+          durationLabel: 'شهرياً',
+          featured: false,
+          isActive: true,
+          features: ['وصول لدروس التأسيس', 'متابعة المعلم وتدريبات تفاعلية'],
+          ctaLabel: 'التحدث مع الدعم للاشتراك',
+        },
+      ],
+    }));
+  };
+
+  const removePlan = (idx: number) => {
+    if (!window.confirm('هل تريد حذف هذه الخطة الشهرية؟')) return;
+    setCfg((prev: any) => ({
+      ...prev,
+      plans: (prev.plans || []).filter((_: any, i: number) => i !== idx),
+    }));
+  };
+
+  return (
+    <Shell mode="teacher">
+      <PageHeading
+        eyebrow="التحكم في الباقات والاشتراكات"
+        title="إدارة الخطط الشهرية والدعم الفني"
+        body="تحكّم بالكامل بأسعار الخطط الشهرية ومزاياها وتوافر الاشتراك المباشر وبيانات التواصل مع الدعم الفني."
+        action={
+          <Button type="button" onClick={saveAll} disabled={saving || !cfg} data-testid="button-save-plans">
+            <Save size={17} /> {saving ? 'جارٍ الحفظ...' : 'حفظ جميع التعديلات'}
+          </Button>
+        }
+      />
+
+      {msg && <p className="mb-4 rounded-2xl bg-emerald-500/15 px-4 py-3 text-sm font-extrabold text-emerald-800">{msg}</p>}
+      {err && <p className="mb-4 rounded-2xl bg-destructive/15 px-4 py-3 text-sm font-extrabold text-destructive">{err}</p>}
+
+      {loading || !cfg ? (
+        <StateNotice type={loading ? 'loading' : 'error'} />
+      ) : (
+        <div className="space-y-6">
+          {/* إعدادات حالة الاشتراك والدعم الفني */}
+          <div className="grid gap-5 rounded-3xl border border-border bg-card p-6 shadow-sm lg:grid-cols-2">
+            <div className="space-y-4">
+              <h3 className="text-base font-extrabold text-primary">حالة الاشتراك المباشر</h3>
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-border bg-secondary/40 p-4">
+                <div>
+                  <p className="text-sm font-extrabold text-foreground">تفعيل الاشتراك الإلكتروني المباشر</p>
+                  <p className="text-xs text-muted-foreground">عند الإيقاف، يظهر تنويه أن الاشتراك متاح فقط عبر التحدّث مع الدعم الفني.</p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(cfg.directSubscriptionEnabled)}
+                  onChange={(e) => setCfg((p: any) => ({ ...p, directSubscriptionEnabled: e.target.checked }))}
+                  className="h-5 w-5 accent-primary"
+                />
+              </label>
+              <div>
+                <label className="mb-1.5 block text-xs font-extrabold text-primary">رسالة عدم توفّر الاشتراك المباشر</label>
+                <textarea
+                  rows={3}
+                  value={cfg.unavailableNotice || ''}
+                  onChange={(e) => setCfg((p: any) => ({ ...p, unavailableNotice: e.target.value }))}
+                  className="w-full rounded-2xl border border-input bg-background p-3 text-xs font-semibold outline-none focus:border-primary"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <h3 className="text-base font-extrabold text-primary">إعدادات الدعم الفني</h3>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold text-muted-foreground">عنوان الدعم الفني</label>
+                  <input
+                    type="text"
+                    value={cfg.supportTitle || ''}
+                    onChange={(e) => setCfg((p: any) => ({ ...p, supportTitle: e.target.value }))}
+                    className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs font-bold outline-none focus:border-primary"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold text-muted-foreground">ساعات العمل</label>
+                  <input
+                    type="text"
+                    value={cfg.supportHours || ''}
+                    onChange={(e) => setCfg((p: any) => ({ ...p, supportHours: e.target.value }))}
+                    className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs font-bold outline-none focus:border-primary"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold text-muted-foreground">رقم واتساب الدعم (اختياري)</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    placeholder="+970590000000"
+                    value={cfg.supportWhatsapp || ''}
+                    onChange={(e) => setCfg((p: any) => ({ ...p, supportWhatsapp: e.target.value }))}
+                    className="w-full rounded-xl border border-input bg-background px-3 py-2 text-right text-xs font-bold outline-none focus:border-primary"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold text-muted-foreground">بريد الدعم الفني (اختياري)</label>
+                  <input
+                    type="email"
+                    dir="ltr"
+                    placeholder="support@dalilek.online"
+                    value={cfg.supportEmail || ''}
+                    onChange={(e) => setCfg((p: any) => ({ ...p, supportEmail: e.target.value }))}
+                    className="w-full rounded-xl border border-input bg-background px-3 py-2 text-right text-xs font-bold outline-none focus:border-primary"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-extrabold text-muted-foreground">نص ترحيب الدعم الفني</label>
+                <textarea
+                  rows={2}
+                  value={cfg.supportIntro || ''}
+                  onChange={(e) => setCfg((p: any) => ({ ...p, supportIntro: e.target.value }))}
+                  className="w-full rounded-xl border border-input bg-background p-3 text-xs font-semibold outline-none focus:border-primary"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* الخطط الشهرية */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-display text-xl font-extrabold text-primary">الباقات والخطط الشهرية ({(cfg.plans || []).length})</h3>
+            <Button type="button" variant="soft" onClick={addPlan}>
+              <Plus size={16} /> إضافة خطة جديدة
+            </Button>
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-3">
+            {(cfg.plans || []).map((plan: any, idx: number) => (
+              <div key={plan.id || idx} className={`flex flex-col gap-3 rounded-3xl border-2 bg-card p-5 shadow-sm ${plan.featured ? 'border-[#d9a521]' : 'border-border'}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="rounded-lg bg-secondary px-2.5 py-1 text-xs font-extrabold text-primary">خطة #{idx + 1}</span>
+                  <div className="flex items-center gap-3 text-xs font-bold">
+                    <label className="flex items-center gap-1 cursor-pointer">
+                      <input type="checkbox" checked={Boolean(plan.featured)} onChange={(e) => updatePlan(idx, { featured: e.target.checked })} /> مميزة
+                    </label>
+                    <label className="flex items-center gap-1 cursor-pointer">
+                      <input type="checkbox" checked={plan.isActive !== false} onChange={(e) => updatePlan(idx, { isActive: e.target.checked })} /> ظاهرة
+                    </label>
+                    <button type="button" onClick={() => removePlan(idx)} className="text-destructive hover:underline">حذف</button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold text-muted-foreground">اسم الخطة</label>
+                  <input type="text" value={plan.name || ''} onChange={(e) => updatePlan(idx, { name: e.target.value })} className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs font-bold" />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold text-muted-foreground">الشارة</label>
+                    <input type="text" value={plan.badge || ''} onChange={(e) => updatePlan(idx, { badge: e.target.value })} className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs font-bold" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold text-muted-foreground">المدة (مثلاً شهرياً)</label>
+                    <input type="text" value={plan.durationLabel || ''} onChange={(e) => updatePlan(idx, { durationLabel: e.target.value })} className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs font-bold" />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold text-muted-foreground">السعر</label>
+                    <input type="number" min={0} value={plan.priceMonthly ?? 0} onChange={(e) => updatePlan(idx, { priceMonthly: Number(e.target.value) || 0 })} className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs font-bold" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold text-muted-foreground">قبل الخصم</label>
+                    <input type="number" min={0} value={plan.oldPriceMonthly ?? ''} onChange={(e) => updatePlan(idx, { oldPriceMonthly: e.target.value ? Number(e.target.value) : null })} className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs font-bold" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold text-muted-foreground">العملة</label>
+                    <input type="text" value={plan.currency || 'دولار'} onChange={(e) => updatePlan(idx, { currency: e.target.value })} className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs font-bold" />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold text-muted-foreground">الوصف المختصر</label>
+                  <textarea rows={2} value={plan.subtitle || ''} onChange={(e) => updatePlan(idx, { subtitle: e.target.value })} className="w-full rounded-xl border border-input bg-background p-2.5 text-xs font-semibold" />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-extrabold text-muted-foreground">المزايا (كل ميزة في سطر)</label>
+                  <textarea
+                    rows={4}
+                    value={Array.isArray(plan.features) ? plan.features.join('\n') : ''}
+                    onChange={(e) => updatePlan(idx, { features: e.target.value.split('\n').map((l) => l.trim()).filter(Boolean) })}
+                    className="w-full rounded-xl border border-input bg-background p-2.5 text-xs font-semibold leading-6"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </Shell>
+  );
+}
+
 function Router() {
   const [location] = useLocation();
   useIdentityHead();
@@ -19706,6 +21316,7 @@ function Router() {
         <Route path="/teacher/assignments" component={TeacherAssignmentsPage} />
         <Route path="/teacher/announcements" component={TeacherAnnouncementsPage} />
         <Route path="/teacher/messages" component={TeacherMessagesPage} />
+        <Route path="/teacher/plans" component={TeacherPlansPage} />
         <Route path="/teacher/challenges" component={TeacherChallengesPage} />
         <Route path="/teacher/notebooks" component={TeacherNotebooksPage} />
         <Route path="/teacher/report" component={TeacherReportPage} />

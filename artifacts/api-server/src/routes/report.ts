@@ -340,7 +340,7 @@ router.get("/teacher/report/student/:id", requireAdmin, async (req, res) => {
       supabaseQuery<any[]>("foundation_lessons?is_visible=eq.true&select=id,section_id,title&limit=3000"),
       supabaseQuery<any[]>(`foundation_members?user_id=eq.${enc(studentId)}&select=section_id&limit=200`),
       supabaseQuery<any[]>(`foundation_progress?user_id=eq.${enc(studentId)}&select=lesson_id&limit=2000`),
-      supabaseQuery<any[]>(`student_portal_profiles?student_id=eq.${enc(studentId)}&select=daily_goal_minutes,today_minutes,xp,streak,longest_streak,last_active_date,earned_badges,claimed_challenges,weekly_minutes&limit=1`).catch(() => ({ data: [] })),
+      supabaseQuery<any[]>(`student_portal_profiles?student_id=eq.${enc(studentId)}&select=daily_goal_minutes,today_minutes,xp,streak,longest_streak,last_active_date,earned_badges,claimed_challenges,weekly_minutes,settings,bio&limit=1`).catch(() => ({ data: [] })),
       supabaseQuery<any[]>(`student_focus_sessions?student_id=eq.${enc(studentId)}&select=id,status,planned_minutes,duration_minutes,active_seconds,segment_started_at,xp_earned,started_at,ended_at,completed_at&order=started_at.desc&limit=5000`).catch(() => ({ data: [] })),
       supabaseQuery<any[]>(`student_focus_site_activity_days?student_id=eq.${enc(studentId)}&select=activity_date,active_seconds&order=activity_date.desc&limit=365`).catch(() => ({ data: [] })),
       getSplitMap(),
@@ -550,11 +550,16 @@ router.get("/teacher/report/student/:id", requireAdmin, async (req, res) => {
         grade: profile.grade || '',
         section: profile.section || '',
         gender: profile.gender || '',
-        curriculum: String(profile.branch || '').includes('خليجي') ? 'المنهج الخليجي' : 'المنهج الفلسطيني',
+        curriculum: String(profile.branch || '').includes('تأسيس') || String(profile.grade || '').trim() === 'التأسيس'
+          ? 'التأسيس'
+          : String(profile.branch || '').includes('خليجي')
+            ? 'المنهج الخليجي'
+            : 'المنهج الفلسطيني',
         avatarUrl: profile.avatar_url || '',
         status: profile.status || "نشط",
         studentNumber: profile.student_number || '',
         createdAt: profile.created_at || null,
+        foundationIntake: focusProfileRows?.[0]?.settings?.foundationIntake || null,
       },
       portal: {
         xp: num(focusProfileRows?.[0]?.xp),
