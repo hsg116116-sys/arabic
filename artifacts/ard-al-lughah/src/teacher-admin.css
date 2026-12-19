@@ -1,0 +1,312 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Ard Al-Lughah — Modern Teacher/Admin Portal (3 Workspaces: Pal | Gulf | Foundation)
+   Supports Desktop PC, iPad/Tablet, Mobile + Light/Dark modes
+═══════════════════════════════════════════════════════════════════════════ */
+
+.ta-shell {
+  --ta-bg: #f3f8fa;
+  --ta-surface: rgba(255, 255, 255, 0.88);
+  --ta-surface-solid: #ffffff;
+  --ta-border: rgba(14, 116, 144, 0.14);
+  --ta-ink: #0b2232;
+  --ta-muted: #587283;
+  --ta-accent: #0e7490;
+  --ta-accent-2: #164e63;
+  --ta-accent-soft: rgba(14, 116, 144, 0.10);
+  --ta-gold: #eab308;
+  --ta-gold-deep: #b45309;
+  --ta-aside-bg: linear-gradient(180deg, #072230 0%, #0b3344 52%, #082330 100%);
+  --ta-hero-bg: linear-gradient(135deg, #072230 0%, #0e4a5f 55%, #0e7490 100%);
+  --ta-glow: rgba(14, 116, 144, 0.24);
+
+  min-height: 100dvh;
+  background:
+    radial-gradient(900px 420px at 88% -8%, rgba(14, 116, 144, 0.10), transparent 60%),
+    radial-gradient(700px 380px at 10% 105%, rgba(234, 179, 8, 0.08), transparent 62%),
+    var(--ta-bg);
+  color: var(--ta-ink);
+  transition: background 0.35s ease, color 0.25s ease;
+}
+
+.ta-shell[data-ws="gulf"] {
+  --ta-accent: #b45309;
+  --ta-accent-2: #78350f;
+  --ta-accent-soft: rgba(217, 119, 6, 0.11);
+  --ta-border: rgba(180, 83, 9, 0.16);
+  --ta-aside-bg: linear-gradient(180deg, #1f1709 0%, #3a270b 52%, #231807 100%);
+  --ta-hero-bg: linear-gradient(135deg, #2a1b06 0%, #78350f 55%, #b45309 100%);
+  --ta-glow: rgba(217, 119, 6, 0.24);
+  background:
+    radial-gradient(900px 420px at 88% -8%, rgba(217, 119, 6, 0.10), transparent 60%),
+    radial-gradient(700px 380px at 10% 105%, rgba(14, 116, 144, 0.07), transparent 62%),
+    #faf7f2;
+}
+
+.ta-shell[data-ws="foundation"] {
+  --ta-accent: #1d4ed8;
+  --ta-accent-2: #071538;
+  --ta-accent-soft: rgba(29, 78, 216, 0.10);
+  --ta-border: rgba(23, 57, 143, 0.16);
+  --ta-aside-bg: linear-gradient(180deg, #06122f 0%, #0d2154 55%, #071538 100%);
+  --ta-hero-bg: linear-gradient(135deg, #050f29 0%, #0f255c 52%, #17398f 100%);
+  --ta-glow: rgba(234, 179, 8, 0.26);
+  background:
+    radial-gradient(900px 420px at 88% -8%, rgba(29, 78, 216, 0.11), transparent 60%),
+    radial-gradient(700px 380px at 10% 105%, rgba(234, 179, 8, 0.11), transparent 62%),
+    #f2f5fb;
+}
+
+.dark .ta-shell {
+  --ta-bg: #07131a;
+  --ta-surface: rgba(12, 27, 36, 0.86);
+  --ta-surface-solid: #0d1f29;
+  --ta-border: rgba(56, 189, 248, 0.16);
+  --ta-ink: #eaf4f8;
+  --ta-muted: #92b0c2;
+  background:
+    radial-gradient(900px 420px at 88% -8%, rgba(14, 116, 144, 0.18), transparent 60%),
+    #07131a;
+}
+
+.dark .ta-shell[data-ws="gulf"] {
+  --ta-bg: #120e07;
+  --ta-surface: rgba(30, 22, 11, 0.88);
+  --ta-surface-solid: #1b140a;
+  --ta-border: rgba(245, 158, 11, 0.18);
+  background:
+    radial-gradient(900px 420px at 88% -8%, rgba(217, 119, 6, 0.16), transparent 60%),
+    #120e07;
+}
+
+.dark .ta-shell[data-ws="foundation"] {
+  --ta-bg: #060d20;
+  --ta-surface: rgba(11, 22, 52, 0.88);
+  --ta-surface-solid: #0c193b;
+  --ta-border: rgba(96, 165, 250, 0.18);
+  background:
+    radial-gradient(900px 420px at 88% -8%, rgba(37, 99, 235, 0.18), transparent 60%),
+    #060d20;
+}
+
+/* ── Sidebar ── */
+.ta-aside {
+  background: var(--ta-aside-bg);
+  border-left: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: -8px 0 40px -12px rgba(3, 12, 24, 0.45);
+  transition: background 0.35s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ta-aside::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 20% 8%, rgba(247, 215, 116, 0.12), transparent 42%),
+    radial-gradient(circle at 85% 92%, rgba(56, 189, 248, 0.10), transparent 45%);
+}
+
+.ta-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border-radius: 0.95rem;
+  padding: 0.68rem 0.9rem;
+  font-size: 13px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.78);
+  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  touch-action: manipulation;
+}
+
+.ta-nav-item:hover {
+  background: rgba(255, 255, 255, 0.10);
+  color: #ffffff;
+  transform: translateX(-3px);
+}
+
+.ta-nav-item.is-active {
+  background: linear-gradient(135deg, #f7d774 0%, #eab308 100%);
+  color: #09182e;
+  font-weight: 900;
+  box-shadow: 0 10px 24px -8px rgba(234, 179, 8, 0.55);
+}
+
+/* ── Sticky Glass Top Bar ── */
+.ta-topbar {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border-bottom: 1px solid var(--ta-border);
+  box-shadow: 0 4px 24px -14px rgba(10, 30, 50, 0.14);
+}
+
+.dark .ta-topbar {
+  background: rgba(9, 20, 30, 0.82);
+}
+
+/* ── 3-Admin Workspace Switcher ── */
+.ta-ws-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.06);
+  border: 1px solid var(--ta-border);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ta-ws-switch::-webkit-scrollbar {
+  display: none;
+}
+
+.dark .ta-ws-switch {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ta-ws-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  white-space: nowrap;
+  border-radius: 9999px;
+  padding: 0.42rem 0.9rem;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ta-muted);
+  transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.ta-ws-btn:hover {
+  color: var(--ta-ink);
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.dark .ta-ws-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.ta-ws-btn.is-active[data-target="pal"] {
+  background: linear-gradient(135deg, #0e7490, #164e63);
+  color: #ffffff;
+  box-shadow: 0 6px 16px -6px rgba(14, 116, 144, 0.55);
+}
+
+.ta-ws-btn.is-active[data-target="gulf"] {
+  background: linear-gradient(135deg, #d97706, #92400e);
+  color: #ffffff;
+  box-shadow: 0 6px 16px -6px rgba(217, 119, 6, 0.55);
+}
+
+.ta-ws-btn.is-active[data-target="foundation"] {
+  background: linear-gradient(135deg, #1d4ed8, #071538);
+  color: #f7d774;
+  box-shadow: 0 6px 16px -6px rgba(29, 78, 216, 0.55);
+}
+
+/* ── Modern Animated Hero Banner ── */
+.ta-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  background: var(--ta-hero-bg);
+  color: #ffffff;
+  padding: 1.35rem 1.5rem;
+  box-shadow: 0 20px 44px -20px var(--ta-glow);
+  animation: taRiseIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ta-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 12% 20%, rgba(247, 215, 116, 0.16), transparent 40%),
+    radial-gradient(circle at 88% 82%, rgba(255, 255, 255, 0.10), transparent 45%);
+}
+
+/* ── Modern Cards & Page Entrance ── */
+.ta-page-enter {
+  animation: taRiseIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ta-card {
+  background: var(--ta-surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--ta-border);
+  border-radius: 1.35rem;
+  box-shadow: 0 12px 30px -18px rgba(7, 21, 56, 0.14);
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.ta-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 18px 36px -18px var(--ta-glow);
+}
+
+/* ── Mobile & iPad Bottom Navigation Bar ── */
+.ta-bnav {
+  position: fixed;
+  bottom: 0;
+  inset-x: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding: 0.45rem 0.5rem calc(0.45rem + env(safe-area-inset-bottom, 0px));
+  background: rgba(7, 21, 56, 0.94);
+  backdrop-filter: blur(16px);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.ta-shell[data-ws="pal"] .ta-bnav {
+  background: rgba(7, 34, 48, 0.94);
+}
+
+.ta-shell[data-ws="gulf"] .ta-bnav {
+  background: rgba(34, 22, 7, 0.94);
+}
+
+.ta-bnav-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 0.85rem;
+  font-size: 10.5px;
+  font-weight: 800;
+  transition: all 0.2s ease;
+  touch-action: manipulation;
+}
+
+.ta-bnav-btn.is-active {
+  background: linear-gradient(135deg, #f7d774, #eab308);
+  color: #071538;
+}
+
+@keyframes taRiseIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 1023px) {
+  .ta-main-pad {
+    padding-bottom: 5.5rem !important;
+  }
+}

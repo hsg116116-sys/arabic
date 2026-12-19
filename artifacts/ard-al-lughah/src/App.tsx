@@ -1,5 +1,6 @@
 // @ts-nocheck
-import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import './teacher-admin.css';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { friendlyAuthError, isNetworkAuthError } from '@/lib/auth-errors';
@@ -590,6 +591,83 @@ const navTeacher = [
   { href: '/teacher/challenges', label: 'التحديات والنقاط', icon: Medal },
   { href: '/teacher/settings', label: 'هوية المنصة', icon: Settings },
 ];
+
+export type TeacherWorkspace = 'pal' | 'gulf' | 'foundation';
+
+const navTeacherPal = [
+  { href: '/teacher', label: 'لوحة المتابعة', icon: LayoutDashboard },
+  { href: '/teacher/students', label: 'الطلاب', icon: UsersRound },
+  { href: '/teacher/content', label: 'المنهاج والوحدات', icon: Library },
+  { href: '/teacher/prep', label: 'التحضير', icon: FileSignature },
+  { href: '/teacher/summaries', label: 'الملخصات وأوراق العمل', icon: FileText },
+  { href: '/teacher/books', label: 'الكتب المدرسية', icon: BookOpen },
+  { href: '/teacher/exams', label: 'الاختبارات', icon: Target },
+  { href: '/teacher/assignments', label: 'الواجبات', icon: ClipboardCheck },
+  { href: '/teacher/notebooks', label: 'مهام الدفتر', icon: NotebookPen },
+  { href: '/teacher/report', label: 'كشف العلامات', icon: Award },
+  { href: '/teacher/announcements', label: 'الإعلانات', icon: Bell },
+  { href: '/teacher/messages', label: 'رسائل الطلاب', icon: MessagesSquare },
+  { href: '/teacher/plans', label: 'الخطط والدعم', icon: Trophy },
+  { href: '/teacher/challenges', label: 'التحديات والنقاط', icon: Medal },
+  { href: '/teacher/settings', label: 'هوية المنصة', icon: Settings },
+];
+
+const navTeacherGulf = [
+  { href: '/teacher', label: 'لوحة المنهج الخليجي', icon: LayoutDashboard },
+  { href: '/teacher/students', label: 'طلاب الخليج', icon: UsersRound },
+  { href: '/teacher/content', label: 'وحدات المنهج الخليجي', icon: Library },
+  { href: '/teacher/books', label: 'الكتب المدرسية', icon: BookOpen },
+  { href: '/teacher/exams', label: 'الاختبارات', icon: Target },
+  { href: '/teacher/assignments', label: 'الواجبات', icon: ClipboardCheck },
+  { href: '/teacher/announcements', label: 'الإعلانات', icon: Bell },
+  { href: '/teacher/messages', label: 'رسائل الطلاب', icon: MessagesSquare },
+  { href: '/teacher/plans', label: 'الخطط والدعم', icon: Trophy },
+  { href: '/teacher/settings', label: 'هوية المنصة', icon: Settings },
+];
+
+const navTeacherFoundation = [
+  { href: '/teacher', label: 'لوحة التأسيس', icon: LayoutDashboard },
+  { href: '/teacher/foundation', label: 'مستويات التأسيس والدروس', icon: Sprout },
+  { href: '/teacher/announcements', label: 'إعلانات التأسيس', icon: Bell },
+  { href: '/teacher/messages', label: 'رسائل التأسيس', icon: MessagesSquare },
+  { href: '/teacher/plans', label: 'خطط التأسيس والدعم', icon: Trophy },
+  { href: '/teacher/settings', label: 'التخزين والهوية', icon: Settings },
+];
+
+const TeacherWorkspaceContext = createContext<{
+  workspace: TeacherWorkspace;
+  setWorkspace: (ws: TeacherWorkspace) => void;
+}>({
+  workspace: 'pal',
+  setWorkspace: () => {},
+});
+
+function useTeacherWorkspace() {
+  return useContext(TeacherWorkspaceContext);
+}
+
+function TeacherWorkspaceProvider({ children }: { children: ReactNode }) {
+  const [workspace, setWorkspaceState] = useState<TeacherWorkspace>(() => {
+    try {
+      const saved = localStorage.getItem('ard-admin-workspace');
+      if (saved === 'pal' || saved === 'gulf' || saved === 'foundation') return saved;
+    } catch { /* ignore */ }
+    return 'pal';
+  });
+
+  const setWorkspace = useCallback((ws: TeacherWorkspace) => {
+    setWorkspaceState(ws);
+    try {
+      localStorage.setItem('ard-admin-workspace', ws);
+    } catch { /* ignore */ }
+  }, []);
+
+  return (
+    <TeacherWorkspaceContext.Provider value={{ workspace, setWorkspace }}>
+      {children}
+    </TeacherWorkspaceContext.Provider>
+  );
+}
 
 /* ── بوابة "التأسيس": لا يظهر في قائمة الطالب إلا لمن أُضيف إلى قسم فعلاً ──
    الطلب يمرّ على خادم مُصادَق (requireAuth) ويعيد أقسام هذا الطالب وحده.
@@ -1483,7 +1561,7 @@ function SectionHero({ eyebrow, title, body, action, tone = 'dark', stats, secti
   }
   const dark = tone === 'dark';
   return (
-    <section className={`relative mb-8 overflow-hidden rounded-[2rem] p-6 shadow-xl sm:p-9 ${dark ? 'bg-gradient-to-l from-[#0c2725] via-[#17413f] to-[#25655f] text-white' : 'border border-accent/35 bg-gradient-to-l from-accent/25 via-card to-card'}`}>
+    <section className={`relative mb-8 overflow-hidden rounded-[1.75rem] p-6 shadow-xl sm:p-8 ${dark ? 'ta-hero text-white' : 'border border-accent/35 bg-gradient-to-l from-accent/25 via-card to-card'}`}>
       <div className={`pointer-events-none absolute -left-16 -top-20 h-64 w-64 rounded-full blur-3xl ${dark ? 'bg-accent/30' : 'bg-accent/40'}`} />
       <div className={`pointer-events-none absolute -bottom-24 right-1/4 h-52 w-52 rounded-full blur-3xl ${dark ? 'bg-accent/15' : 'bg-accent/20'}`} />
       <div className={`pointer-events-none absolute -right-4 -top-14 select-none font-display text-[11rem] leading-none ${dark ? 'text-white/[0.07]' : 'text-primary/[0.06]'}`}>ض</div>
@@ -2385,6 +2463,19 @@ function StudentEntryLoading({ platformName }: { platformName: string }) {
 
 function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: ReactNode }) {
   const [location, setLocation] = useLocation();
+  const { workspace, setWorkspace } = useTeacherWorkspace();
+  const [isDark, setIsDark] = useState(() => typeof document !== 'undefined' && document.documentElement.classList.contains('dark'));
+  const toggleTheme = useCallback(() => {
+    const next = !document.documentElement.classList.contains('dark');
+    document.documentElement.classList.toggle('dark', next);
+    try { localStorage.setItem('ard-theme', next ? 'dark' : 'light'); } catch { /* ignore */ }
+    setIsDark(next);
+  }, []);
+  useEffect(() => {
+    if (mode === 'teacher' && location.startsWith('/teacher/foundation') && workspace !== 'foundation') {
+      setWorkspace('foundation');
+    }
+  }, [mode, location, workspace, setWorkspace]);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [drawerClosing, setDrawerClosing] = useState(false);
   const [profileMenu, setProfileMenu] = useState(false);
@@ -2531,13 +2622,19 @@ function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: Reac
   // قسم "التأسيس" لا يظهر إلا لمن يملك قسماً فعلاً (يفحصه الخادم بعد الدخول)
   const foundationCount = useFoundationNavCount(mode === 'student' && authReady, studentId);
   const links = useMemo(() => {
+    const teacherNav =
+      workspace === 'foundation'
+        ? navTeacherFoundation
+        : workspace === 'gulf'
+          ? navTeacherGulf
+          : navTeacherPal;
     const base = mode === 'teacher'
-      ? navTeacher
+      ? teacherNav
       : (foundationCount > 0 ? navStudentBase : navStudentBase.filter((l: any) => !l.gated));
     // حساب الرقابة: بلا «إدارة المنصة» وبلا «إعداد التأسيس» — قسمان لا يظهران له
     if (!roMode) return base;
     return (base as any[]).filter((l: any) => !isObserverBlockedPath(l.href));
-  }, [mode, foundationCount, roMode]);
+  }, [mode, workspace, foundationCount, roMode]);
 
   // حتى لو دخل برابط مباشر: القسمان المحجوبان يردّانه للوحة المتابعة بلا نقاش
   useEffect(() => {
@@ -2574,8 +2671,23 @@ function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: Reac
     return <StudentPortalShell platformName={identity.platformName}>{children}</StudentPortalShell>;
   }
 
+  const switchWorkspace = useCallback((ws: TeacherWorkspace) => {
+    setWorkspace(ws);
+    if (location !== '/teacher') setLocation('/teacher');
+  }, [setWorkspace, location, setLocation]);
+
+  const wsMeta: Record<TeacherWorkspace, { label: string; short: string; badge: string }> = {
+    pal: { label: 'إدارة المنهج الفلسطيني', short: 'المنهج الفلسطيني', badge: 'الإدارة الأولى' },
+    gulf: { label: 'إدارة المنهج الخليجي', short: 'المنهج الخليجي', badge: 'الإدارة الثانية' },
+    foundation: { label: 'إدارة التأسيس', short: 'التأسيس', badge: 'الإدارة الثالثة' },
+  };
+
   return (
-    <div className={`min-h-[100dvh] bg-background ${roMode ? 'ro-mode' : ''}`} data-ro-root={roMode ? '1' : undefined}>
+    <div
+      className={`${mode === 'teacher' ? 'ta-shell' : 'min-h-[100dvh] bg-background'} ${roMode ? 'ro-mode' : ''}`}
+      data-ws={mode === 'teacher' ? workspace : undefined}
+      data-ro-root={roMode ? '1' : undefined}
+    >
       {roMode && (
         <div className="relative z-[60] flex flex-wrap items-center justify-center gap-2 bg-[#0d2926] px-4 py-2 text-center text-[12px] font-extrabold text-white" data-testid="readonly-banner">
           <ShieldCheck size={15} className="text-accent" />
@@ -2583,7 +2695,11 @@ function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: Reac
         </div>
       )}
       <aside
-        className={`fixed inset-y-0 right-0 z-50 flex w-[min(18.5rem,86vw)] flex-col overflow-hidden overflow-y-auto border-l border-white/10 bg-gradient-to-b from-[#071e1c] via-[#0b2a27] to-[#081d1b] px-3.5 py-4 text-white shadow-[0_0_60px_-10px_rgba(7,30,28,.6)] no-scrollbar lg:w-72 lg:px-4 lg:py-5 lg:translate-x-0 ${
+        className={`fixed inset-y-0 right-0 z-50 flex w-[min(18.5rem,86vw)] flex-col overflow-hidden overflow-y-auto px-3.5 py-4 text-white no-scrollbar lg:w-72 lg:px-4 lg:py-5 lg:translate-x-0 ${
+          mode === 'teacher'
+            ? 'ta-aside'
+            : 'border-l border-white/10 bg-gradient-to-b from-[#071e1c] via-[#0b2a27] to-[#081d1b] shadow-[0_0_60px_-10px_rgba(7,30,28,.6)]'
+        } ${
           mobileMenu
             ? drawerClosing ? 'drawer-panel is-closing' : 'drawer-panel'
             : 'translate-x-full lg:translate-x-0'
@@ -2621,7 +2737,9 @@ function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: Reac
 
         <div className="relative mb-2 mt-4 flex shrink-0 items-center gap-2 px-1.5">
           <span className="h-4 w-1 shrink-0 rounded-full bg-accent" />
-          <h2 className="text-[11px] font-extrabold tracking-wide text-white/60">مركز الإدارة والأقسام</h2>
+          <h2 className="text-[11px] font-extrabold tracking-wide text-white/75">
+            {mode === 'teacher' ? wsMeta[workspace].label : 'مركز الإدارة والأقسام'}
+          </h2>
           <span className="mr-auto grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-accent px-1.5 text-[10px] font-extrabold tabular-nums text-[#1b1b1b]">{links.length}</span>
         </div>
 
@@ -2635,11 +2753,15 @@ function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: Reac
                 href={item.href}
                 onClick={() => setMobileMenu(false)}
                 style={{ ['--i' as any]: i }}
-                className={`group relative flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 transition-all duration-200 ${
-                  isActive
-                    ? 'bg-gradient-to-l from-accent to-[#f4c323] text-[#1b1b1b] shadow-md shadow-accent/20'
-                    : 'text-white/80 hover:bg-white/10 hover:text-white'
-                }`}
+                className={
+                  mode === 'teacher'
+                    ? `ta-nav-item ${isActive ? 'is-active' : ''}`
+                    : `group relative flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 transition-all duration-200 ${
+                        isActive
+                          ? 'bg-gradient-to-l from-accent to-[#f4c323] text-[#1b1b1b] shadow-md shadow-accent/20'
+                          : 'text-white/80 hover:bg-white/10 hover:text-white'
+                      }`
+                }
                 data-testid={`link-nav-${item.href.replaceAll('/', '-').replace(/^-/, '')}`}
               >
                 <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors ${
@@ -2689,27 +2811,68 @@ function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: Reac
       )}
 
       <div className="lg:mr-72">
-        <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between gap-3 border-b border-border bg-background/95 px-4 shadow-[0_2px_16px_-6px_rgba(0,0,0,0.15)] backdrop-blur-md sm:px-8">
-          {/* زر الأقسام: يظهر أعلى اليمين على الهاتف فقط بدل شريط سفلي مزدحم */}
-          <button
-            onClick={openDrawer}
-            aria-label="عرض أقسام المنصة"
-            aria-expanded={mobileMenu}
-            data-ro="keep"
-            className={`group relative grid h-11 w-11 shrink-0 place-items-center rounded-2xl text-white shadow-lg transition-all duration-200 active:scale-90 lg:hidden ${
-              mobileMenu ? 'fab-active' : 'fab-pulse'
-            } bg-gradient-to-br from-[#17413f] via-[#1d5a56] to-[#2a7a72] ring-1 ring-accent/40`}
-            data-testid="button-open-menu"
-          >
-            <Menu size={21} className="transition-transform duration-300 group-active:rotate-90" />
-          </button>
-          <div className="min-w-0 flex-1">
-            <div>
-              <p className="hidden items-center gap-1.5 text-xs font-semibold text-muted-foreground sm:flex"><span className="h-1.5 w-1.5 rounded-full bg-accent" /> أرض اللغة / {mode === 'student' ? 'بوابة الطالب' : 'بوابة المعلم'}</p>
-              <h1 className="truncate bg-gradient-to-l from-primary to-[#3f7d78] bg-clip-text text-base font-extrabold text-transparent sm:text-lg">{active}</h1>
+        <header className={mode === 'teacher'
+          ? 'ta-topbar sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 sm:px-7 lg:flex-nowrap lg:py-3'
+          : 'sticky top-0 z-30 flex h-[72px] items-center justify-between gap-3 border-b border-border bg-background/95 px-4 shadow-[0_2px_16px_-6px_rgba(0,0,0,0.15)] backdrop-blur-md sm:px-8'}
+        >
+          <div className="order-1 flex min-w-0 flex-1 items-center gap-3">
+            {/* زر الأقسام: يظهر أعلى اليمين على الهاتف والأيباد */}
+            <button
+              onClick={openDrawer}
+              aria-label="عرض أقسام المنصة"
+              aria-expanded={mobileMenu}
+              data-ro="keep"
+              className={`group relative grid h-10 w-10 shrink-0 place-items-center rounded-2xl text-white shadow-lg transition-all duration-200 active:scale-90 lg:hidden ${
+                mobileMenu ? 'fab-active' : 'fab-pulse'
+              } bg-gradient-to-br from-[#0e7490] via-[#164e63] to-[#071538] ring-1 ring-accent/40`}
+              data-testid="button-open-menu"
+            >
+              <Menu size={20} className="transition-transform duration-300 group-active:rotate-90" />
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="hidden items-center gap-1.5 text-[11px] font-bold text-muted-foreground sm:flex">
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+                {identity.platformName} / {mode === 'student' ? 'بوابة الطالب' : wsMeta[workspace].label}
+              </p>
+              <h1 className="truncate text-base font-black text-foreground sm:text-lg">{active}</h1>
             </div>
           </div>
-          <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2">
+
+          {mode === 'teacher' && (
+            <div className="order-3 flex w-full items-center justify-center lg:order-2 lg:w-auto">
+              <div className="ta-ws-switch" role="tablist" aria-label="التبديل بين الإدارات الثلاث" data-testid="teacher-workspace-switcher">
+                {(['pal', 'gulf', 'foundation'] as TeacherWorkspace[]).map((ws) => (
+                  <button
+                    key={ws}
+                    type="button"
+                    role="tab"
+                    aria-selected={workspace === ws}
+                    data-target={ws}
+                    data-ro="keep"
+                    onClick={() => switchWorkspace(ws)}
+                    className={`ta-ws-btn ${workspace === ws ? 'is-active' : ''}`}
+                    data-testid={`button-ws-${ws}`}
+                  >
+                    {ws === 'pal' ? <BookOpen size={14} /> : ws === 'gulf' ? <Award size={14} /> : <Sprout size={14} />}
+                    <span>{wsMeta[ws].short}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="relative order-2 flex shrink-0 items-center gap-1.5 sm:gap-2 lg:order-3">
+            {mode === 'teacher' && (
+              <button
+                type="button"
+                onClick={toggleTheme}
+                data-ro="keep"
+                title={isDark ? 'الوضع النهاري' : 'الوضع الليلي'}
+                className="rounded-xl p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-primary sm:p-2.5"
+              >
+                {isDark ? <Sun size={18} /> : <Moon size={18} />}
+              </button>
+            )}
             <button onClick={toggleNotifs} title="الإشعارات — إعلانات الأستاذ" data-ro="keep" className={`relative rounded-xl p-2.5 transition-colors hover:bg-muted hover:text-primary ${notifOpen ? 'bg-muted text-primary' : 'text-muted-foreground'}`} data-testid="button-notifications" aria-label="الإشعارات">
               <Bell size={19} />
               {unreadCount > 0 ? (
@@ -2776,7 +2939,7 @@ function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: Reac
             )}
           </div>
         </header>
-        <main className="animate-fade px-4 py-6 sm:px-8 lg:px-10 lg:py-7">
+        <main className={`${mode === 'teacher' ? 'ta-page-enter ta-main-pad' : 'animate-fade'} px-4 py-6 sm:px-8 lg:px-10 lg:py-7`}>
           {authReady ? children : (
             <div className="grid min-h-[55dvh] place-items-center" data-testid="auth-gate-loading">
               <div className="flex flex-col items-center gap-4 text-center">
@@ -2791,8 +2954,33 @@ function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: Reac
         </main>
       </div>
 
-      {/* الشريط السفلي أُزيل: أقسام المنصة صارت في الدرج العلوي.
-          المساحة أسفل المحتوى معروضة الآن كاملةً — لا شريط يقطعها. */}
+      {mode === 'teacher' && (
+        <nav className="ta-bnav lg:hidden" aria-label="تنقل الإدارة السريع">
+          {links.slice(0, 3).map((item) => {
+            const Icon = item.icon;
+            const isActive = location === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`ta-bnav-btn ${isActive ? 'is-active' : ''}`}
+              >
+                <Icon size={18} />
+                <span className="max-w-[74px] truncate">{item.label}</span>
+              </Link>
+            );
+          })}
+          <button
+            type="button"
+            onClick={openDrawer}
+            data-ro="keep"
+            className="ta-bnav-btn"
+          >
+            <Menu size={18} />
+            <span>الأقسام ({links.length})</span>
+          </button>
+        </nav>
+      )}
     </div>
   );
 }
@@ -12631,13 +12819,20 @@ function StudentFull360Modal({ studentId, onClose, onUpdated }: { studentId: str
 function TeacherDashboardNew() {
   const query = useGetTeacherDashboard();
   const d = query.data;
+  const { workspace } = useTeacherWorkspace();
   const identity = usePlatformIdentity();
   const meIdentity = useStaffIdentity();
   const greeting = staffDisplayName(meIdentity, identity);
   const [students, setStudents] = useState<any[]>([]);
   const [loadingStudents, setLoadingStudents] = useState(true);
   const [studentSearch, setStudentSearch] = useState('');
-  const [currTab, setCurrTab] = useState<'الكل' | 'المنهج الفلسطيني' | 'المنهج الخليجي' | 'التأسيس'>('الكل');
+  const [currTab, setCurrTab] = useState<'الكل' | 'المنهج الفلسطيني' | 'المنهج الخليجي' | 'التأسيس'>(() =>
+    workspace === 'foundation' ? 'التأسيس' : workspace === 'gulf' ? 'المنهج الخليجي' : 'المنهج الفلسطيني',
+  );
+  useEffect(() => {
+    setCurrTab(workspace === 'foundation' ? 'التأسيس' : workspace === 'gulf' ? 'المنهج الخليجي' : 'المنهج الفلسطيني');
+    setGradeTab('الكل');
+  }, [workspace]);
   const [gradeTab, setGradeTab] = useState<string>('الكل');
   const [inspectStudentId, setInspectStudentId] = useState<string | null>(null);
 
@@ -12698,28 +12893,71 @@ function TeacherDashboardNew() {
     });
   }, [students, studentSearch, currTab, gradeTab]);
 
+  const heroCfg = workspace === 'foundation'
+    ? {
+        eyebrow: 'إدارة التأسيس الشامل — من الصفر إلى الإتقان',
+        title: `مرحباً بـ${greeting}`,
+        body: 'إدارة مستقلة لمسار التأسيس: مستويات التأسيس والدروس، صلاحيات الطلبة وأقسام البوابة، وطلبات التسجيل الجديدة.',
+        primaryHref: '/teacher/foundation',
+        primaryLabel: 'مستويات التأسيس والصلاحيات',
+        secondaryHref: '/teacher/plans',
+        secondaryLabel: 'الخطط والدعم',
+        stats: d ? [
+          { value: foundationCount, label: 'طلاب التأسيس' },
+          { value: pendingFoundationStudents.length, label: 'طلبات بانتظار المراجعة' },
+          { value: Math.max(0, foundationCount - pendingFoundationStudents.length), label: 'حسابات مفعّلة' },
+          { value: '10', label: 'مستويات التأسيس' },
+        ] : undefined,
+      }
+    : workspace === 'gulf'
+      ? {
+          eyebrow: 'إدارة المنهج الخليجي',
+          title: `مرحباً بـ${greeting}`,
+          body: 'إدارة مخصصة لطلبة المنهج الخليجي، الوحدات والكتب المدرسية، الاختبارات، الواجبات والرسائل.',
+          primaryHref: '/teacher/content',
+          primaryLabel: 'وحدات المنهج الخليجي',
+          secondaryHref: '/teacher/students',
+          secondaryLabel: 'طلاب الخليج',
+          stats: d ? [
+            { value: gulfCount, label: 'طلاب الخليج' },
+            { value: d.stats.courses ?? 0, label: 'المسارات النشطة' },
+            { value: d.stats.exams ?? 0, label: 'الاختبارات' },
+            { value: d.stats.assignments ?? 0, label: 'الواجبات' },
+          ] : undefined,
+        }
+      : {
+          eyebrow: 'إدارة المنهج الفلسطيني',
+          title: `مرحباً بـ${greeting}`,
+          body: 'إدارة شاملة للمنهاج الفلسطيني: الطلاب والصفوف، التحضير، الملخصات، الكتب المدرسية، الاختبارات، وكشف العلامات.',
+          primaryHref: '/teacher/content',
+          primaryLabel: 'إضافة محتوى',
+          secondaryHref: '/teacher/report',
+          secondaryLabel: 'كشف العلامات',
+          stats: d ? [
+            { value: palCount, label: 'طلاب الفلسطيني' },
+            { value: d.stats.courses ?? 0, label: 'الوحدات والدروس' },
+            { value: d.stats.exams ?? 0, label: 'الاختبارات' },
+            { value: d.stats.assignments ?? 0, label: 'الواجبات' },
+          ] : undefined,
+        };
+
   return (
     <Shell mode="teacher">
       <SectionHero
-        eyebrow="مركز القيادة والإدارة الشامل"
-        title={`مرحباً بـ${greeting}`}
-        body="تحكم كامل بالمنهجين الفلسطيني والخليجي، ومسار التأسيس الشامل، والدروس والاختبارات الذكية مع متابعة 360° لكل طالب."
+        eyebrow={heroCfg.eyebrow}
+        title={heroCfg.title}
+        body={heroCfg.body}
         action={
           <div className="flex flex-wrap items-center gap-2">
-            <Link href="/teacher/content" className="inline-flex items-center gap-2 rounded-2xl bg-accent px-5 py-3 text-sm font-extrabold text-[#3a2c07] shadow-lg shadow-accent/30 transition-all hover:-translate-y-0.5" data-testid="button-teacher-action">
-              <Plus size={17} /> إضافة محتوى
+            <Link href={heroCfg.primaryHref} className="inline-flex items-center gap-2 rounded-2xl bg-accent px-5 py-3 text-sm font-extrabold text-[#3a2c07] shadow-lg shadow-accent/30 transition-all hover:-translate-y-0.5" data-testid="button-teacher-action">
+              <Plus size={17} /> {heroCfg.primaryLabel}
             </Link>
-            <Link href="/teacher/report" className="inline-flex items-center gap-2 rounded-2xl bg-white/15 px-4 py-3 text-sm font-extrabold text-white ring-1 ring-white/25 transition-all hover:bg-white/25">
-              <BarChart3 size={16} /> كشف العلامات
+            <Link href={heroCfg.secondaryHref} className="inline-flex items-center gap-2 rounded-2xl bg-white/15 px-4 py-3 text-sm font-extrabold text-white ring-1 ring-white/25 transition-all hover:bg-white/25">
+              <BarChart3 size={16} /> {heroCfg.secondaryLabel}
             </Link>
           </div>
         }
-        stats={d ? [
-          { value: d.stats.students, label: 'إجمالي الطلبة' },
-          { value: palCount, label: 'المنهج الفلسطيني' },
-          { value: gulfCount, label: 'المنهج الخليجي' },
-          { value: foundationCount, label: 'التأسيس الشامل' },
-        ] : undefined}
+        stats={heroCfg.stats}
       />
 
       {query.isLoading ? <StateNotice type="loading" /> : query.isError ? <StateNotice type="error" onRetry={() => query.refetch()} /> : !d ? <StateNotice type="empty" /> : (
@@ -21559,8 +21797,10 @@ function App() {
           <AuthCallback />
         ) : (
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
-            <GlobalSiteTimeTracker />
-            <Router />
+            <TeacherWorkspaceProvider>
+              <GlobalSiteTimeTracker />
+              <Router />
+            </TeacherWorkspaceProvider>
           </WouterRouter>
         )}
         <Toaster />
