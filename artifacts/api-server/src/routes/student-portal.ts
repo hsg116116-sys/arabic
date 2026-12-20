@@ -1145,14 +1145,14 @@ router.get("/teacher/messages", requireAdmin, async (req, res): Promise<void> =>
   const { data } = await supabaseQuery<any[]>("student_messages?order=created_at.desc&limit=150").catch(() => ({ data: [] }));
   const rows = Array.isArray(data) ? data : [];
   const userIds = Array.from(new Set(rows.map((r) => String(r.user_id || "").trim()).filter(Boolean)));
-  const profileMap: Record<string, { branch?: string; grade?: string; school?: string }> = {};
+  const profileMap: Record<string, any> = {};
   if (userIds.length) {
     try {
       const { data: profs } = await supabaseQuery<any[]>(
-        `profiles?id=in.(${userIds.map((id) => encodeURIComponent(id)).join(",")})&select=id,branch,grade,school`,
+        `profiles?id=in.(${userIds.map((id) => encodeURIComponent(id)).join(",")})&select=id,full_name,email,phone,branch,grade,school,status,gender,avatar_url,foundation_intake,created_at`,
       );
       for (const p of profs || []) {
-        profileMap[String(p.id)] = { branch: p.branch, grade: p.grade, school: p.school };
+        profileMap[String(p.id)] = p;
       }
     } catch { /* ignore */ }
   }
@@ -1167,9 +1167,26 @@ router.get("/teacher/messages", requireAdmin, async (req, res): Promise<void> =>
     const student_workspace: "foundation" | "gulf" | "pal" = isFoundation ? "foundation" : isGulf ? "gulf" : "pal";
     return {
       ...m,
+      student_name: m.student_name || p.full_name || "طالب",
       student_grade: grade || m.student_grade || "",
       student_branch: branch,
       student_school: school,
+      student_email: p.email || "",
+      student_phone: p.phone || "",
+      student_profile: p.id ? {
+        id: p.id,
+        name: p.full_name || m.student_name || "طالب",
+        email: p.email || "",
+        phone: p.phone || "",
+        branch: p.branch || "",
+        grade: p.grade || "",
+        school: p.school || "",
+        gender: p.gender || "",
+        status: p.status || "active",
+        avatarUrl: p.avatar_url || "",
+        foundationIntake: p.foundation_intake || null,
+        createdAt: p.created_at || "",
+      } : null,
       student_workspace,
     };
   });
@@ -1180,6 +1197,16 @@ router.get("/teacher/messages", requireAdmin, async (req, res): Promise<void> =>
     return;
   }
   res.json(enriched);
+});
+
+router.delete("/teacher/messages/:id", requireAdmin, async (req, res): Promise<void> => {
+  const id = String(req.params.id ?? "");
+  const { error } = await supabaseQuery(`student_messages?id=eq.${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (error) {
+    res.status(500).json({ error: "تعذر حذف الرسالة." });
+    return;
+  }
+  res.json({ ok: true });
 });
 
 router.patch("/teacher/messages/:id", requireAdmin, async (req, res): Promise<void> => {
