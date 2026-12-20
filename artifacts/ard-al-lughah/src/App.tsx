@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { type FormEvent, type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import './teacher-admin.css';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
@@ -1803,28 +1804,41 @@ function Modal({
     );
   }
 
-  return (
-    <div className="fixed inset-0 z-[80] overflow-y-auto overscroll-contain bg-[#081a19]/[0.96] p-2.5 sm:bg-[#081a19]/[0.93] sm:p-6 sm:backdrop-blur-lg" role="dialog" aria-modal="true">
+  const { workspace } = useTeacherWorkspace();
+  const headerGradient =
+    workspace === 'foundation'
+      ? 'linear-gradient(135deg, #050f29 0%, #0f255c 55%, #17398f 100%)'
+      : workspace === 'gulf'
+        ? 'linear-gradient(135deg, #2a1b06 0%, #78350f 55%, #b45309 100%)'
+        : 'linear-gradient(135deg, #072230 0%, #0e4a5f 55%, #0e7490 100%)';
+
+  const modalNode = (
+    <div className="fixed inset-0 z-[120] overflow-y-auto overscroll-contain bg-slate-950/65 p-2.5 backdrop-blur-md sm:p-6" role="dialog" aria-modal="true">
       <button aria-label="إغلاق" onClick={onClose} data-testid="button-close-modal-overlay" className="fixed inset-0 cursor-default" />
-      <div className={`relative z-10 mx-auto my-3 flex w-[calc(100vw_-_1.25rem)] ${maxWidth} flex-col overflow-hidden rounded-[1.8rem] border border-white/10 bg-card animate-modal-pop sm:my-8 sm:w-full sm:max-h-[calc(100dvh_-_4rem)] sm:max-w-[calc(100vw_-_3rem)] sm:shadow-[0_30px_90px_-15px_rgba(0,0,0,0.6)] sm:shadow-2xl`}>
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-gradient-to-l from-secondary/80 via-card to-card px-4 py-3.5 sm:gap-4 sm:px-7 sm:py-5">
+      <div className={`relative z-10 mx-auto my-3 flex w-[calc(100vw_-_1.25rem)] ${maxWidth} flex-col overflow-hidden rounded-[1.75rem] border border-white/15 bg-card animate-modal-pop shadow-[0_32px_90px_-18px_rgba(7,21,56,0.55)] sm:my-8 sm:w-full sm:max-h-[calc(100dvh_-_4rem)] sm:max-w-[calc(100vw_-_3rem)]`}>
+        <div
+          className="flex shrink-0 items-center justify-between gap-3 px-4 py-4 text-white sm:gap-4 sm:px-7 sm:py-5"
+          style={{ background: headerGradient }}
+        >
           <div className="flex min-w-0 flex-1 items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-primary to-[#2a7a72] text-primary-foreground shadow-md sm:h-11 sm:w-11">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-[#eab308] text-[#071538] shadow-md sm:h-11 sm:w-11">
               <Sparkles size={19} />
             </span>
             <div className="min-w-0">
-              {eyebrow && <p className="mb-0.5 truncate text-[11px] font-bold text-accent-foreground sm:text-xs">{eyebrow}</p>}
-              <h2 className="truncate font-display text-lg font-extrabold text-primary sm:text-2xl">{title}</h2>
+              {eyebrow && <p className="mb-0.5 truncate text-[11px] font-extrabold text-[#fde68a] sm:text-xs">{eyebrow}</p>}
+              <h2 className="truncate font-display text-lg font-extrabold text-white sm:text-2xl">{title}</h2>
             </div>
           </div>
-          <button onClick={onClose} className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border border-border bg-card text-muted-foreground shadow-sm transition-all hover:rotate-90 hover:border-destructive/40 hover:text-destructive" aria-label="إغلاق" data-testid="button-close-modal">
+          <button onClick={onClose} className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border border-white/25 bg-white/15 text-white shadow-sm transition-all hover:rotate-90 hover:bg-white/25" aria-label="إغلاق" data-testid="button-close-modal">
             <X size={19} />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-x-clip overflow-y-visible overscroll-contain px-4 pb-28 pt-4 sm:overflow-y-auto sm:px-7 sm:py-6">{children}</div>
+        <div className="min-h-0 flex-1 overflow-x-clip overflow-y-visible overscroll-contain bg-background/95 px-4 pb-28 pt-4 sm:overflow-y-auto sm:px-7 sm:py-6">{children}</div>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 }
 
 function ProgressRing({ value, size = 100 }: { value: number; size?: number }) {

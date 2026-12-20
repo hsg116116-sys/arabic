@@ -235,7 +235,16 @@
 
 /* ── Modern Cards & Page Entrance ── */
 .ta-page-enter {
-  animation: taRiseIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: taFadeOnly 0.28s ease-out both;
+}
+
+@keyframes taFadeOnly {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .ta-card {
