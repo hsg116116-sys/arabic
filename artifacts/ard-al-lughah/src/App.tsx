@@ -21658,9 +21658,10 @@ function StandaloneContentViewerPage() {
 }
 
 function TeacherMessagesPage() {
+  const { workspace } = useTeacherWorkspace();
   return (
     <Shell mode="teacher">
-      <TeacherMessagesPanel />
+      <TeacherMessagesPanel workspace={workspace} />
     </Shell>
   );
 }

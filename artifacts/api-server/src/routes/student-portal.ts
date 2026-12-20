@@ -1141,9 +1141,45 @@ router.post("/student-portal/messages", requireAuth, async (req, res): Promise<v
 // إدارة المعلم والإدارة: رسائل الطلاب + التحديات الأسبوعية + منح نقاط الخبرة
 // ============================================================================
 
-router.get("/teacher/messages", requireAdmin, async (_req, res): Promise<void> => {
-  const { data } = await supabaseQuery<any[]>("student_messages?order=created_at.desc&limit=100").catch(() => ({ data: [] }));
-  res.json(Array.isArray(data) ? data : []);
+router.get("/teacher/messages", requireAdmin, async (req, res): Promise<void> => {
+  const { data } = await supabaseQuery<any[]>("student_messages?order=created_at.desc&limit=150").catch(() => ({ data: [] }));
+  const rows = Array.isArray(data) ? data : [];
+  const userIds = Array.from(new Set(rows.map((r) => String(r.user_id || "").trim()).filter(Boolean)));
+  const profileMap: Record<string, { branch?: string; grade?: string; school?: string }> = {};
+  if (userIds.length) {
+    try {
+      const { data: profs } = await supabaseQuery<any[]>(
+        `profiles?id=in.(${userIds.map((id) => encodeURIComponent(id)).join(",")})&select=id,branch,grade,school`,
+      );
+      for (const p of profs || []) {
+        profileMap[String(p.id)] = { branch: p.branch, grade: p.grade, school: p.school };
+      }
+    } catch { /* ignore */ }
+  }
+
+  const enriched = rows.map((m) => {
+    const p = profileMap[String(m.user_id || "")] || {};
+    const grade = String(m.student_grade || p.grade || "");
+    const branch = String(p.branch || "");
+    const school = String(p.school || "");
+    const isFoundation = grade.includes("تأسيس") || branch.includes("تأسيس") || school === "مسار التأسيس";
+    const isGulf = !isFoundation && (branch.includes("خليجي") || /^(السعودية|الإمارات|الكويت|قطر|البحرين|عُمان|عمان)\s*[-–]?/.test(school));
+    const student_workspace: "foundation" | "gulf" | "pal" = isFoundation ? "foundation" : isGulf ? "gulf" : "pal";
+    return {
+      ...m,
+      student_grade: grade || m.student_grade || "",
+      student_branch: branch,
+      student_school: school,
+      student_workspace,
+    };
+  });
+
+  const ws = String(req.query?.workspace || "").trim();
+  if (ws === "foundation" || ws === "gulf" || ws === "pal") {
+    res.json(enriched.filter((m) => m.student_workspace === ws));
+    return;
+  }
+  res.json(enriched);
 });
 
 router.patch("/teacher/messages/:id", requireAdmin, async (req, res): Promise<void> => {

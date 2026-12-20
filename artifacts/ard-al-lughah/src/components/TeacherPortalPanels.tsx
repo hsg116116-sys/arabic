@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Award, CheckCircle2, MessageSquare, Plus, Send, Trash2, Trophy } from 'lucide-react';
 
-export function TeacherMessagesPanel() {
+export function TeacherMessagesPanel({ workspace = 'pal' }: { workspace?: 'pal' | 'gulf' | 'foundation' }) {
   const [messages, setMessages] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [replyText, setReplyText] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'replied'>('all');
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const r = await fetch('/api/teacher/messages', { credentials: 'include' });
+      const r = await fetch(`/api/teacher/messages?workspace=${encodeURIComponent(workspace)}`, { credentials: 'include' });
       if (r.ok) {
         const d = await r.json();
         setMessages(Array.isArray(d) ? d : []);
@@ -18,7 +19,7 @@ export function TeacherMessagesPanel() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [workspace]);
 
   useEffect(() => {
     void load();
@@ -44,47 +45,111 @@ export function TeacherMessagesPanel() {
     }
   };
 
+  const meta = workspace === 'foundation'
+    ? {
+        eyebrow: 'الدعم الفني ورسائل التأسيس',
+        title: 'الدعم الفني ورسائل طلاب التأسيس',
+        desc: 'الرسائل وطلبات الدعم الفني الواردة من طلاب مسار التأسيس فقط — مفصولة عن طلاب المنهج الفلسطيني والخليجي.',
+        empty: 'لا توجد رسائل دعم فني من طلاب التأسيس حالياً.',
+      }
+    : workspace === 'gulf'
+      ? {
+          eyebrow: 'تواصل المنهج الخليجي',
+          title: 'رسائل طلاب المنهج الخليجي',
+          desc: 'الرسائل والاستفسارات الواردة من طلبة المنهج الخليجي فقط.',
+          empty: 'لا توجد رسائل من طلبة المنهج الخليجي حالياً.',
+        }
+      : {
+          eyebrow: 'تواصل المنهج الفلسطيني',
+          title: 'رسائل طلاب المنهج الفلسطيني',
+          desc: 'الرسائل الواردة من طلبة المنهج الفلسطيني — رد عليها لتظهر للطالب فوراً.',
+          empty: 'لا توجد رسائل من طلبة المنهج الفلسطيني حالياً.',
+        };
+
+  const openCount = messages.filter((m) => m.status === 'open').length;
+  const repliedCount = messages.filter((m) => m.status === 'replied').length;
+  const visibleMessages = messages.filter((m) => {
+    if (statusFilter === 'open') return m.status === 'open';
+    if (statusFilter === 'replied') return m.status === 'replied';
+    return true;
+  });
+
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="font-display text-2xl font-bold text-primary">رسائل الطلاب والدعم الفني</h2>
-          <p className="text-sm text-muted-foreground">الرسائل الواردة من تبويب «المساعدة» في بوابة الطالب — رد عليها لتظهر للطالب فوراً.</p>
+    <div className="space-y-6">
+      <section className="ta-hero">
+        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="max-w-2xl">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eab308] px-3.5 py-1 text-xs font-black text-[#071538] shadow-sm">
+              <MessageSquare size={13} /> {meta.eyebrow}
+            </span>
+            <h2 className="mt-3 font-display text-2xl font-extrabold text-white sm:text-3xl">{meta.title}</h2>
+            <p className="mt-1.5 text-sm leading-6 text-white/80">{meta.desc}</p>
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <div className="rounded-2xl bg-white/10 px-4 py-2.5 text-center ring-1 ring-white/15 backdrop-blur-md">
+              <p className="font-display text-xl font-extrabold text-[#fde68a]">{openCount}</p>
+              <p className="text-[11px] font-bold text-white/75">بانتظار الرد</p>
+            </div>
+            <div className="rounded-2xl bg-white/10 px-4 py-2.5 text-center ring-1 ring-white/15 backdrop-blur-md">
+              <p className="font-display text-xl font-extrabold text-white">{repliedCount}</p>
+              <p className="text-[11px] font-bold text-white/75">تم الرد</p>
+            </div>
+          </div>
         </div>
-        <span className="rounded-full bg-secondary px-3 py-1 text-xs font-bold text-primary">
-          {messages.filter((m) => m.status === 'open').length} بانتظار الرد
-        </span>
+      </section>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {[
+          { id: 'all' as const, label: `الكل (${messages.length})` },
+          { id: 'open' as const, label: `بانتظار الرد (${openCount})` },
+          { id: 'replied' as const, label: `تم الرد (${repliedCount})` },
+        ].map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setStatusFilter(f.id)}
+            className={`rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+              statusFilter === f.id
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'border border-border bg-card text-muted-foreground hover:text-primary'
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
       </div>
 
       {loading ? (
-        <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">جارٍ تحميل الرسائل...</div>
-      ) : messages.length === 0 ? (
-        <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">لا توجد رسائل من الطلاب حالياً.</div>
+        <div className="ta-card p-10 text-center text-sm font-bold text-muted-foreground">جارٍ تحميل الرسائل...</div>
+      ) : visibleMessages.length === 0 ? (
+        <div className="ta-card p-10 text-center text-sm font-bold text-muted-foreground">{meta.empty}</div>
       ) : (
         <div className="grid gap-4">
-          {messages.map((m) => (
-            <div key={m.id} className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+          {visibleMessages.map((m) => (
+            <div key={m.id} className="ta-card p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <MessageSquare size={17} className="text-primary" />
-                  <span className="font-bold text-primary">{m.student_name || 'طالب'}</span>
-                  {m.student_grade && <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-primary">{m.student_grade}</span>}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary/10 text-primary">
+                    <MessageSquare size={17} />
+                  </span>
+                  <span className="font-extrabold text-primary">{m.student_name || 'طالب'}</span>
+                  {m.student_grade && <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-bold text-primary">{m.student_grade}</span>}
                   <span className="rounded-full bg-accent/20 px-2.5 py-0.5 text-xs font-bold text-accent-foreground">{m.subject}</span>
                 </div>
-                <span className={`rounded-full px-3 py-0.5 text-xs font-bold ${m.status === 'replied' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-                  {m.status === 'replied' ? 'تم الرد' : 'جديدة'}
+                <span className={`rounded-full px-3 py-1 text-xs font-extrabold ${m.status === 'replied' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}`}>
+                  {m.status === 'replied' ? 'تم الرد ✓' : 'جديدة'}
                 </span>
               </div>
               <p className="mt-3 text-sm leading-7 text-foreground">{m.body}</p>
               {m.teacher_reply && (
-                <div className="mt-3 rounded-xl bg-secondary/70 p-3 text-sm">
-                  <strong className="text-primary">ردّك السابق:</strong> {m.teacher_reply}
+                <div className="mt-3 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm">
+                  <strong className="text-emerald-800 dark:text-emerald-300">ردّك السابق:</strong> {m.teacher_reply}
                 </div>
               )}
-              <div className="mt-4 flex gap-2">
+              <div className="mt-4 flex flex-col gap-2 sm:flex-row">
                 <input
                   type="text"
-                  className="flex-1 rounded-xl border border-input bg-background px-3 py-2 text-sm"
+                  className="flex-1 rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm outline-none focus:border-primary"
                   placeholder="اكتب ردك للطالب هنا..."
                   value={replyText[m.id] ?? ''}
                   onChange={(e) => setReplyText((p) => ({ ...p, [m.id]: e.target.value }))}
@@ -93,7 +158,7 @@ export function TeacherMessagesPanel() {
                   type="button"
                   disabled={savingId === m.id}
                   onClick={() => void sendReply(m.id)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary px-5 py-2.5 text-sm font-extrabold text-primary-foreground shadow-sm transition hover:opacity-95"
                 >
                   <Send size={15} /> {savingId === m.id ? 'جارٍ الإرسال...' : 'إرسال الرد'}
                 </button>
