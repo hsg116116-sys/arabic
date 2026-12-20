@@ -58,11 +58,12 @@ export async function getSplitMap(): Promise<Record<string, boolean>> {
   }
 }
 
-const CURR_TAG_RE = /\n?<!--ARD_CURR:(gulf|pal|all)-->\s*$/;
+const CURR_TAG_RE = /\n?<!--ARD_CURR:(gulf|pal|foundation|all)-->\s*$/;
 
-export function normalizeCurriculumName(v?: string | null): "المنهج الفلسطيني" | "المنهج الخليجي" | "الجميع" {
+export function normalizeCurriculumName(v?: string | null): "المنهج الفلسطيني" | "المنهج الخليجي" | "التأسيس" | "الجميع" {
   const s = String(v || "").trim();
   if (s === "الجميع" || s === "all") return "الجميع";
+  if (s.includes("تأسيس") || s === "foundation") return "التأسيس";
   if (s.includes("خليجي") || s === "gulf") return "المنهج الخليجي";
   return "المنهج الفلسطيني";
 }
@@ -70,15 +71,17 @@ export function normalizeCurriculumName(v?: string | null): "المنهج الف
 export function packCurriculumTag(text: string, curriculum?: string): string {
   const clean = String(text || "").replace(CURR_TAG_RE, "").trimEnd();
   const norm = normalizeCurriculumName(curriculum);
+  if (norm === "التأسيس") return `${clean}\n<!--ARD_CURR:foundation-->`;
   if (norm === "المنهج الخليجي") return `${clean}\n<!--ARD_CURR:gulf-->`;
   if (norm === "الجميع") return `${clean}\n<!--ARD_CURR:all-->`;
   return clean;
 }
 
-export function unpackCurriculumTag(rawText: string): { text: string; curriculum: "المنهج الفلسطيني" | "المنهج الخليجي" | "الجميع" } {
+export function unpackCurriculumTag(rawText: string): { text: string; curriculum: "المنهج الفلسطيني" | "المنهج الخليجي" | "التأسيس" | "الجميع" } {
   const raw = String(rawText || "");
   const m = raw.match(CURR_TAG_RE);
   const text = raw.replace(CURR_TAG_RE, "").trim();
+  if (m?.[1] === "foundation") return { text, curriculum: "التأسيس" };
   if (m?.[1] === "gulf") return { text, curriculum: "المنهج الخليجي" };
   if (m?.[1] === "all") return { text, curriculum: "الجميع" };
   return { text, curriculum: "المنهج الفلسطيني" };
@@ -87,8 +90,10 @@ export function unpackCurriculumTag(rawText: string): { text: string; curriculum
 export function curriculumMatches(itemCurriculum?: string, studentBranch?: string | null): boolean {
   const itemC = normalizeCurriculumName(itemCurriculum);
   if (itemC === "الجميع") return true;
-  const studentIsGulf = String(studentBranch || "").includes("خليجي");
-  return studentIsGulf ? itemC === "المنهج الخليجي" : itemC === "المنهج الفلسطيني";
+  const sb = String(studentBranch || "");
+  if (sb.includes("تأسيس")) return itemC === "التأسيس";
+  if (sb.includes("خليجي")) return itemC === "المنهج الخليجي";
+  return itemC === "المنهج الفلسطيني";
 }
 
 /** بروفايل الطالب المختصر (الصف + الجنس + المدرسة + الدور + المنهج) */
@@ -899,7 +904,7 @@ export function unpackAssessmentRow(a: any): {
   documentName: string;
   examKind: "quiz" | "html" | "bundle" | "document";
   allowRetake: boolean;
-  curriculum: "المنهج الفلسطيني" | "المنهج الخليجي" | "الجميع";
+  curriculum: "المنهج الفلسطيني" | "المنهج الخليجي" | "التأسيس" | "الجميع";
   visibleDays: number;
 } {
   const rawDesc = String(a?.description || "");
@@ -1693,7 +1698,11 @@ router.get("/curriculum/announcements", requireAuth, async (req, res) => {
       let list = rows;
       if (curriculum && curriculum !== "الجميع") {
         const targetC = normalizeCurriculumName(curriculum);
-        list = list.filter((a) => a.curriculum === targetC || a.curriculum === "الجميع");
+        if (targetC === "التأسيس") {
+          list = list.filter((a) => a.curriculum === "التأسيس" || a.grade === "التأسيس");
+        } else {
+          list = list.filter((a) => a.curriculum === targetC || a.curriculum === "الجميع");
+        }
       }
       res.json(grade ? list.filter((a) => a.grade === "الجميع" || a.grade === grade) : list);
       return;
@@ -1709,10 +1718,14 @@ router.get("/curriculum/announcements", requireAuth, async (req, res) => {
       return;
     }
     const splitMap = await getSplitMap();
-    let list = all.filter((a) =>
-      itemVisible(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school)
-      && curriculumMatches(a.curriculum, profile.branch),
-    );
+    const isFndStudent = String(profile.branch || "").includes("تأسيس") || profile.grade === "التأسيس";
+    let list = all.filter((a) => {
+      if (isFndStudent) {
+        return a.curriculum === "التأسيس" || a.grade === "التأسيس";
+      }
+      return itemVisible(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school)
+        && curriculumMatches(a.curriculum, profile.branch);
+    });
     // grade من الطلب لا يُستخدم كمرشّح إضافي — itemVisible هو المرجع،
     // لأن تمرير صف من الواجهة قد يخالف صف الطالب الحقيقي.
     res.json(list);

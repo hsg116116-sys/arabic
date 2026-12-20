@@ -2622,8 +2622,21 @@ function Shell({ mode, children }: { mode: 'student' | 'teacher'; children: Reac
       // الخادم يحلّ هوية الطالب من الجلسة ويفلتر بالصف والمدرسة — فلا نمرّر معرّفاً.
       // تمريره كان يجعل الاستدعاء قبل جاهزية اللوحة يَرِد فارغاً.
       const p = new URLSearchParams();
-      const d = await jsonFetch(`/api/curriculum/announcements?${p.toString()}`);
-      const list = Array.isArray(d) ? d : [];
+      const [d, msgs] = await Promise.all([
+        jsonFetch(`/api/curriculum/announcements?${p.toString()}`),
+        mode === 'student' ? jsonFetch('/api/student/messages').catch(() => []) : Promise.resolve([]),
+      ]);
+      const annList = Array.isArray(d) ? d : [];
+      const replyList = (Array.isArray(msgs) ? msgs : [])
+        .filter((m: any) => m.teacher_reply || m.teacherReply)
+        .map((m: any) => ({
+          id: `reply-${m.id}-${m.replied_at || m.repliedAt || ''}`,
+          title: `رد المعلم على: ${m.subject || 'رسالتك للدعم الفني'}`,
+          body: m.teacher_reply || m.teacherReply,
+          type: 'رد المعلم',
+          date: (m.replied_at || m.repliedAt) ? new Date(m.replied_at || m.repliedAt).toLocaleDateString('ar-EG', { month: 'short', day: 'numeric' }) : 'جديد',
+        }));
+      const list = [...replyList, ...annList];
       notifCache = { at: Date.now(), items: list };
       setNotifs(list);
       if (markRead && list.length) {
@@ -10752,6 +10765,9 @@ function CurriculumManagerPage({ onlyTab, hero }: {
   // صفٍّ آخر ويظنّها موجّهة لصفّه. "الجميع" يعني الكل صراحةً.
   const [noteScope, setNoteScope] = useState<'grade' | 'all'>('grade');
   const shownNotes = notes.filter((n) => {
+    if (curriculumFilter === 'التأسيس') {
+      return n.curriculum === 'التأسيس' || foldName(n.grade) === 'التأسيس';
+    }
     if (!matchSection(n.section)) return false;
     if (noteScope === 'all') return true;
     const ng = foldName(n.grade || 'الجميع');
@@ -10765,7 +10781,6 @@ function CurriculumManagerPage({ onlyTab, hero }: {
         eyebrow={hero?.eyebrow || 'مكتبة المنهاج الكاملة'}
         title={hero?.title || 'إدارة المنهاج والوحدات'}
         body={hero?.body || 'الوحدات بأغلفتها والدروس بصورها وملفات HTML — ما تفتحه هنا يظهر للطلاب فوراً.'}
-        tone="light"
         action={
           tab === 'units' && curriculumFilter !== 'التأسيس' ? (
             <Button onClick={openUnitCreate} data-testid="button-add-content"><Plus size={17} /> إضافة وحدة جديدة</Button>
@@ -11092,40 +11107,47 @@ function CurriculumManagerPage({ onlyTab, hero }: {
 
       {tab === 'notes' && (
         <>
-          {/* مفتاح النطاق: هل أرى إعلانات هذا الصف أم كل الإعلانات؟
-              بدونه كانت إعلانات الصف التاسع تظهر فوق تبويب الصف الثامن. */}
+          {/* مفتاح النطاق: للفلسطيني والخليجي، أما التأسيس فيعرض إعلانات التأسيس فقط */}
           <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-3 shadow-sm">
-            <div className="flex gap-1.5 rounded-xl bg-muted/50 p-1">
-              <button
-                type="button"
-                onClick={() => setNoteScope('grade')}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition-all ${noteScope === 'grade' ? 'bg-card text-primary shadow-sm' : 'text-muted-foreground hover:text-primary'}`}
-                data-testid="button-note-scope-grade"
-              >
-                <GraduationCap size={14} /> {grade} فقط
-              </button>
-              <button
-                type="button"
-                onClick={() => setNoteScope('all')}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition-all ${noteScope === 'all' ? 'bg-card text-primary shadow-sm' : 'text-muted-foreground hover:text-primary'}`}
-                data-testid="button-note-scope-all"
-              >
-                <LayoutGrid size={14} /> كل الإعلانات
-              </button>
-            </div>
-            <p className="min-w-0 flex-1 text-xs font-semibold leading-relaxed text-muted-foreground">
-              {noteScope === 'grade'
-                ? `تعرض إعلانات ${grade} والإعلانات العامة فقط.`
-                : `تعرض كل الإعلانات بلا استثناء — بما فيها إعلانات صفوف ومدارس أخرى.`}
-            </p>
-            {/* عدّاد مفصّل: منشور / مسودة / معروض — يمنع ظنّ الإعلان المختفي */}
+            {curriculumFilter === 'التأسيس' ? (
+              <p className="min-w-0 flex-1 px-2 text-xs font-extrabold text-primary">
+                تعرض هنا إعلانات طلاب التأسيس الشامل فقط — منفصلة عن المنهجين الفلسطيني والخليجي.
+              </p>
+            ) : (
+              <>
+                <div className="flex gap-1.5 rounded-xl bg-muted/50 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setNoteScope('grade')}
+                    className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition-all ${noteScope === 'grade' ? 'bg-card text-primary shadow-sm' : 'text-muted-foreground hover:text-primary'}`}
+                    data-testid="button-note-scope-grade"
+                  >
+                    <GraduationCap size={14} /> {grade} فقط
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNoteScope('all')}
+                    className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition-all ${noteScope === 'all' ? 'bg-card text-primary shadow-sm' : 'text-muted-foreground hover:text-primary'}`}
+                    data-testid="button-note-scope-all"
+                  >
+                    <LayoutGrid size={14} /> كل الإعلانات
+                  </button>
+                </div>
+                <p className="min-w-0 flex-1 text-xs font-semibold leading-relaxed text-muted-foreground">
+                  {noteScope === 'grade'
+                    ? `تعرض إعلانات ${grade} والإعلانات العامة فقط.`
+                    : `تعرض كل الإعلانات بلا استثناء — بما فيها إعلانات صفوف ومدارس أخرى.`}
+                </p>
+              </>
+            )}
+            {/* عدّاد مفصّل: منشور / مسودة / معروض */}
             <span className="flex shrink-0 items-center gap-1.5">
               <span className="rounded-full bg-green-600/12 px-2.5 py-1.5 text-[11px] font-extrabold tabular-nums text-green-800">
-                {notes.filter((n: any) => n.published).length} منشور
+                {shownNotes.filter((n: any) => n.published).length} منشور
               </span>
-              {notes.some((n: any) => !n.published) ? (
+              {shownNotes.some((n: any) => !n.published) ? (
                 <span className="rounded-full bg-amber-500/18 px-2.5 py-1.5 text-[11px] font-extrabold tabular-nums text-amber-800">
-                  {notes.filter((n: any) => !n.published).length} مسودة
+                  {shownNotes.filter((n: any) => !n.published).length} مسودة
                 </span>
               ) : null}
               <span className="rounded-full bg-primary/10 px-2.5 py-1.5 text-[11px] font-extrabold tabular-nums text-primary">
@@ -16817,14 +16839,28 @@ function TeacherAssignmentsPage() {
 }
 
 function TeacherAnnouncementsPage() {
+  const { workspace } = useTeacherWorkspace();
+  const hero = workspace === 'foundation'
+    ? {
+        eyebrow: 'إعلانات التأسيس الشامل',
+        title: 'إدارة إعلانات التأسيس',
+        body: 'انشر توجيهاتك وإعلاناتك لطلاب مسار التأسيس الشامل فقط.',
+      }
+    : workspace === 'gulf'
+      ? {
+          eyebrow: 'إعلانات المنهج الخليجي',
+          title: 'إدارة إعلانات المنهج الخليجي',
+          body: 'انشر توجيهاتك وإعلاناتك لطلبة المنهج الخليجي وصفوفه فقط.',
+        }
+      : {
+          eyebrow: 'صوتك يصلهم',
+          title: 'إدارة الإعلانات',
+          body: 'انشر توجيهاتك وإعلاناتك — لصف معين أو للجميع، ولقسم محدد عند تقسيم الصف.',
+        };
   return (
     <CurriculumManagerPage
       onlyTab="notes"
-      hero={{
-        eyebrow: 'صوتك يصلهم',
-        title: 'إدارة الإعلانات',
-        body: 'انشر توجيهاتك وإعلاناتك — لصف معين أو للجميع، ولقسم محدد عند تقسيم الصف.',
-      }}
+      hero={hero}
     />
   );
 }

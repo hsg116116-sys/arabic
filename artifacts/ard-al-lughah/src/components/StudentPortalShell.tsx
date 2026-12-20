@@ -1267,6 +1267,20 @@ export function StudentPortalShell({
       c: string;
       k: 'all' | 'task';
     }> = [];
+    for (const m of portal?.messages ?? []) {
+      if (!m.teacher_reply) continue;
+      list.push({
+        id: `reply-${m.id}-${m.replied_at || ''}`,
+        ty: 'رد المعلم',
+        h: `رد المعلم على: ${m.subject || 'رسالتك'}`,
+        d: m.teacher_reply,
+        w: m.replied_at ? new Date(m.replied_at).toLocaleDateString('ar-EG', { month: 'short', day: 'numeric' }) : 'جديد',
+        go: '/student/profile',
+        i: 'bell',
+        c: '#0e7490',
+        k: 'all',
+      });
+    }
     for (const a of (annQuery.data ?? []).slice(0, 6)) {
       list.push({
         id: `ann-${a.id}`,
