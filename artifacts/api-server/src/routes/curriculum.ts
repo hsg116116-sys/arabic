@@ -1643,10 +1643,12 @@ router.delete("/teacher/curriculum/questions/:id", requireAdmin, async (req, res
 
 // ───────────────────────────── الإعلانات (موجهة حسب الصف) ─────────────────────────────
 function announcementToJson(a: any) {
+  const unpacked = unpackCurriculumTag(a.body || "");
   return {
     id: a.id,
     title: a.title,
-    body: a.body,
+    body: unpacked.text,
+    curriculum: unpacked.curriculum,
     date: new Date(a.published_at || a.created_at || Date.now()).toLocaleDateString("ar-EG", { month: "short", day: "numeric" }),
     type: a.announcement_type || "إرشاد",
     audience: a.audience || "الجميع",
@@ -1679,7 +1681,7 @@ router.get("/curriculum/settings", async (_req, res) => {
    ═══════════════════════════════════════════════════════════════════════ */
 router.get("/curriculum/announcements", requireAuth, async (req, res) => {
   try {
-    const { grade } = req.query as { grade?: string };
+    const { grade, curriculum } = req.query as { grade?: string; curriculum?: string };
     const auth = (req as any).auth || null;
     const { data } = await supabaseQuery<any[]>("announcements?order=published_at.desc&limit=100");
     // published=null تُعامل كمنشور (سلوك قديم) — أما false فمسودة صريحة
@@ -1688,12 +1690,16 @@ router.get("/curriculum/announcements", requireAuth, async (req, res) => {
     // المعلم/الإدارة: يرى المنشور **والمسودة** — بلا ذلك لا يرى إعلانه
     // المسودة إطلاقاً فيظنّ أنه ضاع، ولا يستطيع إعادة نشره.
     if (!auth || auth.role === "admin") {
-      const list = rows;
+      let list = rows;
+      if (curriculum && curriculum !== "الجميع") {
+        const targetC = normalizeCurriculumName(curriculum);
+        list = list.filter((a) => a.curriculum === targetC || a.curriculum === "الجميع");
+      }
       res.json(grade ? list.filter((a) => a.grade === "الجميع" || a.grade === grade) : list);
       return;
     }
 
-    // الطالب: المنشور فقط، ومفلتراً بصفّه ومدرسته
+    // الطالب: المنشور فقط، ومفلتراً بصفّه ومدرسته ومنهجه
     const all = rows.filter((a) => a.published !== false);
 
     // الطالب: نحدّد هويته من الجلسة لا من معطيات الطلب
@@ -1704,7 +1710,8 @@ router.get("/curriculum/announcements", requireAuth, async (req, res) => {
     }
     const splitMap = await getSplitMap();
     let list = all.filter((a) =>
-      itemVisible(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school),
+      itemVisible(a.grade, a.section, profile.grade, profile.gender, splitMap, a.school, profile.school)
+      && curriculumMatches(a.curriculum, profile.branch),
     );
     // grade من الطلب لا يُستخدم كمرشّح إضافي — itemVisible هو المرجع،
     // لأن تمرير صف من الواجهة قد يخالف صف الطالب الحقيقي.
@@ -1724,7 +1731,7 @@ router.post("/teacher/curriculum/announcements", requireAdmin, async (req, res) 
     }
     const full = {
       title: b.title,
-      body: b.body,
+      body: packCurriculumTag(b.body, b.curriculum),
       announcement_type: b.type || "إرشاد",
       audience: b.audience || "الجميع",
       grade: b.grade || "الجميع",
@@ -1757,7 +1764,17 @@ router.patch("/teacher/curriculum/announcements/:id", requireAdmin, async (req, 
     const b = req.body || {};
     const full: Record<string, any> = {};
     if (b.title !== undefined) full.title = b.title;
-    if (b.body !== undefined) full.body = b.body;
+    if (b.body !== undefined || b.curriculum !== undefined) {
+      let curCurr = b.curriculum;
+      let curBody = b.body;
+      if (curBody === undefined || curCurr === undefined) {
+        const { data: existing } = await supabaseQuery<any[]>(`announcements?id=eq.${enc(req.params.id)}&select=body&limit=1`);
+        const unpacked = unpackCurriculumTag(existing?.[0]?.body || "");
+        if (curBody === undefined) curBody = unpacked.text;
+        if (curCurr === undefined) curCurr = unpacked.curriculum;
+      }
+      full.body = packCurriculumTag(curBody || "", curCurr);
+    }
     if (b.type !== undefined) full.announcement_type = b.type;
     if (b.audience !== undefined) full.audience = b.audience;
     if (b.grade !== undefined) full.grade = b.grade;
@@ -1794,10 +1811,12 @@ function assignmentToJson(a: any) {
   try {
     images = Array.isArray(a.images) ? a.images : JSON.parse(a.images || "[]");
   } catch { images = []; }
+  const unpacked = unpackCurriculumTag(a.description || "");
   return {
     id: a.id,
     title: a.title,
-    description: a.description || "",
+    description: unpacked.text,
+    curriculum: unpacked.curriculum,
     unit: a.unit || "",
     courseId: a.course_id || null,
     lessonId: a.lesson_id || null,
@@ -1813,15 +1832,20 @@ function assignmentToJson(a: any) {
 
 router.get("/teacher/curriculum/assignments", requireAdmin, async (req, res) => {
   try {
-    const { grade } = req.query as { grade?: string };
+    const { grade, curriculum } = req.query as { grade?: string; curriculum?: string };
     let endpoint = "assignments?order=due_date.asc&limit=200";
     if (grade) endpoint += `&grade=eq.${enc(grade)}`;
     const { data, error } = await supabaseQuery<any[]>(endpoint);
     if (error) throw new Error(String(error));
+    let list = (data || []).map(assignmentToJson);
+    if (curriculum && curriculum !== "الجميع") {
+      const targetC = normalizeCurriculumName(curriculum);
+      list = list.filter((a) => a.curriculum === targetC || a.curriculum === "الجميع");
+    }
     // عدد التسليمات لكل واجب (لشارة المراجعة عند المعلم)
     let counts: Record<string, number> = {};
     try {
-      const ids = (data || []).map((a) => a.id);
+      const ids = list.map((a) => a.id);
       if (ids.length) {
         const { data: subs } = await supabaseQuery<any[]>(
           `assignment_submissions?assignment_id=in.(${ids.map(enc).join(",")})&select=assignment_id&limit=2000`,
@@ -1829,7 +1853,7 @@ router.get("/teacher/curriculum/assignments", requireAdmin, async (req, res) => 
         for (const s of subs || []) counts[s.assignment_id] = (counts[s.assignment_id] || 0) + 1;
       }
     } catch { /* تجاهل */ }
-    res.json((data || []).map((a) => ({ ...assignmentToJson(a), submissionsCount: counts[a.id] || 0 })));
+    res.json(list.map((a) => ({ ...a, submissionsCount: counts[a.id] || 0 })));
   } catch (err: any) {
     logger.error({ err }, "GET teacher curriculum assignments failed");
     res.status(500).json({ error: "تعذر جلب الواجبات" });

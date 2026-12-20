@@ -6318,6 +6318,7 @@ function OrgManager({ splitMapState, splitSaving, toggleSplit }: {
   splitSaving: string | null;
   toggleSplit: (g: string) => void;
 }) {
+  const { workspace } = useTeacherWorkspace();
   const cat = useCatalog();
   const [tab, setTab] = useState<'grades' | 'schools'>('grades');
   const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
@@ -6326,6 +6327,83 @@ function OrgManager({ splitMapState, splitSaving, toggleSplit }: {
   const [editing, setEditing] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [linking, setLinking] = useState<string | null>(null);
+
+  if (workspace === 'gulf') {
+    const gulfCountries = ['السعودية', 'الإمارات', 'الكويت', 'قطر', 'البحرين', 'عُمان'];
+    return (
+      <div className="overflow-hidden rounded-[2rem] border border-amber-500/25 bg-card shadow-md">
+        <div className="relative overflow-hidden bg-gradient-to-l from-[#2a1b06] via-[#78350f] to-[#b45309] p-6 text-white">
+          <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center">
+            <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white/20 shadow-lg"><Award size={28} /></span>
+            <div className="min-w-0 flex-1">
+              <h2 className="font-display text-2xl font-extrabold">صفوف ودول المنهج الخليجي</h2>
+              <p className="mt-1 text-sm leading-6 text-white/80">
+                هيكل مستقل بالكامل عن المنهج الفلسطيني والمدارس الفلسطينية — ١٢ صفاً خليجياً في ٦ دول.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <div className="rounded-2xl bg-white/10 px-4 py-2 text-center ring-1 ring-white/15">
+                <p className="font-display text-xl font-bold text-[#fde68a]">{GULF_GRADES.length}</p>
+                <p className="text-[10px] font-semibold text-white/70">صف خليجي</p>
+              </div>
+              <div className="rounded-2xl bg-white/10 px-4 py-2 text-center ring-1 ring-white/15">
+                <p className="font-display text-xl font-bold text-[#fde68a]">{gulfCountries.length}</p>
+                <p className="text-[10px] font-semibold text-white/70">دول الخليج</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="grid gap-5 p-5 lg:grid-cols-2">
+          <div>
+            <p className="mb-3 text-sm font-extrabold text-primary">الصفوف المعتمدة في المنهج الخليجي ({GULF_GRADES.length})</p>
+            <div className="grid grid-cols-2 gap-2">
+              {GULF_GRADES.map((g, idx) => (
+                <div key={g} className="flex items-center gap-2 rounded-xl border border-border bg-secondary/40 px-3 py-2 text-xs font-extrabold text-foreground">
+                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-amber-500/15 text-[11px] font-black text-amber-700 dark:text-amber-300">{idx + 1}</span>
+                  <span className="truncate">{g}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div>
+            <p className="mb-3 text-sm font-extrabold text-primary">دول المنهج الخليجي ({gulfCountries.length})</p>
+            <div className="grid grid-cols-2 gap-2">
+              {gulfCountries.map((c) => (
+                <div key={c} className="flex items-center gap-2 rounded-xl border border-border bg-secondary/40 px-3.5 py-2.5 text-xs font-extrabold text-foreground">
+                  <Globe size={15} className="shrink-0 text-amber-600" />
+                  <span>{c}</span>
+                </div>
+              ))}
+            </div>
+            <p className="mt-4 rounded-xl bg-amber-500/10 px-3.5 py-2.5 text-xs font-bold text-amber-900 dark:text-amber-200">
+              جميع الوحدات والاختبارات والواجبات والكتب والإعلانات في هذه الإدارة تستهدف صفوف الخليج فقط ولا تختلط بالمنهج الفلسطيني.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (workspace === 'foundation') {
+    return (
+      <div className="overflow-hidden rounded-[2rem] border border-blue-500/25 bg-card shadow-md">
+        <div className="relative overflow-hidden bg-gradient-to-l from-[#050f29] via-[#0f255c] to-[#17398f] p-6 text-white">
+          <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center">
+            <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white/15 text-[#f7d774] shadow-lg"><Sprout size={28} /></span>
+            <div className="min-w-0 flex-1">
+              <h2 className="font-display text-2xl font-extrabold">هيكلة مسار التأسيس الشامل</h2>
+              <p className="mt-1 text-sm leading-6 text-white/80">
+                مسار مستقل من الصفر إلى الإتقان (١٠ مستويات · ١٢٤ درساً) لا يعتمد على صفوف أو مدارس المنهاج.
+              </p>
+            </div>
+            <Link href="/teacher/foundation" className="inline-flex items-center gap-2 rounded-2xl bg-[#eab308] px-4 py-2.5 text-xs font-black text-[#071538] shadow-md">
+              إدارة المستويات والصلاحيات
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const flash = (text: string, tone: 'ok' | 'err' = 'ok') => {
     setToast({ text, tone });
@@ -10236,7 +10314,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
   const loadNotes = async () => {
     setLoadingNotes(true);
     try {
-      const data = await jsonFetch('/api/curriculum/announcements');
+      const data = await jsonFetch(`/api/curriculum/announcements?curriculum=${encodeURIComponent(curriculumFilter)}`);
       setNotes(Array.isArray(data) ? data : []);
     } catch (e) { console.error(e); } finally { setLoadingNotes(false); }
   };
@@ -10244,7 +10322,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
   const loadHw = async () => {
     setLoadingHw(true);
     try {
-      const data = await jsonFetch(`/api/teacher/curriculum/assignments?grade=${encodeURIComponent(grade)}`);
+      const data = await jsonFetch(`/api/teacher/curriculum/assignments?grade=${encodeURIComponent(grade)}&curriculum=${encodeURIComponent(curriculumFilter)}`);
       setHwItems(Array.isArray(data) ? data : []);
     } catch { setHwItems([]); } finally { setLoadingHw(false); }
   };
@@ -10279,7 +10357,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
     e.preventDefault();
     setSavingHw(true);
     try {
-      const body = { ...hwForm, images: hwImages, grade, section: gradeSplit ? (hwForm.section || 'الجميع') : 'الجميع', school: hwForm.school || '' };
+      const body = { ...hwForm, images: hwImages, grade, curriculum: curriculumFilter, section: gradeSplit ? (hwForm.section || 'الجميع') : 'الجميع', school: hwForm.school || '' };
       if (hwModal?.mode === 'create') {
         await jsonFetch('/api/teacher/assignments', { method: 'POST', body });
         flash('تمت إضافة الواجب بنجاح!');
@@ -10586,7 +10664,18 @@ function CurriculumManagerPage({ onlyTab, hero }: {
 
   /* ---------- الإعلانات ---------- */
   const openNoteCreate = () => {
-    setNoteForm({ title: '', body: '', type: 'إرشاد', audience: 'الجميع', targetGrade: grade, section: 'الجميع', published: true, targetSchool: '', school: '' });
+    setNoteForm({
+      title: '',
+      body: '',
+      type: 'إرشاد',
+      audience: 'الجميع',
+      targetGrade: curriculumFilter === 'التأسيس' ? 'التأسيس' : grade,
+      curriculum: curriculumFilter,
+      section: 'الجميع',
+      published: true,
+      targetSchool: '',
+      school: '',
+    });
     setNoteModal(true);
   };
   const saveNote = async (e: FormEvent) => {
@@ -10599,6 +10688,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
       const noteSchool = String(noteForm.targetSchool || noteForm.school || '').trim();
       const body = {
         ...noteForm,
+        curriculum: noteForm.curriculum || curriculumFilter,
         grade: noteGrade,
         section: noteSplit ? (noteForm.section || 'الجميع') : 'الجميع',
         school: noteSchool,
@@ -10623,6 +10713,7 @@ function CurriculumManagerPage({ onlyTab, hero }: {
       type: note.type || 'إرشاد',
       audience: note.audience || 'الجميع',
       targetGrade: note.grade || 'الجميع',
+      curriculum: note.curriculum || curriculumFilter,
       targetSchool: note.school || '',
       school: note.school || '',
       section: note.section || 'الجميع',
@@ -12265,17 +12356,19 @@ function CurriculumManagerPage({ onlyTab, hero }: {
                   </Field2>
                   <Field2 label="الصف المستهدف">
                     <select value={noteForm.targetGrade} onChange={(e) => setNoteForm({ ...noteForm, targetGrade: e.target.value })} className={inputCls} data-testid="select-note-grade">
-                      <option value="الجميع">الجميع — كل الصفوف</option>
-                      {GRADES.map((g) => <option key={g} value={g}>{g}</option>)}
+                      <option value="الجميع">الجميع — كل الصفوف ({curriculumFilter})</option>
+                      {(curriculumFilter === 'التأسيس' ? ['التأسيس'] : activeGradesList).map((g) => <option key={g} value={g}>{g}</option>)}
                     </select>
                   </Field2>
                 </div>
                 {noteForm.targetGrade && noteForm.targetGrade !== 'الجميع' && splitMap[noteForm.targetGrade] ? (
                   <SectionField value={noteForm.section || 'الجميع'} onChange={(v) => setNoteForm({ ...noteForm, section: v })} />
                 ) : (
-                  <p className="rounded-xl bg-secondary/50 px-4 py-2.5 text-xs text-muted-foreground">{!noteForm.targetGrade || noteForm.targetGrade === 'الجميع' ? 'الإعلان عام لكل الصفوف — يظهر للجميع.' : 'هذا الصف غير مقسّم — الإعلان سيظهر للجميع.'}</p>
+                  <p className="rounded-xl bg-secondary/50 px-4 py-2.5 text-xs text-muted-foreground">{!noteForm.targetGrade || noteForm.targetGrade === 'الجميع' ? 'الإعلان عام لكل صفوف هذا المنهج.' : 'هذا الصف غير مقسّم — الإعلان سيظهر لطلاب هذا الصف في هذا المنهج.'}</p>
                 )}
-                <SchoolTargetField grade={noteForm.targetGrade || 'الجميع'} value={noteForm.targetSchool || noteForm.school || ''} onChange={(v) => setNoteForm({ ...noteForm, targetSchool: v, school: v })} />
+                {curriculumFilter === 'المنهج الفلسطيني' && (
+                  <SchoolTargetField grade={noteForm.targetGrade || 'الجميع'} value={noteForm.targetSchool || noteForm.school || ''} onChange={(v) => setNoteForm({ ...noteForm, targetSchool: v, school: v })} />
+                )}
                 {/* خلاصة الاستهداف: الصف والمدرسة معاً — يمنع الالتباس */}
                 <div className="mt-3 flex items-start gap-2 rounded-2xl border border-primary/20 bg-primary/6 px-4 py-3 text-xs leading-6 text-primary">
                   <HelpCircle size={15} className="mt-0.5 shrink-0 text-primary/70" />
