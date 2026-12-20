@@ -629,10 +629,11 @@ const navTeacherGulf = [
 
 const navTeacherFoundation = [
   { href: '/teacher', label: 'لوحة التأسيس', icon: LayoutDashboard },
+  { href: '/teacher/students', label: 'طلاب التأسيس', icon: UsersRound },
   { href: '/teacher/foundation', label: 'مستويات التأسيس والدروس', icon: Sprout },
+  { href: '/teacher/plans', label: 'الاشتراكات والخطط', icon: Trophy },
   { href: '/teacher/announcements', label: 'إعلانات التأسيس', icon: Bell },
   { href: '/teacher/messages', label: 'رسائل التأسيس', icon: MessagesSquare },
-  { href: '/teacher/plans', label: 'خطط التأسيس والدعم', icon: Trophy },
   { href: '/teacher/settings', label: 'التخزين والهوية', icon: Settings },
 ];
 
@@ -713,6 +714,20 @@ const FALLBACK_GRADES = [
   'الصف العاشر',
   'الصف الحادي عشر الأدبي',
   'الصف الحادي عشر العلمي',
+];
+const GULF_GRADES = [
+  'الأول الابتدائي',
+  'الثاني الابتدائي',
+  'الثالث الابتدائي',
+  'الرابع الابتدائي',
+  'الخامس الابتدائي',
+  'السادس الابتدائي',
+  'الأول المتوسط',
+  'الثاني المتوسط',
+  'الثالث المتوسط',
+  'الأول الثانوي',
+  'الثاني الثانوي',
+  'الثالث الثانوي',
 ];
 const FALLBACK_GRADE_IDS = ['grade-7', 'grade-8', 'grade-9', 'grade-10', 'grade-11-lit', 'grade-11-sci'];
 const FALLBACK_GRADE_COLORS = ['#b7791f', '#17413f', '#17413f', '#17413f', '#6a1b9a', '#0d47a1'];
@@ -5566,9 +5581,19 @@ function GradeStudentsRoute() {
   return <GradeStudentsPage grade={params.grade || ''} />;
 }
 
+const isFoundationStuRecord = (s: any) =>
+  String(s?.curriculum || s?.branch || s?.grade || '').includes('تأسيس') || s?.grade === 'التأسيس';
+
+const isGulfStuRecord = (s: any) =>
+  !isFoundationStuRecord(s) && (
+    String(s?.curriculum || s?.branch || '').includes('خليجي') ||
+    /^(السعودية|الإمارات|الكويت|قطر|البحرين|عُمان|عمان)\s*[-–]/.test(String(s?.school || ''))
+  );
+
 function StudentsPage() {
   // الصفوف والمدارس تأتي من قاعدة البيانات — يشترك هنا ليعيد الرسم فور تغيّرها
   useCatalog();
+  const { workspace } = useTeacherWorkspace();
   const query = useListStudents();
   const report = useStudentsReport();
   const [search, setSearch] = useState('');
@@ -5579,7 +5604,23 @@ function StudentsPage() {
   const [mergeMsg, setMergeMsg] = useState('');
   const [view, setView] = useState<'groups' | 'table'>('groups');
   const [showAdd, setShowAdd] = useState(false);
-  const [newStudent, setNewStudent] = useState({ name: '', email: '', school: 'مدرسة وايلد', grade: 'الصف العاشر', section: 'أ', gender: 'طالب', phone: '' });
+  const [newStudent, setNewStudent] = useState(() =>
+    workspace === 'gulf'
+      ? { name: '', email: '', school: 'السعودية', grade: GULF_GRADES[0], section: 'أ', gender: 'طالب', phone: '', curriculum: 'المنهج الخليجي' }
+      : workspace === 'foundation'
+        ? { name: '', email: '', school: 'مسار التأسيس', grade: 'التأسيس', section: 'أ', gender: 'طالب', phone: '', curriculum: 'التأسيس' }
+        : { name: '', email: '', school: 'مدرسة وايلد', grade: 'الصف العاشر', section: 'أ', gender: 'طالب', phone: '', curriculum: 'المنهج الفلسطيني' },
+  );
+  useEffect(() => {
+    setGradeFilter('');
+    setSchoolFilter('');
+    setNewStudent((prev: any) => ({
+      ...prev,
+      school: workspace === 'gulf' ? 'السعودية' : workspace === 'foundation' ? 'مسار التأسيس' : 'مدرسة وايلد',
+      grade: workspace === 'gulf' ? GULF_GRADES[0] : workspace === 'foundation' ? 'التأسيس' : 'الصف العاشر',
+      curriculum: workspace === 'gulf' ? 'المنهج الخليجي' : workspace === 'foundation' ? 'التأسيس' : 'المنهج الفلسطيني',
+    }));
+  }, [workspace]);
   const [adding, setAdding] = useState(false);
   const [addMsg, setAddMsg] = useState('');
   const [editItem, setEditItem] = useState<any | null>(null);
@@ -5588,7 +5629,16 @@ function StudentsPage() {
   const [opMsg, setOpMsg] = useState('');
   const [opOk, setOpOk] = useState(true);
 
-  const allReportStudents: ReportStudent[] = report.data?.students || [];
+  const matchWorkspace = useCallback((s: any) => {
+    if (workspace === 'foundation') return isFoundationStuRecord(s);
+    if (workspace === 'gulf') return isGulfStuRecord(s);
+    return !isFoundationStuRecord(s) && !isGulfStuRecord(s);
+  }, [workspace]);
+
+  const allReportStudents: ReportStudent[] = useMemo(
+    () => (report.data?.students || []).filter(matchWorkspace),
+    [report.data?.students, matchWorkspace],
+  );
   const grouped = useMemo(() => groupStudents(allReportStudents), [allReportStudents]);
 
   const filteredReport = useMemo(() => {
@@ -5607,19 +5657,37 @@ function StudentsPage() {
     return g.byGrade.filter((gr) => (!gradeFilter || gr.grade === gradeFilter));
   }, [filteredReport, gradeFilter]);
 
-  // القوائم تأتي من الكتالوج المُدار مع بيانات الطلاب — فلا يفيد أي صف أو مدرسة جديدة
-  const schoolsFromData = report.data?.schools?.length ? report.data.schools : SCHOOLS;
-  const gradesFromData = report.data?.grades?.length ? report.data.grades : GRADES;
-  const knownSchools = useMemo(() => [...new Set([...SCHOOLS, ...schoolsFromData])], [schoolsFromData]);
-  /** مدارس لم تُسجَّل في الكتالوج بعد (نستثني طلاب التأسيس لأن حقلهم يحتوي الدولة والمدينة) */
+  // القوائم تأتي مفصولة بالكامل لكل إدارة: الفلسطيني له مدارسه وصفوفه، والخليجي له صفوفه ودوله، والتأسيس له طلابه
+  const schoolsFromData = useMemo(() => {
+    const fromStu = Array.from(new Set(allReportStudents.map((st) => st.school).filter(Boolean)));
+    if (workspace === 'gulf') return fromStu.length ? fromStu : ['السعودية', 'الإمارات', 'الكويت', 'قطر', 'البحرين', 'عُمان'];
+    if (workspace === 'foundation') return fromStu.length ? fromStu : ['مسار التأسيس'];
+    return report.data?.schools?.length ? report.data.schools : SCHOOLS;
+  }, [allReportStudents, workspace, report.data?.schools]);
+
+  const gradesFromData = useMemo(() => {
+    if (workspace === 'gulf') {
+      const fromStu = Array.from(new Set(allReportStudents.map((st) => st.grade).filter(Boolean)));
+      return Array.from(new Set([...GULF_GRADES, ...fromStu]));
+    }
+    if (workspace === 'foundation') return ['التأسيس'];
+    return report.data?.grades?.length ? report.data.grades : GRADES;
+  }, [workspace, allReportStudents, report.data?.grades]);
+
+  const knownSchools = useMemo(
+    () => workspace === 'pal' ? [...new Set([...SCHOOLS, ...schoolsFromData])] : schoolsFromData,
+    [workspace, schoolsFromData],
+  );
+  /** مدارس لم تُسجَّل في الكتالوج بعد — للإدارة الفلسطينية فقط */
   const straySchools = useMemo(() => {
+    if (workspace !== 'pal') return [];
     const nonFndSchools = new Set(
       allReportStudents
         .filter((st) => st.grade !== 'التأسيس' && st.school && st.school !== 'مسار التأسيس')
         .map((st) => st.school),
     );
     return Array.from(nonFndSchools).filter((s) => !SCHOOLS.includes(s));
-  }, [allReportStudents]);
+  }, [allReportStudents, workspace]);
 
   const exportExcel = (bundle: { students: ReportStudent[]; schools: string[]; grades: string[]; generatedAt: string }, onlyGrade?: string) => {
     setExporting(onlyGrade || 'all');
@@ -5641,15 +5709,19 @@ function StudentsPage() {
     downloadCsv(reportFileName(label), groupRows(g));
   };
 
+  const workspaceQueryStudents = useMemo(
+    () => (query.data ?? []).filter(matchWorkspace),
+    [query.data, matchWorkspace],
+  );
   const students = useMemo(
-    () => (query.data ?? []).filter((s) =>
+    () => workspaceQueryStudents.filter((s) =>
       (genderFilter === 'الكل' || s.gender === genderFilter) &&
       (s.name.toLowerCase().includes(search.toLowerCase()) || s.school.toLowerCase().includes(search.toLowerCase()))
     ),
-    [query.data, search, genderFilter]
+    [workspaceQueryStudents, search, genderFilter]
   );
-  const boysCount = (query.data ?? []).filter((s) => s.gender === 'طالب').length;
-  const girlsCount = (query.data ?? []).filter((s) => s.gender === 'طالبة').length;
+  const boysCount = workspaceQueryStudents.filter((s) => s.gender === 'طالب').length;
+  const girlsCount = workspaceQueryStudents.filter((s) => s.gender === 'طالبة').length;
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
@@ -5728,9 +5800,29 @@ function StudentsPage() {
     }
   };
 
+  const studentsHero = workspace === 'foundation'
+    ? { eyebrow: 'سجل التأسيس الشامل', title: 'طلاب مسار التأسيس', body: 'استعرض جميع طلاب التأسيس المسجلين، حالات طلباتهم، وتقدّمهم في المستويات.' }
+    : workspace === 'gulf'
+      ? { eyebrow: 'سجل المنهج الخليجي', title: 'طلاب المنهج الخليجي', body: 'كشف مستقل لطلبة المنهج الخليجي حسب الدولة والصف الدراسي بدون اختلاط مع المنهج الفلسطيني.' }
+      : { eyebrow: 'سجل المنهج الفلسطيني', title: 'إدارة ومتابعة الطلاب', body: 'استعرض سجل طلاب المنهج الفلسطيني المسجلين بالمنصة، تابع نسب تقدمهم، أو أضف طالباً جديداً.' };
+
   return (
     <Shell mode="teacher">
-      <PageHeading eyebrow="سجل الطلاب" title="إدارة ومتابعة الطلاب" body="استعرض سجل الطلاب المسجلين بالمنصة، تابع نسب تقدمهم، أو أضف طالباً جديداً." action={<Button onClick={() => setShowAdd(true)} data-testid="button-add-student"><Plus size={17} /> إضافة طالب جديد</Button>} />
+      <SectionHero
+        eyebrow={studentsHero.eyebrow}
+        title={studentsHero.title}
+        body={studentsHero.body}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            {workspace === 'foundation' && (
+              <Link href="/teacher/foundation" className="inline-flex items-center gap-2 rounded-2xl bg-white/15 px-4 py-2.5 text-sm font-extrabold text-white ring-1 ring-white/25 transition hover:bg-white/25">
+                <Sprout size={16} /> صلاحيات وأقسام التأسيس
+              </Link>
+            )}
+            <Button onClick={() => setShowAdd(true)} className="bg-accent text-[#071538] hover:bg-accent/90" data-testid="button-add-student"><Plus size={17} /> إضافة طالب جديد</Button>
+          </div>
+        }
+      />
       {opMsg ? <p className={`mb-4 rounded-xl px-4 py-3 text-sm font-bold ${opOk ? 'bg-green-500/15 text-green-800' : 'bg-destructive/10 text-destructive'}`}>{opMsg}</p> : null}
       {view !== 'groups' && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -5739,7 +5831,7 @@ function StudentsPage() {
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث باسم الطالب أو المدرسة..." className="w-full bg-transparent text-sm outline-none" data-testid="input-search-students" />
           </div>
           {[
-            { id: 'الكل' as const, label: `الكل (${(query.data ?? []).length})` },
+            { id: 'الكل' as const, label: `الكل (${workspaceQueryStudents.length})` },
             { id: 'طالب' as const, label: `الطلاب (${boysCount})` },
             { id: 'طالبة' as const, label: `الطالبات (${girlsCount})` },
           ].map((f) => (
@@ -9889,15 +9981,31 @@ function CurriculumManagerPage({ onlyTab, hero }: {
   onlyTab?: ManagerTab;
   hero?: { eyebrow: string; title: string; body: string };
 }) {
-  const [grade, setGrade] = useState('الصف العاشر');
+  const { workspace } = useTeacherWorkspace();
   const [curriculumFilter, setCurriculumFilter] = useState<'المنهج الفلسطيني' | 'المنهج الخليجي' | 'التأسيس'>(() => {
     if (typeof window !== 'undefined') {
       const c = new URLSearchParams(window.location.search).get('curriculum');
       if (c === 'foundation' || c === 'التأسيس') return 'التأسيس';
       if (c === 'gulf' || c === 'المنهج الخليجي') return 'المنهج الخليجي';
     }
-    return 'المنهج الفلسطيني';
+    return workspace === 'gulf' ? 'المنهج الخليجي' : workspace === 'foundation' ? 'التأسيس' : 'المنهج الفلسطيني';
   });
+  const activeGradesList = curriculumFilter === 'المنهج الخليجي' ? GULF_GRADES : GRADES;
+  const [grade, setGrade] = useState(() =>
+    (workspace === 'gulf' ? GULF_GRADES[0] : 'الصف العاشر'),
+  );
+  useEffect(() => {
+    const nextCurr = workspace === 'gulf' ? 'المنهج الخليجي' : workspace === 'foundation' ? 'التأسيس' : 'المنهج الفلسطيني';
+    setCurriculumFilter(nextCurr);
+    setSelectedCourseId(null);
+    setLessons([]);
+    setSectionFilter('الجميع');
+    if (workspace === 'gulf') {
+      setGrade((prev) => (GULF_GRADES.includes(prev) ? prev : GULF_GRADES[0]));
+    } else if (workspace === 'pal') {
+      setGrade((prev) => (GRADES.includes(prev) ? prev : (GRADES[0] || 'الصف العاشر')));
+    }
+  }, [workspace]);
   const term = usePlatformTerm();
   const [tab, setTab] = useState<ManagerTab>(onlyTab || 'units');
   const splitMap = useSplitMap();
@@ -10569,31 +10677,19 @@ function CurriculumManagerPage({ onlyTab, hero }: {
       {msg ? <p className="mb-4 rounded-xl bg-accent/20 px-4 py-3 text-sm font-bold text-accent-foreground">{msg}</p> : null}
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        {curriculumFilter !== 'التأسيس' && GRADES.map((g) => (
+        {curriculumFilter !== 'التأسيس' && activeGradesList.map((g) => (
           <button key={g} type="button" onClick={() => { setGrade(g); setSelectedCourseId(null); setLessons([]); setSectionFilter('الجميع'); }} className={`rounded-xl px-4 py-2.5 text-sm font-bold transition-colors ${grade === g ? 'bg-primary text-primary-foreground shadow-sm' : 'border border-border bg-card text-muted-foreground hover:text-primary'}`} data-testid={`button-grade-${g}`}>{g}</button>
         ))}
         {curriculumFilter !== 'التأسيس' && <span className="mx-1 hidden h-6 w-px bg-border sm:block" />}
-        <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-border bg-card p-1 shadow-xs">
-          {(['المنهج الفلسطيني', 'المنهج الخليجي', 'التأسيس'] as const).map((curr) => (
-            <button
-              key={curr}
-              type="button"
-              onClick={() => { setCurriculumFilter(curr); setSelectedCourseId(null); setLessons([]); }}
-              className={`rounded-lg px-3 py-1.5 text-xs font-extrabold transition-all ${
-                curriculumFilter === curr
-                  ? curr === 'المنهج الخليجي'
-                    ? 'bg-gradient-to-l from-[#8a6d1f] to-[#d7b65e] text-[#1b1b1b] shadow-sm'
-                    : curr === 'التأسيس'
-                      ? 'bg-gradient-to-l from-[#0E7490] to-[#0f766e] text-white shadow-sm'
-                      : 'bg-gradient-to-l from-[#17413f] to-[#2a7a72] text-white shadow-sm'
-                  : 'text-muted-foreground hover:text-primary'
-              }`}
-              data-testid={`button-curriculum-${curr}`}
-            >
-              {curr === 'المنهج الخليجي' ? '🌴 المنهج الخليجي' : curr === 'التأسيس' ? '📖 التأسيس الشامل' : '🇵🇸 المنهج الفلسطيني'}
-            </button>
-          ))}
-        </div>
+        <span className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold shadow-sm ${
+          curriculumFilter === 'المنهج الخليجي'
+            ? 'bg-gradient-to-l from-[#92400e] to-[#d97706] text-white'
+            : curriculumFilter === 'التأسيس'
+              ? 'bg-gradient-to-l from-[#071538] to-[#1d4ed8] text-white'
+              : 'bg-gradient-to-l from-[#164e63] to-[#0e7490] text-white'
+        }`}>
+          {curriculumFilter === 'المنهج الخليجي' ? '🌴 المنهج الخليجي (منفصل)' : curriculumFilter === 'التأسيس' ? '📖 التأسيس الشامل' : '🇵🇸 المنهج الفلسطيني'}
+        </span>
         {curriculumFilter !== 'التأسيس' && (
           <>
             <span className="mx-1 hidden h-6 w-px bg-border sm:block" />
@@ -16422,6 +16518,8 @@ function PrepCellModal({ data, onClose, onSaved }: { data: any; onClose: () => v
 function TeacherBooksPage() {
   // الصفوف والمدارس تأتي من قاعدة البيانات — يشترك هنا ليعيد الرسم فور تغيّرها
   useCatalog();
+  const { workspace } = useTeacherWorkspace();
+  const bookGrades = workspace === 'gulf' ? GULF_GRADES : GRADES;
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState<null | { mode: 'create' } | { mode: 'edit'; item: any }>(null);
@@ -16439,8 +16537,23 @@ function TeacherBooksPage() {
   };
   useEffect(() => { load(); }, []);
 
+  const visibleBooks = useMemo(() => {
+    return items.filter((b) => {
+      const isGulfBook = b?.curriculum === 'المنهج الخليجي' || GULF_GRADES.includes(String(b?.grade || ''));
+      return workspace === 'gulf' ? isGulfBook : !isGulfBook;
+    });
+  }, [items, workspace]);
+
   const openCreate = () => {
-    setForm({ title: '', grade: 'الصف الثامن', term: 'الفصل الأول', coverUrl: '', pdfUrl: '', sortOrder: items.length + 1 });
+    setForm({
+      title: '',
+      grade: bookGrades[0] || 'الصف الثامن',
+      term: 'الفصل الأول',
+      curriculum: workspace === 'gulf' ? 'المنهج الخليجي' : 'المنهج الفلسطيني',
+      coverUrl: '',
+      pdfUrl: '',
+      sortOrder: visibleBooks.length + 1,
+    });
     setModal({ mode: 'create' });
   };
   const openEdit = (item: any) => {
@@ -16478,21 +16591,20 @@ function TeacherBooksPage() {
   return (
     <Shell mode="teacher">
       <SectionHero
-        eyebrow="المكتبة الرقمية"
-        title="الكتب المدرسية"
-        body="أنت تحدد كل شيء: الصف والفصل والغلاف وملف PDF — ما تحفظه يظهر فوراً في الصفحة الرئيسية."
-        tone="light"
-        action={<Button onClick={openCreate} data-testid="button-add-book"><Plus size={17} /> إضافة كتاب</Button>}
+        eyebrow={workspace === 'gulf' ? 'مكتبة المنهج الخليجي' : 'المكتبة الرقمية — المنهج الفلسطيني'}
+        title={workspace === 'gulf' ? 'كتب المنهج الخليجي' : 'الكتب المدرسية'}
+        body={workspace === 'gulf' ? 'مكتبة مستقلة لكتب المنهج الخليجي وصفوفه فقط — مفصولة بالكامل عن المنهج الفلسطيني.' : 'أنت تحدد كل شيء: الصف والفصل والغلاف وملف PDF — ما تحفظه يظهر فوراً في الصفحة الرئيسية.'}
+        action={<Button onClick={openCreate} className="bg-accent text-[#071538] hover:bg-accent/90" data-testid="button-add-book"><Plus size={17} /> إضافة كتاب</Button>}
       />
       {msg ? <p className="mb-4 rounded-xl bg-accent/20 px-4 py-3 text-sm font-bold text-accent-foreground">{msg}</p> : null}
-      {loading ? <StateNotice type="loading" /> : !items.length ? (
+      {loading ? <StateNotice type="loading" /> : !visibleBooks.length ? (
         <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center">
           <p className="font-semibold">لا توجد كتب بعد</p>
           <p className="mt-1 text-sm text-muted-foreground">اضغط «إضافة كتاب» وأدخل الصف والفصل والملف.</p>
         </div>
       ) : (
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {items.map((b) => (
+          {visibleBooks.map((b) => (
             <div key={b.id} className="overflow-hidden rounded-3xl border border-border bg-card shadow-sm" data-testid={`row-book-${b.id}`}>
               <div className="flex gap-4 p-4">
                 {b.coverUrl ? (
@@ -16527,8 +16639,8 @@ function TeacherBooksPage() {
             <Field2 label="عنوان الكتاب"><input value={form.title || ''} onChange={(e) => setForm({ ...form, title: e.target.value })} required placeholder="مثال: كتاب اللغة العربية - الصف الثامن" className={inputCls} data-testid="input-book-title" /></Field2>
             <div className="grid gap-4 sm:grid-cols-3">
               <Field2 label="الصف">
-                <select value={form.grade || 'الصف الثامن'} onChange={(e) => setForm({ ...form, grade: e.target.value })} className={inputCls}>
-                  {GRADES.map((g) => <option key={g} value={g}>{g}</option>)}
+                <select value={form.grade || bookGrades[0]} onChange={(e) => setForm({ ...form, grade: e.target.value })} className={inputCls}>
+                  {bookGrades.map((g) => <option key={g} value={g}>{g}</option>)}
                 </select>
               </Field2>
               <Field2 label="الفصل">
@@ -21532,12 +21644,12 @@ function TeacherPlansPage() {
 
   return (
     <Shell mode="teacher">
-      <PageHeading
-        eyebrow="التحكم في الباقات والاشتراكات"
-        title="إدارة الخطط الشهرية والدعم الفني"
-        body="تحكّم بالكامل بأسعار الخطط الشهرية ومزاياها وتوافر الاشتراك المباشر وبيانات التواصل مع الدعم الفني."
+      <SectionHero
+        eyebrow="الاشتراكات والباقات الشهرية"
+        title="إدارة الاشتراكات والخطط والدعم الفني"
+        body="تحكّم بالكامل بأسعار الباقات الشهرية ومزاياها وتوافر الاشتراك المباشر؛ تظهر جميع التعديلات فوراً للطلبة في نافذة الاشتراكات."
         action={
-          <Button type="button" onClick={saveAll} disabled={saving || !cfg} data-testid="button-save-plans">
+          <Button type="button" onClick={saveAll} disabled={saving || !cfg} className="bg-accent text-[#071538] hover:bg-accent/90" data-testid="button-save-plans">
             <Save size={17} /> {saving ? 'جارٍ الحفظ...' : 'حفظ جميع التعديلات'}
           </Button>
         }
@@ -21551,7 +21663,7 @@ function TeacherPlansPage() {
       ) : (
         <div className="space-y-6">
           {/* إعدادات حالة الاشتراك والدعم الفني */}
-          <div className="grid gap-5 rounded-3xl border border-border bg-card p-6 shadow-sm lg:grid-cols-2">
+          <div className="ta-card grid gap-5 p-6 lg:grid-cols-2">
             <div className="space-y-4">
               <h3 className="text-base font-extrabold text-primary">حالة الاشتراك المباشر</h3>
               <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-border bg-secondary/40 p-4">

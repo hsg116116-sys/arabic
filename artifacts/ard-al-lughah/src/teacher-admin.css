@@ -305,6 +305,12 @@
   }
 }
 
+@media (min-width: 1024px) {
+  .ta-bnav {
+    display: none !important;
+  }
+}
+
 @media (max-width: 1023px) {
   .ta-main-pad {
     padding-bottom: 5.5rem !important;
